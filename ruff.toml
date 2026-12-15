@@ -1,5 +1,7 @@
 # Matches CI and release builds (Python 3.14).
 target-version = "py314"
+# Verbatim third-party/owner reference scripts, kept as they were handed over.
+extend-exclude = ["docs/reference"]
 
 # Project-wide rule decisions, on top of ruff's defaults.
 [lint]
