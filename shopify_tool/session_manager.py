@@ -20,9 +20,11 @@ Directory Structure:
 """
 
 import contextlib
+import filecmp
 import json
 import logging
 import os
+import shutil
 from datetime import datetime
 from pathlib import Path
 from typing import ClassVar
@@ -30,6 +32,61 @@ from typing import ClassVar
 from shared.atomic_write import atomic_write_json
 
 logger = logging.getLogger("ShopifyToolLogger")
+
+# Input names used before session_info.json recorded them (old sessions).
+_LEGACY_INPUT_NAMES = {"orders": "orders_export.csv", "stock": "inventory.csv"}
+
+
+def store_input(src, input_dir, base_name: str, current_name: str | None = None) -> str:
+    """Put src into input_dir without overwriting anything; return the file name used."""
+    src_path = Path(src)
+    input_path = Path(input_dir)
+    # 1. Already inside input/ (restored session, merged files): use it in place.
+    if src_path.resolve().parent == input_path.resolve():
+        return src_path.name
+    # 2. Same bytes as the current copy: reuse it, no new _N file.
+    if current_name and (input_path / current_name).is_file() and filecmp.cmp(
+        src_path, input_path / current_name, shallow=False
+    ):
+        return current_name
+    # 3. New copy under the first free name: base, _2, _3, ...
+    stem, suffix = Path(base_name).stem, Path(base_name).suffix
+    n = 1
+    while True:
+        name = base_name if n == 1 else f"{stem}_{n}{suffix}"
+        dest = input_path / name
+        try:
+            fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL)  # two PCs cannot claim one name
+        except FileExistsError:
+            n += 1
+            continue
+        try:
+            with os.fdopen(fd, "wb") as handle, open(src_path, "rb") as f_src:
+                shutil.copyfileobj(f_src, handle)
+            shutil.copystat(src_path, dest)
+        except BaseException:
+            dest.unlink(missing_ok=True)
+            raise
+        return name
+
+
+def session_input_path(session_path, kind: str) -> Path | None:
+    """The session's stored input file for kind ("orders" or "stock"), or None."""
+    session = Path(session_path)
+    try:
+        with open(session / "session_info.json", encoding="utf-8") as f:
+            info = json.load(f)
+    except (OSError, ValueError):
+        info = {}
+    key = f"{kind}_file"
+    if not isinstance(info, dict) or key not in info:
+        name = _LEGACY_INPUT_NAMES[kind]
+    elif info[key] is None:
+        return None
+    else:
+        name = info[key]
+    path = session / "input" / name
+    return path if path.is_file() else None
 
 
 class SessionManagerError(Exception):
