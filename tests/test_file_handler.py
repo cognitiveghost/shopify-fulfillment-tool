@@ -200,6 +200,25 @@ def test_the_merged_file_is_written_with_the_override(main_window, tmp_path):
     assert (rows, skipped) == (1, 0)
 
 
+def test_a_second_merge_in_a_session_keeps_the_first(main_window, tmp_path):
+    header = "Name;Lineitem sku;Lineitem quantity;Shipping Method\n"
+    a = tmp_path / "a.csv"
+    a.write_text(header + "#1;A1;1;Standard\n")
+    b = tmp_path / "b.csv"
+    b.write_text(header + "#2;B1;2;Standard\n")
+    handler = main_window.file_handler
+
+    path1, _rows, _skipped = handler.merge_and_save_files([str(a)], "orders", str(tmp_path))
+    before = Path(path1).read_bytes()
+    path2, _rows, _skipped = handler.merge_and_save_files([str(b)], "orders", str(tmp_path))
+
+    input_dir = Path(main_window.session_path) / "input"
+    assert Path(path1).name == "merged_orders.csv"
+    assert Path(path2).name == "merged_orders_2.csv"
+    assert Path(path1).parent == input_dir and Path(path2).parent == input_dir
+    assert Path(path1).read_bytes() == before
+
+
 def _memory(skus: dict, total: int) -> dict:
     return {"enabled": True, "skus": skus, "total_units": total}
 

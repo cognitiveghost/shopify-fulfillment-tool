@@ -52,7 +52,7 @@ from shopify_tool import (
 from shopify_tool.analysis import recalculate_statistics
 from shopify_tool.groups_manager import GroupsManager
 from shopify_tool.profile_manager import ProfileManager, ProfileManagerError
-from shopify_tool.session_manager import SessionManager
+from shopify_tool.session_manager import SessionManager, session_input_path
 from shopify_tool.stock_ledger import with_stock_left
 from shopify_tool.tag_manager import _normalize_tag_categories
 from shopify_tool.undo_manager import UndoManager
@@ -1189,34 +1189,24 @@ class MainWindow(QMainWindow):
     def _restore_session_inputs(self, session_path: str) -> None:
         """Point the stock path and slot at the file this session ran on.
 
-        run_full_analysis copies both inputs into <session>/input/ under fixed
-        names and records them in session_info.json. Without this, a resumed
+        run_full_analysis stores both inputs in <session>/input/ under the
+        names recorded in session_info.json. Without this, a resumed
         session had results but no stock_file_path, which left Add Product to
         Order greyed out with nothing on screen saying why. Only the stock
-        file is restored -- see the loop below for why the orders file is not.
+        file is restored -- see below for why the orders file is not.
         """
-        try:
-            input_dir = self.session_manager.get_input_dir(session_path)
-        except Exception:
-            logger.exception("Could not resolve the session input directory")
-            return
-
-        info = self.session_manager.get_session_info(session_path) or {}
         # Stock only, deliberately. Restoring orders_file_path as well would
         # satisfy update_ui_state's has_orders and re-enable Run Analysis in a
         # resumed session -- and run_analysis reuses the open session_path, so
         # one click would overwrite that session's analysis state, discarding
         # the Add Product additions this very method exists to make reachable.
         # There is no confirm on that path. Owner's call, 2026-09-20.
-        for kind, default_name in (("stock", "inventory.csv"),):
-            recorded = info.get(f"{kind}_file") or default_name
-            path = Path(input_dir) / recorded
-            if not path.exists():
-                continue
-            setattr(self, f"{kind}_file_path", str(path))
+        path = session_input_path(session_path, "stock")
+        if path is not None:
+            self.stock_file_path = str(path)
             # validate_file drives the slot into its loaded or invalid face and
             # is the same call the file pickers make.
-            self.file_handler.validate_file(kind)
+            self.file_handler.validate_file("stock")
         self.file_handler.check_files_ready()
 
     def _reset_session_state(self, wait: bool = True):

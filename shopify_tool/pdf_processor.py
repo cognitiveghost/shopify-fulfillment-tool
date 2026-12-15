@@ -112,6 +112,7 @@ def process_reference_labels(
             'missing_refs': list,
             'name_matched': int,
             'barcode_matched': int,
+            'shipments': list[tuple[str, str]],  # (ref, tracking) for stamped refs only
             'processing_time': float
         }
 
@@ -215,6 +216,12 @@ def process_reference_labels(
         label_counts = Counter(label_refs)
         duplicate_refs = sorted((r for r, n in label_counts.items() if n > 1), key=reference_sort_key)
         missing_refs = sorted(mapping['refs'] - set(stamped_refs), key=reference_sort_key)
+        stamped = set(stamped_refs)
+        shipments = [
+            (ref, t)
+            for ref in sorted((r for r in mapping['by_ref'] if r in stamped), key=reference_sort_key)
+            for t in mapping['by_ref'][ref]
+        ]
         logger.info(f"Matching complete: {matched} matched, {unmatched} unmatched")
 
         # Step 6: Save output PDF. The last call a callback gets: a run that
@@ -242,6 +249,7 @@ def process_reference_labels(
             'missing_refs': missing_refs,
             'name_matched': name_matched,
             'barcode_matched': barcode_matched,
+            'shipments': shipments,
             'processing_time': processing_time
         }
 
@@ -340,11 +348,12 @@ def load_csv_mapping(csv_path: str) -> dict:
         csv_path: Path to CSV file
 
     Returns:
-        Dict with four mappings and the row count:
+        Dict with five mappings and the row count:
         {
             'by_postone': {postone_id: {ref, name}},
             'by_tracking': {tracking: {ref, name}},
             'by_name': {normalized_name: [{ref, name}, ...]},  # distinct packs
+            'by_ref': {ref: [tracking, ...]},  # non-empty tracking only, CSV order
             'refs': {every non-empty REF in the CSV},
             'rows': int  # usable rows
         }
@@ -368,6 +377,7 @@ def load_csv_mapping(csv_path: str) -> dict:
             'by_postone': {},
             'by_tracking': {},
             'by_name': {},
+            'by_ref': {},
             'refs': set(),
         }
         try:
@@ -396,6 +406,8 @@ def load_csv_mapping(csv_path: str) -> dict:
                     mappings['by_tracking'][tracking] = data_pack
                 if ref_num:
                     mappings['refs'].add(ref_num)
+                if ref_num and tracking:
+                    mappings['by_ref'].setdefault(ref_num, []).append(tracking)
                 if client_name:
                     packs = mappings['by_name'].setdefault(normalize_text(client_name), [])
                     if all(p['ref'] != ref_num for p in packs):

@@ -49,6 +49,17 @@ def test_mapping_lists_every_reference(tmp_path):
     assert m["refs"] == {"100", "200"}
 
 
+def test_by_ref_lists_each_refs_tracking_numbers(tmp_path):
+    p = tmp_path / "m.csv"
+    p.write_text(
+        "postone,tracking,ref,c3,c4,c5,name\n"
+        ",T1,#1,,,,Acme Warehouse Co\n"
+        ",T2,#1,,,,Acme Warehouse Co\n"
+        ",,#2,,,,Borealis Ltd\n"
+    )
+    assert load_csv_mapping(p)["by_ref"] == {"#1": ["T1", "T2"]}
+
+
 def test_numeric_refs_sort_by_value_and_others_after():
     refs = ["HW1ABC", "#10", "9", "#100", "ABC"]
     assert sorted(refs, key=reference_sort_key) == ["9", "#10", "#100", "ABC", "HW1ABC"]

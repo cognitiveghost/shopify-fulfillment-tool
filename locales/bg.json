@@ -229,6 +229,7 @@
   "Courier: {name}": "Куриер: {name}",
   "Create Group": "Създай група",
   "Create New Client": "Създай нов клиент",
+  "Create session": "Създай сесия",
   "Created at": "Създадено на",
   "Creating new session...": "Създаване на нова сесия...",
   "Critical": "Критично",
@@ -321,6 +322,7 @@
   "Filters: {count} active": "Филтри: {count} активни",
   "Find a SKU": "Намери SKU",
   "Find a column": "Намери колона",
+  "Finish or close them in Sessions if they are done.": "Приключете или затворете ги в Сесии, ако са готови.",
   "First row": "Първи ред",
   "Fix box “{name}”": "Поправете кутия “{name}”",
   "Fix category “{name}”": "Поправете категория “{name}”",
@@ -424,6 +426,7 @@
   "Label width in mm": "Ширина на етикета в мм",
   "Labels": "Етикети",
   "Labels PDF": "PDF с етикети",
+  "Labels saved, but shipments.csv was not updated. Details are in Logs.": "Етикетите са запазени, но shipments.csv не беше обновен. Подробностите са в журнала.",
   "Last accessed": "Последно отворен",
   "Last line: exclude the order instead": "Последен ред: изключете поръчката",
   "Last session": "Последна сесия",
@@ -832,6 +835,7 @@
   "Stamping labels": "Поставяне на етикетите",
   "Stamps each courier label PDF with its order's reference number.": "Поставя върху всеки PDF с етикет за куриер референтния номер на поръчката.",
   "Start a session for today's orders, or reopen one from this client.": "Започни сесия за днешните поръчки или отвори отново една от този клиент.",
+  "Start another session?": "Да започне ли нова сесия?",
   "Start from another client's settings": "Започни от настройките на друг клиент",
   "Start is greater than end. Write the smaller number first, for example 10-100.": "Началото е по-голямо от края. Първо напишете по-малкото число, например 10-100.",
   "Starts with": "Започва с",
@@ -1101,6 +1105,10 @@
   "{categories}, {tags}": "{categories}, {tags}",
   "{client_count} client(s) lose this group. Clients are not deleted.": "{client_count} клиент(а) губят тази група. Клиентите не се изтриват.",
   "{client} has sessions, so it can only be archived.": "{client} има сесии, затова може само да се архивира.",
+  "{client} has {count} active session:": [
+    "{client} има {count} активна сесия:",
+    "{client} има {count} активни сесии:"
+  ],
   "{client} · analysed {when}": "{client} · анализирана {when}",
   "{client} · opened {when}": "{client} · отворена {when}",
   "{count} CSV row": [
@@ -1354,5 +1362,6 @@
   "{width} × {height} mm": "{width} × {height} мм",
   "“{column}” ({name})": "“{column}” ({name})",
   "“{field}” is not a field an {level} rule can read, so this condition never matches.": "“{field}” не е поле, което правило за {level} може да чете, затова това условие никога не съвпада.",
-  "“{operator}” is not an operator this version knows, so this condition never matches.": "“{operator}” не е оператор, който тази версия познава, затова това условие никога не съвпада."
+  "“{operator}” is not an operator this version knows, so this condition never matches.": "“{operator}” не е оператор, който тази версия познава, затова това условие никога не съвпада.",
+  "…and {count} more": "…и още {count}"
 }

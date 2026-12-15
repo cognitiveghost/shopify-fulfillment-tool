@@ -15,6 +15,7 @@ from shopify_tool.csv_utils import (
     merge_csv_files,
     resolve_delimiter,
 )
+from shopify_tool.session_manager import store_input
 
 # Folder mode used to ask for these with two checkboxes each, in the widget
 # cluster Bundle 5 deleted. Spec §10.3 puts them back inside the loaded slot;
@@ -718,22 +719,25 @@ class FileHandler:
 
         self.log.info(f"Merge complete: {len(merged_df)} rows")
 
-        # Save to temp location
-        # Use session path if available, otherwise temp dir
-        if hasattr(self.mw, "session_path") and self.mw.session_path:
-            temp_dir = Path(self.mw.session_path) / "input"
-            temp_dir.mkdir(parents=True, exist_ok=True)
-        else:
-            temp_dir = Path(tempfile.gettempdir())
-
-        merged_filename = f"merged_{file_type}.csv"
-        merged_path = temp_dir / merged_filename
-
-        # Save
         # The merge is written in the override if there is one, else comma;
         # the analysis reads it back through the same setting.
         sep = "," if not setting or setting == AUTO_DELIMITER else setting
-        merged_df.to_csv(merged_path, index=False, encoding="utf-8-sig", sep=sep)
+        if hasattr(self.mw, "session_path") and self.mw.session_path:
+            # In a session the merge goes in input/ under a name that is never
+            # overwritten: an earlier merge may be the file a run used.
+            input_dir = Path(self.mw.session_path) / "input"
+            input_dir.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(suffix=".csv")
+            os.close(fd)
+            try:
+                merged_df.to_csv(tmp, index=False, encoding="utf-8-sig", sep=sep)
+                name = store_input(tmp, input_dir, f"merged_{file_type}.csv")
+            finally:
+                os.unlink(tmp)
+            merged_path = input_dir / name
+        else:
+            merged_path = Path(tempfile.gettempdir()) / f"merged_{file_type}.csv"
+            merged_df.to_csv(merged_path, index=False, encoding="utf-8-sig", sep=sep)
 
         self.log.info(f"Saved merged file: {merged_path}")
 

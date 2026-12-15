@@ -97,7 +97,7 @@ saw at its own turn, which is what its reason code quotes.
 
 **Lot allocation** — which lots (expiry, batch) each SKU line of a fulfillable
 order ships from. Derived, never stored: `analysis.with_lots` re-allocates FIFO
-from the session's opening lots (its `input/inventory.csv`) after every change,
+from the session's opening lots (the stock file `session_info.json` records under `input/`) after every change,
 and every line owns its own list (ADR 0015). Not **Stock left**, which is the
 per-SKU total after the draws.
 
