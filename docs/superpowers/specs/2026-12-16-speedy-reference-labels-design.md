@@ -162,8 +162,8 @@ upsert_shipments(session, [
 
 The failure handling is exactly `_process`'s: catch `Exception`, `logger.exception`, set `result["shipments_error"]`.
 
-**My call: `parcel_count` = M from "N от M", not a fixed 1.** The task said parcels=1, which is what every real page
-shows (`1 от 1`). For a 2-parcel waybill both pages carry the same `(ref, waybill)`, which upserts to one row. M is
+**Owner's answer (runner question 109): one row per `(order, waybill)`, `parcel_count` = M from "N от M", not a
+fixed 1.** The task said parcels=1, which is what every real page shows (`1 от 1`). For a 2-parcel waybill both pages carry the same `(ref, waybill)`, which upserts to one row. M is
 then the true parcel count, where 1 would be wrong.
 
 **My call: tracking is the 11-digit waybill**, not the 28-digit parcel code. The waybill is what Speedy's tracking
@@ -218,10 +218,10 @@ and a later Shopify fulfilment take. The 28-digit code is used only as the dupli
 
 ### 6.4 Page: `gui/web/tools.js`
 
-- In `referenceCard`, a first row before the PDF row: `row("mode", t("Labels from"), <segmented>)`. Reuse the
+- In `referenceCard`, a first row before the PDF row: `row("courier", t("Labels from"), <segmented>)`. Reuse the
   existing `.segmented` / `.segment` markup and its arrow-key handler (as in `printRow`), with
   `role="radiogroup"`, `aria-label` `t("Labels from")`, segments `PostOne` and `Speedy` (proper names, not
-  translated), `data-act="ref-mode"`, `data-value`, `data-key="reference-mode-<value>"`, disabled when `disabled`.
+  translated), `data-act="ref-mode"`, `data-value`, `data-key="reference-courier-<value>"` (`reference-mode-*` is taken by print mode), disabled when `disabled`.
 - The click dispatcher: `case "ref-mode": bridge.setRefMode(data.value); break;`.
 - Skip `fileRow("csv", ...)` when `card.mode === "speedy"`.
 - **Reused component:** the segmented control from `shared/web/kit.css` (`.segmented`). No new CSS, no new token.
