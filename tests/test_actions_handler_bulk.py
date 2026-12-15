@@ -195,9 +195,12 @@ def test_bulk_remove_orders_with_sku_writes_without_asking(handler, mw, no_confi
     )
 
 
-def test_actions_handler_holds_no_confirm_dialog():
+def test_actions_handler_confirms_only_before_a_new_session():
+    # Bulk edits write without asking (they are undoable); only starting another
+    # session while some are active asks (ADR 0024).
     source = Path("gui/actions_handler.py").read_text(encoding="utf-8")
-    assert "ConfirmDialog" not in source
+    assert source.count("ConfirmDialog.ask") == 1
+    assert "ConfirmDialog.ask" in source.split("def _confirm_despite_active")[1].split("\n    def ")[0]
 
 
 def test_bulk_export_selection_writes_the_file_and_toasts(
