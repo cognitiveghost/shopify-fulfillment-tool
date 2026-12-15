@@ -1,4 +1,5 @@
 {
+  " and {more} more": " и още {more}",
   "(No group)": "(Без група)",
   "(no filters — includes all data)": "(без филтри — включва всички данни)",
   "+ Tag": "+ Таг",
@@ -170,6 +171,7 @@
   "Choose courier": "Избери куриер",
   "Choose file…": "Избери файл…",
   "Choose folder…": "Избери папка…",
+  "Choose the Speedy label PDFs.": "Избери PDF файловете с етикети на Speedy.",
   "Choose the labels PDF and mapping CSV.": "Избери PDF с етикетите и CSV със съпоставянето.",
   "Choose the labels PDF.": "Избери PDF с етикетите.",
   "Choose the mapping CSV.": "Избери CSV със съпоставянето.",
@@ -330,6 +332,7 @@
   "Fix rule {number}": "Поправете правило {number}",
   "Fix rule “{name}”": "Поправете правило “{name}”",
   "Fix set “{sku}”": "Поправете комплект “{sku}”",
+  "Fix the Speedy label PDFs to process.": "Поправи PDF файловете с етикети на Speedy, за да ги обработиш.",
   "Fix the data before this ships": "Поправете данните, преди да се изпрати",
   "Fix the labels PDF to process.": "Поправи PDF с етикетите, за да го обработиш.",
   "Fix the mapping CSV to process.": "Поправи CSV със съпоставянето, за да го обработиш.",
@@ -1116,9 +1119,17 @@
     "{count} CSV реда"
   ],
   "{count} Fulfillable": "{count} изпълними",
+  "{count} duplicate label skipped: {pages}.": [
+    "{count} дублиран етикет е пропуснат: {pages}.",
+    "{count} дублирани етикета са пропуснати: {pages}."
+  ],
   "{count} label": [
     "{count} етикет",
     "{count} етикета"
+  ],
+  "{count} label stamped.": [
+    "{count} етикет маркиран.",
+    "{count} етикета маркирани."
   ],
   "{count} mapped columns missing": "{count} съпоставени колони липсват",
   "{count} order number": [
@@ -1128,6 +1139,10 @@
   "{count} page": [
     "{count} страница",
     "{count} страници"
+  ],
+  "{count} page has no реф1 and was left as it was: {pages}.": [
+    "{count} страница няма реф1 и е оставена без промяна: {pages}.",
+    "{count} страници нямат реф1 и са оставени без промяна: {pages}."
   ],
   "{count} row": [
     "{count} ред",
@@ -1318,6 +1333,7 @@
   ],
   "{packed} of {total} packing lists completed in Packing Tool": "{packed} от {total} списъка за опаковане са завършени в Packing Tool",
   "{pages}, {rows}.": "{pages}, {rows}.",
+  "{pages}.": "{pages}.",
   "{path} couldn't be written. Choose another folder and save again.": "{path} не може да се запише. Изберете друга папка и запазете отново.",
   "{pct}% of orders": "{pct}% от поръчките",
   "{problem} in {name} to save.": "{problem} в {name}, за да запазите.",
