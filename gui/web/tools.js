@@ -57,6 +57,11 @@ const MODES = [
   { value: "raw_zpl", label: () => "Raw ZPL" },
 ];
 
+const COURIERS = [
+  { value: "postone", label: () => "PostOne" },
+  { value: "speedy", label: () => "Speedy" },
+];
+
 const els = {};
 const page = { bridge: null, state: null, renders: 0, toastTimer: null };
 // menu: "barcode-list", "reference-printer", "barcode-printer", or null.
@@ -285,10 +290,15 @@ function foot(tool, card) {
 function referenceCard(s) {
   const card = s.reference;
   const disabled = card.quiet || card.locked;
+  const segments = COURIERS.map((courier) => {
+    const on = card.mode === courier.value;
+    return `<button class="segment" type="button" role="radio" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-act="ref-mode" data-value="${courier.value}" data-key="reference-courier-${courier.value}"${off(disabled)}>${courier.label()}</button>`;
+  }).join("");
   return `<section class="card tool-card" data-tool="reference" aria-label="${TOOLS.reference.title()}">
     ${cardHead("reference")}
+    ${row("courier", t("Labels from"), `<div class="segmented" role="radiogroup" aria-label="${t("Labels from")}">${segments}</div>`)}
     ${fileRow("pdf", card.pdf, disabled)}
-    ${fileRow("csv", card.csv, disabled)}
+    ${card.mode === "speedy" ? "" : fileRow("csv", card.csv, disabled)}
     ${row(
       "folder",
       t("Output folder"),
@@ -410,6 +420,7 @@ function onClick(event) {
     case "clear": bridge.clearFile(data.kind); break;
     case "folder": bridge.changeFolder(); break;
     case "mode": bridge.setPrint(data.tool, "mode", data.value); break;
+    case "ref-mode": bridge.setRefMode(data.value); break;
     case "menu":
       view.menu = view.menu === data.menu ? null : data.menu;
       render();
