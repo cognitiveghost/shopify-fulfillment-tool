@@ -24,10 +24,11 @@ from gui.tools_state import (
     ReferenceFacts,
     ToolRun,
     short_path,
+    speedy_run_warning,
 )
 from gui.worker import Worker
 from shared.i18n import N_, _, _n
-from shopify_tool import pdf_processor
+from shopify_tool import pdf_processor, speedy_labels
 from shopify_tool.pdf_processor import (
     InvalidCSVError,
     InvalidPDFError,
@@ -40,6 +41,7 @@ from shopify_tool.shipments import order_key, order_weights, upsert_shipments
 logger = logging.getLogger(__name__)
 
 KINDS = ("pdf", "csv")
+REF_MODES = ("postone", "speedy")
 PDF_PROBLEM = (
     N_("This PDF can't be read"),
     N_("Check that it isn't damaged, then choose it again."),
@@ -55,6 +57,7 @@ _DIALOG = {
     "pdf": (N_("Select the labels PDF"), N_("PDF Files (*.pdf)")),
     "csv": (N_("Select the mapping CSV"), N_("CSV Files (*.csv);;All Files (*.*)")),
 }
+_SPEEDY_DIALOG_TITLE = N_("Select the Speedy label PDFs")
 # Seconds between two progress pushes: a 2,000-page PDF must not redraw the
 # page 4,000 times.
 _REPORT_EVERY = 0.1
@@ -91,6 +94,31 @@ def _process(pdf_path, csv_path, folder, report, session=None):
     return result
 
 
+def _process_speedy(pdf_paths, folder, report, session=None):
+    """The Speedy run, on a worker thread. One shipments row per (order,
+    waybill), parcel_count from "N от M"; a failure there keeps the labels."""
+    Path(folder).mkdir(parents=True, exist_ok=True)
+    result = speedy_labels.process_speedy_labels(pdf_paths, str(folder), report)
+    if session and result["shipments"]:
+        try:
+            weights = order_weights(session)
+            rows = [
+                {
+                    "order_number": ref,
+                    "courier": "Speedy",
+                    "tracking": waybill,
+                    "parcel_count": parcel_total,
+                    "weight_kg": weights.get(order_key(ref), ""),
+                }
+                for ref, waybill, parcel_total in result["shipments"]
+            ]
+            upsert_shipments(session, rows)
+        except Exception as e:
+            logger.exception("Labels saved, but shipments.csv was not updated")
+            result["shipments_error"] = str(e)
+    return result
+
+
 class ReferenceTool(QObject):
     """The Reference labels tool: picks, one run at a time, and Print."""
 
@@ -106,6 +134,9 @@ class ReferenceTool(QObject):
         self._pool = pool
         self._paths: dict[str, str | None] = {"pdf": None, "csv": None}
         self._picks: dict[str, PickedFile | None] = {"pdf": None, "csv": None}
+        # "postone" or "speedy". In memory only: each start begins in PostOne.
+        self._mode = "postone"
+        self._speedy_paths: list[str] = []
         self._folder: Path | None = None
         self._session: str | None = None
         self._open_pdf = True
@@ -135,18 +166,31 @@ class ReferenceTool(QObject):
             run=self._run,
             result=self._result,
             has_output=self._output is not None,
+            mode=self._mode,
         )
 
     def set_session(self, session_path: str | None) -> None:
         """Another session, or none. The picks belonged to the last one's
-        batch, so they go. Touches no file."""
+        batch, so they go. Touches no file. The mode stays."""
         self._generation += 1
         self._paths = {"pdf": None, "csv": None}
         self._picks = {"pdf": None, "csv": None}
+        self._speedy_paths = []
         self._result = None
         self._output = None
         self._session = session_path or None
         self._folder = Path(session_path) / "reference_labels" if session_path else None
+        self.changed.emit()
+
+    def set_mode(self, mode: str) -> None:
+        """PostOne or Speedy. The inputs belong to a mode, so a switch clears them."""
+        if mode not in REF_MODES or mode == self._mode or not self._editable():
+            return
+        self._mode = mode
+        self._paths = {"pdf": None, "csv": None}
+        self._picks = {"pdf": None, "csv": None}
+        self._speedy_paths = []
+        self._drop_result()
         self.changed.emit()
 
     # --- inputs --------------------------------------------------------------
@@ -157,6 +201,15 @@ class ReferenceTool(QObject):
     def choose(self, kind: str) -> None:
         if kind not in KINDS or not self._editable():
             return
+        if self._mode == "speedy":
+            if kind != "pdf":
+                return
+            paths, _chosen_filter = QFileDialog.getOpenFileNames(
+                self._host, _(_SPEEDY_DIALOG_TITLE), "", _(_DIALOG["pdf"][1])
+            )
+            if paths:
+                self.load_many(paths)
+            return
         title, pattern = _DIALOG[kind]
         path, _chosen_filter = QFileDialog.getOpenFileName(
             self._host, _(title), "", _(pattern)
@@ -164,10 +217,26 @@ class ReferenceTool(QObject):
         if path:
             self.load(kind, path)
 
+    def load_many(self, paths: list[str]) -> None:
+        """Speedy mode: take one or more label PDFs, in pick order. If any one
+        can't be read, the whole pick is flagged."""
+        if not paths or self._mode != "speedy" or not self._editable():
+            return
+        names = ", ".join(Path(p).name for p in paths)
+        try:
+            pick = PickedFile(names, sum(pdf_processor.pdf_page_count(p) for p in paths))
+        except InvalidPDFError:
+            logger.warning(f"Picked Speedy label file can't be used: {paths}", exc_info=True)
+            pick = PickedFile(names, None, PDF_PROBLEM)
+        self._speedy_paths = [str(p) for p in paths]
+        self._picks["pdf"] = pick
+        self._drop_result()
+        self.changed.emit()
+
     def load(self, kind: str, path: str) -> None:
         """Take a picked file and check it now, so a bad one is flagged under
         its own field instead of after Process."""
-        if kind not in KINDS or not self._editable():
+        if kind not in KINDS or self._mode == "speedy" or not self._editable():
             return
         # ponytail: both checks read the file on the GUI thread. It was just
         # picked in a dialog, so it is normally local. Move them to a worker
@@ -192,6 +261,7 @@ class ReferenceTool(QObject):
             return
         self._paths[kind] = None
         self._picks[kind] = None
+        self._speedy_paths = []
         self._drop_result()
         self.changed.emit()
 
@@ -221,20 +291,27 @@ class ReferenceTool(QObject):
         if not self._editable():
             return
         picks = self._picks
-        if any(picks[kind] is None or picks[kind].problem is not None for kind in KINDS):
-            return
+        if self._mode == "speedy":
+            if picks["pdf"] is None or picks["pdf"].problem is not None:
+                return
+            fn = _process_speedy
+            args = (list(self._speedy_paths), self._folder, self._report, self._session)
+        else:
+            if any(picks[kind] is None or picks[kind].problem is not None for kind in KINDS):
+                return
+            fn = _process
+            args = (
+                self._paths["pdf"],
+                self._paths["csv"],
+                self._folder,
+                self._report,
+                self._session,
+            )
         self._cancel.clear()
         self._last_report = 0.0
         self._started_in = self._generation
         self._run = ToolRun(pdf_processor.READING, 0, picks["pdf"].count or 0)
-        worker = Worker(
-            _process,
-            self._paths["pdf"],
-            self._paths["csv"],
-            self._folder,
-            self._report,
-            self._session,
-        )
+        worker = Worker(fn, *args)
         worker.signals.result.connect(self._on_result)
         worker.signals.error.connect(self._on_error)
         worker.signals.finished.connect(self._on_finished)
@@ -274,10 +351,16 @@ class ReferenceTool(QObject):
         if self._started_in == self._generation:
             self._result = result
             self._output = output
-        logger.info(
-            f"PDF processing complete: {result['matched']} matched, "
-            f"{result['unmatched']} unmatched"
-        )
+        speedy = result.get("mode") == "speedy"
+        if speedy:
+            logger.info(f"Speedy label processing complete: {result['stamped']} stamped")
+            warning = speedy_run_warning(result)
+        else:
+            logger.info(
+                f"PDF processing complete: {result['matched']} matched, "
+                f"{result['unmatched']} unmatched"
+            )
+            warning = reference_run_warning(result)
         if self._open_pdf:
             self._open(output)
         folder = str(output.parent)
@@ -287,7 +370,7 @@ class ReferenceTool(QObject):
                 _("Labels saved, but shipments.csv was not updated. Details are in Logs."),
                 folder,
             )
-        elif reference_run_warning(result) is None:
+        elif warning is None:
             pages = result["pages_processed"]
             self.toast.emit(
                 _n(
