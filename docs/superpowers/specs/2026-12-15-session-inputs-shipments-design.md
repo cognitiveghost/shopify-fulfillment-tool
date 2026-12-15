@@ -204,11 +204,11 @@ def order_weights(session_path) -> dict[str, float]:
 
 It reads `<session>/analysis/current_state.pkl` with `pd.read_pickle`. When the file or the columns
 `Order_Number` / `Order_Volumetric_Weight` are missing, or the read fails, it returns `{}` and logs at debug. Keys
-are `_order_key(order_number)`, i.e. `str(x).strip().lstrip("#")`. It takes the first weight per order (the column
+are `order_key(order_number)` (public: the reference tool uses it), i.e. `str(x).strip().lstrip("#")`. It takes the first weight per order (the column
 is per order, repeated per line). Values that are NaN or `<= 0` are left out. A `0.0` means the weight engine knew
 none of the order's SKUs (`fillna(0.0)` in `weight_calculator.py`), not a real weight.
 
-**Owner's answer on weight: volumetric from the analysis.** `weight_kg` = `round(order_weights[_order_key(ref)], 3)`,
+**Owner's answer on weight: volumetric from the analysis.** `weight_kg` = `round(order_weights[order_key(ref)], 3)`,
 or empty.
 
 `gui/reference_tool.py`:
