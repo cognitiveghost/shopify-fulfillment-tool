@@ -5,8 +5,11 @@ the worker, and the test calls the worker's function and the tool's result,
 error and finished slots itself, in the order Worker emits them.
 """
 
+import csv
 import os
+from pathlib import Path
 
+import pandas as pd
 import pytest
 from PySide6.QtWidgets import QApplication, QFileDialog, QWidget
 from reportlab.pdfgen import canvas
@@ -28,6 +31,11 @@ MAPPING = (
     "PostOne,Tracking,Reference,Col3,Col4,Col5,Name\n"
     ",,REF-001,,,,Acme Warehouse Co\n"
     ",,REF-002,,,,Borealis Ltd\n"
+)
+TRACKED_MAPPING = (
+    "PostOne,Tracking,Reference,Col3,Col4,Col5,Name\n"
+    "ONE1,TRK-001,REF-001,,,,Acme Warehouse Co\n"
+    "ONE2,TRK-002,REF-002,,,,Borealis Ltd\n"
 )
 
 
@@ -509,4 +517,98 @@ def test_print_sends_the_output_with_the_reference_scopes_settings(
     tool.print_output()
     assert [(str(path), settings) for path, settings in calls] == [
         (result["output_file"], {"scope": "reference_labels"})
+    ]
+
+
+# --- shipments.csv -------------------------------------------------------------
+
+
+def _tracked(files):
+    """The fixture's CSV, with the tracking numbers the shipments need."""
+    _pdf, csv_path, _session = files
+    Path(csv_path).write_text(TRACKED_MAPPING)
+
+
+def _shipments(session):
+    with open(Path(session) / "shipments.csv", encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def test_a_run_in_a_session_writes_shipments(host, files, opened):
+    _tracked(files)
+    _pdf, _csv, session = files
+    tool, pool = _ready(host, files)
+    tool.start()
+    _finish(tool, pool)
+    assert _shipments(session) == [
+        {
+            "order_number": "REF-001",
+            "courier": "PostOne",
+            "tracking": "TRK-001",
+            "parcel_count": "1",
+            "weight_kg": "",
+        },
+        {
+            "order_number": "REF-002",
+            "courier": "PostOne",
+            "tracking": "TRK-002",
+            "parcel_count": "1",
+            "weight_kg": "",
+        },
+    ]
+
+
+def test_the_weight_comes_from_the_session_state(host, files, opened):
+    _tracked(files)
+    _pdf, _csv, session = files
+    analysis = Path(session) / "analysis"
+    analysis.mkdir()
+    pd.DataFrame({"Order_Number": ["#REF-001"], "Order_Volumetric_Weight": [0.75]}).to_pickle(
+        analysis / "current_state.pkl"
+    )
+    tool, pool = _ready(host, files)
+    tool.start()
+    _finish(tool, pool)
+    assert _shipments(session)[0]["weight_kg"] == "0.75"
+
+
+def test_a_changed_folder_still_writes_to_the_session(
+    host, files, tmp_path, monkeypatch, opened
+):
+    _tracked(files)
+    _pdf, _csv, session = files
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.setattr(
+        QFileDialog, "getExistingDirectory", staticmethod(lambda *a: str(elsewhere))
+    )
+    tool, pool = _ready(host, files)
+    tool.change_folder()
+    tool.start()
+    _finish(tool, pool)
+    assert (Path(session) / "shipments.csv").exists()
+    assert not (elsewhere / "shipments.csv").exists()
+
+
+def test_a_failing_shipments_write_still_returns_the_labels(
+    host, files, opened, monkeypatch
+):
+    _tracked(files)
+    _pdf, _csv, session = files
+
+    def locked(*_args):
+        raise OSError("locked")
+
+    monkeypatch.setattr(reference_tool, "upsert_shipments", locked)
+    tool, pool = _ready(host, files)
+    toasts = _caught(tool.toast)
+    tool.start()
+    result = _finish(tool, pool)
+    assert Path(result["output_file"]).exists()
+    assert result["shipments_error"] == "locked"
+    assert toasts == [
+        (
+            "Labels saved, but shipments.csv was not updated. Details are in Logs.",
+            os.path.join(session, "reference_labels"),
+        )
     ]

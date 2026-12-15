@@ -494,6 +494,35 @@ class TestCsvMappingRows:
             pdf_processor.load_csv_mapping(str(csv_path))
 
 
+class TestReferenceShipments:
+    _CSV = (
+        "PostOne,Tracking,Reference,Col3,Col4,Col5,Name\n"
+        ",T1,#1,,,,Acme Warehouse Co\n"
+        ",T2,#2,,,,Borealis Ltd\n"
+    )
+
+    def _run(self, tmp_path, pages):
+        pdf_path = tmp_path / "run.pdf"
+        c = canvas.Canvas(str(pdf_path), pagesize=(288, 432))
+        for text in pages:
+            c.drawString(20, 400, text)
+            c.showPage()
+        c.save()
+        csv_path = tmp_path / "mapping.csv"
+        csv_path.write_text(self._CSV)
+        out_dir = tmp_path / "out"
+        out_dir.mkdir()
+        return pdf_processor.process_reference_labels(str(pdf_path), str(csv_path), str(out_dir))
+
+    def test_shipments_hold_only_stamped_refs(self, tmp_path):
+        result = self._run(tmp_path, ["Acme Warehouse Co"])
+        assert result["shipments"] == [("#1", "T1")]
+
+    def test_shipments_are_empty_when_nothing_matched(self, tmp_path):
+        result = self._run(tmp_path, ["Nobody we know"])
+        assert result["shipments"] == []
+
+
 def _mapping(tracking_to_ref: dict) -> dict:
     return {
         'by_postone': {},

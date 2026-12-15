@@ -2,7 +2,6 @@ import csv
 import json
 import logging
 import os
-import shutil
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -20,7 +19,7 @@ from . import analysis, fulfillment_history, session_state
 from .csv_utils import AUTO_DELIMITER, normalize_sku, resolve_delimiter
 from .packed_orders import load_session_signals, union_history_with_packed
 from .rules import RuleEngine
-from .session_manager import SessionManagerError
+from .session_manager import SessionManagerError, session_input_path, store_input
 from .stock_ledger import (
     FULFILLABLE,
     NO_SKU_SUFFIX,
@@ -522,25 +521,25 @@ def _validate_and_prepare_inputs(
             # Copy input files to session/input/
             input_dir = session_manager.get_input_dir(working_path)
 
-            # Copy with standardized names
-            orders_dest = Path(input_dir) / "orders_export.csv"
-
-            logger.info(f"Copying orders file to: {orders_dest}")
-            shutil.copy2(orders_file_path, orders_dest)
+            # Never overwrite an earlier copy: a new one gets _2, _3, ... (ADR 0024)
+            info = session_manager.get_session_info(working_path) or {}
+            orders_name = store_input(
+                orders_file_path, input_dir, "orders_export.csv", info.get("orders_file")
+            )
+            logger.info(f"Orders file stored in session as: {orders_name}")
 
             # Memory mode has no stock file
+            stock_name = None
             if stock_file_path:
-                stock_dest = Path(input_dir) / "inventory.csv"
-                logger.info(f"Copying stock file to: {stock_dest}")
-                shutil.copy2(stock_file_path, stock_dest)
+                stock_name = store_input(
+                    stock_file_path, input_dir, "inventory.csv", info.get("stock_file")
+                )
+                logger.info(f"Stock file stored in session as: {stock_name}")
 
             # Update session info with input file names
             session_manager.update_session_info(
                 working_path,
-                {
-                    "orders_file": "orders_export.csv",
-                    "stock_file": "inventory.csv" if stock_file_path else None,
-                },
+                {"orders_file": orders_name, "stock_file": stock_name},
             )
 
             logger.info("Input files copied to session directory")
@@ -987,7 +986,7 @@ def _add_stock_alert(final_df, config):
 
 
 def session_lot_table(session_path, config) -> dict | None:
-    """The session's opening lots (R3, ADR 0015), from its own input/inventory.csv.
+    """The session's opening lots (R3, ADR 0015), from the stock file session_info.json records.
 
     None when the session has no stock file (memory mode, or none copied),
     the file has no lot columns, or it can't be read: lines then export
@@ -995,8 +994,8 @@ def session_lot_table(session_path, config) -> dict | None:
     """
     if not session_path:
         return None
-    path = Path(session_path) / "input" / "inventory.csv"
-    if not path.exists():
+    path = session_input_path(session_path, "stock")
+    if path is None:
         return None
     config = config or {}
     mappings = config.get("column_mappings") or {}

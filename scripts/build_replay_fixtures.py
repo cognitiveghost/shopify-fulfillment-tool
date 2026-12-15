@@ -34,6 +34,7 @@ from replay import first_difference, replay_session
 
 from shopify_tool import fulfillment_history
 from shopify_tool.csv_utils import AUTO_DELIMITER, resolve_delimiter
+from shopify_tool.session_manager import session_input_path
 
 TREE = "0BFulfilment (new)"
 OUT = REPO / "tests" / "replay" / "fixtures"
@@ -68,6 +69,9 @@ def _raw_csv(path):
 
 
 def _orders_file(session):
+    stored = session_input_path(session, "orders")
+    if stored is not None:
+        return stored
     merged = session / "input" / "merged_orders.csv"
     return merged if merged.exists() else session / "input" / "orders_export.csv"
 

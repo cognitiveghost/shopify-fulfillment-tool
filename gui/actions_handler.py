@@ -8,7 +8,7 @@ import pandas as pd
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QFileDialog
 
-from gui.components import show_error, toast
+from gui.components import ConfirmDialog, show_error, toast
 from gui.components.commandbar import BarState
 from gui.selection_helper import order_number_mask
 from gui.settings import SettingsWindow
@@ -71,6 +71,43 @@ class ActionsHandler(QObject):
         self._cancel = threading.Event()
         self.analysis_progress.connect(self._on_analysis_progress)
 
+    def _confirm_despite_active(self) -> bool:
+        """True to go on creating a session; False when the user cancels the warning."""
+        client = self.mw.current_client_id
+        try:
+            active = self.mw.session_manager.list_client_sessions(
+                client, status_filter="active"
+            )
+        except Exception:
+            # The warning must never stop a session being created.
+            self.log.exception("Could not list active sessions; creating without the warning")
+            return True
+        if not active:
+            return True
+
+        n = len(active)
+        lines = [
+            _n(
+                "{client} has {count} active session:",
+                "{client} has {count} active sessions:",
+                n,
+                client=client,
+                count=n,
+            )
+        ]
+        for info in active[:5]:
+            name = info.get("session_name") or Path(info.get("session_path", "")).name
+            lines.append(f"• {name}")
+        if n > 5:
+            lines.append(_("…and {count} more", count=n - 5))
+        lines += ["", _("Finish or close them in Sessions if they are done.")]
+        return ConfirmDialog.ask(
+            self.mw,
+            title=_("Start another session?"),
+            body="\n".join(lines),
+            verb=_("Create session"),
+        )
+
     def create_new_session(self):
         """Creates a new session using SessionManager.
 
@@ -79,6 +116,9 @@ class ActionsHandler(QObject):
         """
         if not self.mw.current_client_id:
             self.log.warning("create_new_session called with no client selected")
+            return
+
+        if not self._confirm_despite_active():
             return
 
         try:

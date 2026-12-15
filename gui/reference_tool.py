@@ -35,6 +35,7 @@ from shopify_tool.pdf_processor import (
     ProcessingCancelled,
     reference_run_warning,
 )
+from shopify_tool.shipments import order_key, order_weights, upsert_shipments
 
 logger = logging.getLogger(__name__)
 
@@ -59,16 +60,35 @@ _DIALOG = {
 _REPORT_EVERY = 0.1
 
 
-def _process(pdf_path, csv_path, folder, report):
+def _process(pdf_path, csv_path, folder, report, session=None):
     """The run, on a worker thread. Making the folder is part of it: the
-    share can be slow, or gone."""
+    share can be slow, or gone. The shipments are written to the session's
+    shipments.csv; a failure there keeps the labels and is reported in the result."""
     Path(folder).mkdir(parents=True, exist_ok=True)
-    return pdf_processor.process_reference_labels(
+    result = pdf_processor.process_reference_labels(
         pdf_path=pdf_path,
         csv_path=csv_path,
         output_dir=str(folder),
         progress_callback=report,
     )
+    if session and result.get("shipments"):
+        try:
+            weights = order_weights(session)
+            rows = [
+                {
+                    "order_number": ref,
+                    "courier": "PostOne",
+                    "tracking": tracking,
+                    "parcel_count": 1,
+                    "weight_kg": weights.get(order_key(ref), ""),
+                }
+                for ref, tracking in result["shipments"]
+            ]
+            upsert_shipments(session, rows)
+        except Exception as e:
+            logger.exception("Labels saved, but shipments.csv was not updated")
+            result["shipments_error"] = str(e)
+    return result
 
 
 class ReferenceTool(QObject):
@@ -87,6 +107,7 @@ class ReferenceTool(QObject):
         self._paths: dict[str, str | None] = {"pdf": None, "csv": None}
         self._picks: dict[str, PickedFile | None] = {"pdf": None, "csv": None}
         self._folder: Path | None = None
+        self._session: str | None = None
         self._open_pdf = True
         self._run: ToolRun | None = None
         self._result: dict | None = None
@@ -124,6 +145,7 @@ class ReferenceTool(QObject):
         self._picks = {"pdf": None, "csv": None}
         self._result = None
         self._output = None
+        self._session = session_path or None
         self._folder = Path(session_path) / "reference_labels" if session_path else None
         self.changed.emit()
 
@@ -206,7 +228,12 @@ class ReferenceTool(QObject):
         self._started_in = self._generation
         self._run = ToolRun(pdf_processor.READING, 0, picks["pdf"].count or 0)
         worker = Worker(
-            _process, self._paths["pdf"], self._paths["csv"], self._folder, self._report
+            _process,
+            self._paths["pdf"],
+            self._paths["csv"],
+            self._folder,
+            self._report,
+            self._session,
         )
         worker.signals.result.connect(self._on_result)
         worker.signals.error.connect(self._on_error)
@@ -253,9 +280,14 @@ class ReferenceTool(QObject):
         )
         if self._open_pdf:
             self._open(output)
+        folder = str(output.parent)
         # Duplicate or missing REFs stay on screen, in the footer, not in a toast.
-        if reference_run_warning(result) is None:
-            folder = str(output.parent)
+        if result.get("shipments_error"):
+            self.toast.emit(
+                _("Labels saved, but shipments.csv was not updated. Details are in Logs."),
+                folder,
+            )
+        elif reference_run_warning(result) is None:
             pages = result["pages_processed"]
             self.toast.emit(
                 _n(
