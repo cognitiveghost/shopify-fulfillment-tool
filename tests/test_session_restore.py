@@ -70,6 +70,28 @@ def test_restoring_a_session_points_at_the_files_it_ran_on(main_window):
     assert main_window.stock_slot.is_valid is True
 
 
+def test_restore_uses_the_recorded_stock_copy(main_window):
+    """A re-stored stock file is recorded under its own name; restore follows it."""
+    path = _session_with_inputs(main_window)
+    input_dir = main_window.session_manager.get_input_dir(path)
+    (input_dir / "inventory_2.csv").write_bytes((input_dir / "inventory.csv").read_bytes())
+    main_window.session_manager.update_session_info(path, {"stock_file": "inventory_2.csv"})
+
+    main_window._restore_session_inputs(path)
+
+    assert main_window.stock_file_path.endswith("inventory_2.csv")
+
+
+def test_a_null_stock_record_restores_no_stock(main_window):
+    """A memory-mode re-run nulls stock_file; the stale inventory.csv stays unread."""
+    path = _session_with_inputs(main_window)
+    main_window.session_manager.update_session_info(path, {"stock_file": None})
+
+    main_window._restore_session_inputs(path)
+
+    assert main_window.stock_file_path is None
+
+
 def test_the_orders_file_is_deliberately_not_restored(main_window):
     """Restoring it would re-enable Run Analysis in a resumed session, and
     run_analysis reuses the open session_path -- one click would overwrite the

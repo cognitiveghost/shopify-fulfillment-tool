@@ -48,6 +48,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: F401
 from PySide6.QtWidgets import QApplication, QWidget
 
 from shared import i18n
+from shopify_tool.session_manager import session_input_path
 
 CLIENT = "ALMA"
 SERVER_LABEL = r"\\fs01\fulfillment"  # what the guide shows instead of the temp server path
@@ -184,7 +185,7 @@ def render(window, out: Path, lang: str) -> None:
     settle(window, 1500)
     grab(window, out, "setup-empty")
 
-    orders = next((latest / "input").glob("*orders*.csv"))
+    orders = session_input_path(latest, "orders")
     window.file_handler.accept_dropped_path("orders", str(orders))
     settle(window, 1500)
     grab(window, out, "setup-loaded")
