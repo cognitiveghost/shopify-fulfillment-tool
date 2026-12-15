@@ -426,6 +426,7 @@
   "Label width in mm": "Ширина на етикета в мм",
   "Labels": "Етикети",
   "Labels PDF": "PDF с етикети",
+  "Labels saved, but shipments.csv was not updated. Details are in Logs.": "Етикетите са запазени, но shipments.csv не беше обновен. Подробностите са в журнала.",
   "Last accessed": "Последно отворен",
   "Last line: exclude the order instead": "Последен ред: изключете поръчката",
   "Last session": "Последна сесия",
