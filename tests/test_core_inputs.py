@@ -163,3 +163,49 @@ def test_a_failed_state_save_still_writes_the_packing_data(files, tmp_path, monk
     assert ok
     assert (Path(session) / "analysis" / "analysis_data.json").exists()
     assert any("Could not save the session state files" in r.getMessage() for r in caplog.records)
+
+
+def _run_in_session(stock, orders, sessions, session, out):
+    return _run(stock, orders, out, client_id="M", session_manager=sessions,
+                profile_manager=sessions.profile_manager, session_path=str(session))
+
+
+def _session_info(session):
+    return json.loads((Path(session) / "session_info.json").read_text(encoding="utf-8"))
+
+
+def test_a_rerun_with_new_files_keeps_the_first_copies(files, tmp_path):
+    stock, orders = files
+    sessions = SessionManager(Profiles(tmp_path))
+    session = sessions.create_session("M")
+    assert _run_in_session(stock, orders, sessions, session, tmp_path / "out")[0]
+    new_orders = tmp_path / "orders_new.csv"
+    new_orders.write_text(ORDERS.replace("#1", "#9"), encoding="utf-8")
+    assert _run_in_session(stock, new_orders, sessions, session, tmp_path / "out")[0]
+    input_dir = Path(session) / "input"
+    assert (input_dir / "orders_export.csv").read_text(encoding="utf-8") == ORDERS
+    assert (input_dir / "orders_export_2.csv").read_text(encoding="utf-8") == ORDERS.replace("#1", "#9")
+    info = _session_info(session)
+    assert info["orders_file"] == "orders_export_2.csv"
+    assert info["stock_file"] == "inventory.csv"
+
+
+def test_a_rerun_with_the_same_files_adds_no_copy(files, tmp_path):
+    stock, orders = files
+    sessions = SessionManager(Profiles(tmp_path))
+    session = sessions.create_session("M")
+    assert _run_in_session(stock, orders, sessions, session, tmp_path / "out")[0]
+    assert _run_in_session(stock, orders, sessions, session, tmp_path / "out")[0]
+    names = sorted(p.name for p in (Path(session) / "input").glob("*.csv"))
+    assert names == ["inventory.csv", "orders_export.csv"]
+
+
+def test_a_rerun_from_the_session_copy_adds_no_file(files, tmp_path):
+    stock, orders = files
+    sessions = SessionManager(Profiles(tmp_path))
+    session = sessions.create_session("M")
+    assert _run_in_session(stock, orders, sessions, session, tmp_path / "out")[0]
+    session_stock = Path(session) / "input" / "inventory.csv"
+    assert _run_in_session(session_stock, orders, sessions, session, tmp_path / "out")[0]
+    assert not (Path(session) / "input" / "inventory_2.csv").exists()
+    assert _session_info(session)["stock_file"] == "inventory.csv"

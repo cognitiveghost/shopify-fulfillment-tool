@@ -103,6 +103,25 @@ def test_session_lot_table_reads_the_sessions_stock_file(tmp_path):
     assert core.session_lot_table(str(tmp_path), CONFIG) is None  # unreadable: logged, not raised
 
 
+def test_lots_come_from_the_recorded_stock_file(tmp_path):
+    (tmp_path / "input").mkdir()
+    (tmp_path / "input" / "inventory.csv").write_text(
+        "Артикул,Име,Годност,Партида,Наличност\nA,Alpha,261230,OLD,9\n", encoding="utf-8")
+    (tmp_path / "input" / "inventory_2.csv").write_text(
+        "Артикул,Име,Годност,Партида,Наличност\nA,Alpha,261230,EARLY,3\n", encoding="utf-8")
+    (tmp_path / "session_info.json").write_text(json.dumps({"stock_file": "inventory_2.csv"}), encoding="utf-8")
+    lots = core.session_lot_table(str(tmp_path), CONFIG)
+    assert [(lot["batch"], lot["qty"]) for lot in lots["A"]] == [("EARLY", 3.0)]
+
+
+def test_a_null_stock_file_has_no_lots(tmp_path):
+    (tmp_path / "input").mkdir()
+    (tmp_path / "input" / "inventory.csv").write_text(
+        "Артикул,Име,Годност,Партида,Наличност\nA,Alpha,261230,OLD,9\n", encoding="utf-8")
+    (tmp_path / "session_info.json").write_text(json.dumps({"stock_file": None}), encoding="utf-8")
+    assert core.session_lot_table(str(tmp_path), CONFIG) is None
+
+
 def test_with_order_fields_leaves_a_minimal_frame_alone():
     df = pd.DataFrame({"Order_Number": ["1"], "System_note": [""]})
     assert core.with_order_fields(df, {}, None).columns.tolist() == ["Order_Number", "System_note"]
