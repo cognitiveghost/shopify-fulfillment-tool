@@ -56,12 +56,12 @@ def store_input(src, input_dir, base_name: str, current_name: str | None = None)
         name = base_name if n == 1 else f"{stem}_{n}{suffix}"
         dest = input_path / name
         try:
-            fd = os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL)  # two PCs cannot claim one name
+            handle = open(dest, "xb")  # noqa: SIM115 - closed by the with below; two PCs cannot claim one name
         except FileExistsError:
             n += 1
             continue
         try:
-            with os.fdopen(fd, "wb") as handle, open(src_path, "rb") as f_src:
+            with handle, open(src_path, "rb") as f_src:
                 shutil.copyfileobj(f_src, handle)
             shutil.copystat(src_path, dest)
         except BaseException:
@@ -70,14 +70,18 @@ def store_input(src, input_dir, base_name: str, current_name: str | None = None)
         return name
 
 
-def session_input_path(session_path, kind: str) -> Path | None:
-    """The session's stored input file for kind ("orders" or "stock"), or None."""
+def session_input_path(session_path, kind: str, info: dict | None = None) -> Path | None:
+    """The session's stored input file for kind ("orders" or "stock"), or None.
+
+    Pass `info` when session_info.json is already loaded, to skip a read over the share.
+    """
     session = Path(session_path)
-    try:
-        with open(session / "session_info.json", encoding="utf-8") as f:
-            info = json.load(f)
-    except (OSError, ValueError):
-        info = {}
+    if info is None:
+        try:
+            with open(session / "session_info.json", encoding="utf-8") as f:
+                info = json.load(f)
+        except (OSError, ValueError):
+            info = {}
     key = f"{kind}_file"
     if not isinstance(info, dict) or key not in info:
         name = _LEGACY_INPUT_NAMES[kind]

@@ -651,7 +651,7 @@ class UIManager:
         `Analysed 09:33` and `Stock file 19 h old` for the bar; when the
         session was opened and analysed for the page. Stock age is measured at
         analysis time, not now: it qualifies the analysis. The stock copy in
-        the session keeps the source file's mtime (shutil.copy2 in core.py).
+        the session keeps the source file's mtime (shutil.copystat in store_input).
         """
         bar = self.mw.command_bar
         session_path = getattr(self.mw, "session_path", None)
@@ -677,7 +677,7 @@ class UIManager:
             bar.set_status(
                 "text_secondary", _("Analysed {time}", time=analysed.strftime("%H:%M"))
             )
-            stock = session_input_path(session_path, "stock")
+            stock = session_input_path(session_path, "stock", info)
             if stock is None:
                 bar.set_stock_age("")
                 return

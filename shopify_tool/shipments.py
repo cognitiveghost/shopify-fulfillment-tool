@@ -17,6 +17,7 @@ import pandas as pd
 from shared.atomic_write import replace_with_retry
 from shared.file_lock import locked_file
 from shopify_tool import session_state
+from shopify_tool.csv_utils import detect_csv_delimiter
 
 FILE_NAME = "shipments.csv"
 COLUMNS = ["order_number", "courier", "tracking", "parcel_count", "weight_kg"]
@@ -66,12 +67,22 @@ def upsert_shipments(session_path, rows) -> int:
     with open(path.with_name(FILE_NAME + ".lock"), "a+") as lock, locked_file(lock):
         merged = {}
         if path.exists():
+            # Excel re-saves with the locale's delimiter (";" in Bulgarian).
+            delimiter, _method = detect_csv_delimiter(str(path))
             with open(path, encoding="utf-8-sig", newline="") as f:
-                for row in csv.DictReader(f):
-                    merged[(row["order_number"].strip(), row["tracking"].strip())] = row
+                reader = csv.DictReader(f, delimiter=delimiter)
+                missing = {"order_number", "tracking"} - set(reader.fieldnames or [])
+                if missing:
+                    raise ValueError(f"{path} has no {', '.join(sorted(missing))} column; fix or rename it")
+                for row in reader:
+                    merged[(_text(row["order_number"]), _text(row["tracking"]))] = row
         for row in rows:
+            key = (row["order_number"], row["tracking"])
+            # A run with no weight (state file gone) keeps the weight already recorded.
+            if not row["weight_kg"] and key in merged:
+                row["weight_kg"] = _text(merged[key].get("weight_kg"))
             # Assigning to an existing key keeps its position; the last duplicate wins.
-            merged[(row["order_number"], row["tracking"])] = row
+            merged[key] = row
 
         fd, tmp = tempfile.mkstemp(dir=session_path, prefix=".shipments_tmp_", suffix=".tmp")
         os.close(fd)
@@ -101,11 +112,10 @@ def order_weights(session_path) -> dict[str, float]:
         if not {"Order_Number", "Order_Volumetric_Weight"} <= set(df.columns):
             return {}
         weights = {}
-        for number, weight in zip(df["Order_Number"], df["Order_Volumetric_Weight"]):
-            value = float(weight)
-            if value > 0:
-                weights.setdefault(order_key(number), value)
-        return weights
+        values = pd.to_numeric(df["Order_Volumetric_Weight"], errors="coerce")
+        for number, value in zip(df["Order_Number"], values):
+            weights.setdefault(order_key(number), value)
+        return {order: value for order, value in weights.items() if value > 0}
     except Exception:
         logger.debug("no order weights from %s", path, exc_info=True)
         return {}

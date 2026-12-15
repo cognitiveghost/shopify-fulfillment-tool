@@ -114,3 +114,39 @@ def test_order_weights_without_the_column_is_empty(tmp_path):
     pd.DataFrame({"Order_Number": ["#1"]}).to_pickle(tmp_path / "analysis" / "current_state.pkl")
 
     assert shipments.order_weights(tmp_path) == {}
+
+
+def test_a_semicolon_file_from_excel_is_read_and_rewritten(tmp_path):
+    (tmp_path / shipments.FILE_NAME).write_text(
+        "order_number;courier;tracking;parcel_count;weight_kg\n#1;PostOne;T1;1;2.5\n",
+        encoding="utf-8-sig",
+    )
+    shipments.upsert_shipments(tmp_path, [_row("#2", "T2")])
+
+    rows = _read(tmp_path)
+    assert [(r["order_number"], r["weight_kg"]) for r in rows] == [("#1", "2.5"), ("#2", "")]
+
+
+def test_a_file_without_the_key_columns_raises_and_is_kept(tmp_path):
+    path = tmp_path / shipments.FILE_NAME
+    path.write_text("something,else\n1,2\n", encoding="utf-8-sig")
+
+    with pytest.raises(ValueError, match="order_number"):
+        shipments.upsert_shipments(tmp_path, [_row("#1", "T1")])
+    assert path.read_text(encoding="utf-8-sig") == "something,else\n1,2\n"
+
+
+def test_a_rerun_without_a_weight_keeps_the_recorded_one(tmp_path):
+    shipments.upsert_shipments(tmp_path, [_row("#1", "T1", weight_kg=1.5)])
+    shipments.upsert_shipments(tmp_path, [_row("#1", "T1")])
+
+    assert _read(tmp_path)[0]["weight_kg"] == "1.5"
+
+
+def test_order_weights_tolerates_missing_values(tmp_path):
+    (tmp_path / "analysis").mkdir()
+    pd.DataFrame(
+        {"Order_Number": ["#1", "#2"], "Order_Volumetric_Weight": [None, 2.0]}, dtype=object
+    ).to_pickle(tmp_path / "analysis" / "current_state.pkl")
+
+    assert shipments.order_weights(tmp_path) == {"2": 2.0}
