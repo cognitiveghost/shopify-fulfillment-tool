@@ -162,6 +162,7 @@ def test_a_failed_new_session_keeps_the_open_one(main_window, told, monkeypatch)
         raise SessionManagerError("share is read-only")
 
     monkeypatch.setattr(main_window.session_manager, "create_session", refuse)
+    monkeypatch.setattr("shared.components.confirm_dialog.ConfirmDialog.ask", lambda *a, **k: True)
     main_window.actions_handler.create_new_session()
 
     assert main_window.session_path == path

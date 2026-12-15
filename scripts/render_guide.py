@@ -180,7 +180,8 @@ def render(window, out: Path, lang: str) -> None:
 
     latest = newest_session(window.session_manager, CLIENT)
 
-    window.actions_handler.create_new_session()
+    with patch("shared.components.confirm_dialog.ConfirmDialog.ask", return_value=True):
+        window.actions_handler.create_new_session()
     window.main_tabs.setCurrentIndex(0)
     settle(window, 1500)
     grab(window, out, "setup-empty")
