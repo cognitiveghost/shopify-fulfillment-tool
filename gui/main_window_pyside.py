@@ -150,7 +150,9 @@ class MainWindow(QMainWindow):
             "ShopifyFulfillmentTool", "MainWindowGeometry"
         )
         if not restore_window_geometry(self, self._geometry_settings):
-            self.setGeometry(100, 100, 1100, 900)
+            # Fits a 1366x768 app-shell frame: the first run must not open off-screen.
+            _geo = self.screen().availableGeometry()
+            self.resize(min(1100, _geo.width() - 40), min(900, _geo.height() - 100))
 
         # Core application attributes
         self.session_path = None

@@ -24,6 +24,8 @@
    stacks by. Two surfaces used to tie at 3 -- a menu and the selection bar --
    and document order put the menu underneath. */
 :root {
+  /* Chromium's own scrollbars and pickers follow the theme on every page. */
+  color-scheme: var(--color-scheme);
   --kit-radius: 8px;
   --kit-radius-card: 12px;
   --kit-control-compact: 24px;
