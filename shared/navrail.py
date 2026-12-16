@@ -87,6 +87,8 @@ class NavRail(QWidget):
                 f"NavRail QToolButton:hover {{ background-color: {theme.hover}; }}"
                 f"NavRail QToolButton:checked {{ background-color: {theme.surface_raised};"
                 f" color: {theme.text}; }}"
+                f"NavRail QToolButton:focus {{ border: 2px solid {theme.focus_ring};"
+                f" border-radius: 8px; }}"
             )
             return
         # Sidebar mode: the mockup's active item is a white plane with a
@@ -103,6 +105,7 @@ class NavRail(QWidget):
             f"NavRail QToolButton:checked {{ background-color: {theme.surface};"
             f" border: 1px solid {theme.border_subtle}; color: {theme.text};"
             f" font-weight: bold; }}"
+            f"NavRail QToolButton:focus {{ border: 1px solid {theme.focus_ring}; }}"
             f"NavRail QToolButton:disabled {{ color: {theme.text_disabled}; }}"
         )
 

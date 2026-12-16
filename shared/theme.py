@@ -1267,6 +1267,21 @@ def build_stylesheet(theme: ThemeTokens) -> str:
         QPushButton[role="danger"]:hover {{ background-color: {theme.status_danger_bg}; }}
         QPushButton[role="danger"]:pressed {{ background-color: {theme.status_danger_bg}; }}
 
+        /* Focus keeps the box: each ring takes 1px from the padding that the
+           2px border adds, so a focused button is the same size as an unfocused one. */
+        QPushButton:focus, QPushButton[role="secondary"]:focus {{
+            border: 2px solid {theme.focus_ring};
+            padding: 5px 11px;
+        }}
+        QPushButton[role="ghost"]:focus {{
+            border: 2px solid {theme.focus_ring};
+            padding: 4px 10px;
+        }}
+        QPushButton[role="danger"]:focus {{
+            border: 2px solid {theme.focus_ring};
+            padding: 5px 11px;
+        }}
+
         QPushButton[role="primary"]:disabled,
         QPushButton[role="secondary"]:disabled,
         QPushButton[role="ghost"]:disabled,
@@ -1315,6 +1330,11 @@ def build_stylesheet(theme: ThemeTokens) -> str:
             border-radius: {r}px;
             padding: 4px 8px;
         }}
+        /* 2px ring: the 1px border grows by 1px, so the padding gives 1px back. */
+        QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QDateEdit:focus {{
+            border: 2px solid {theme.focus_ring};
+            padding: 3px 7px;
+        }}
 
         QCheckBox, QRadioButton {{
             color: {theme.text};
@@ -1335,6 +1355,9 @@ def build_stylesheet(theme: ThemeTokens) -> str:
             border: 2px solid {theme.accent_fill};
             image: {glyph_url("check", theme.on_accent, size=14)};
         }}
+        QCheckBox::indicator:focus {{
+            border: 2px solid {theme.focus_ring};
+        }}
 
         QRadioButton::indicator {{
             width: 16px; height: 16px; border-radius: 8px;
@@ -1350,6 +1373,11 @@ def build_stylesheet(theme: ThemeTokens) -> str:
         QRadioButton::indicator:checked {{
             background-color: {theme.accent_fill};
             border: 1px solid {theme.accent_fill};
+        }}
+
+        /* Focus keeps the 1px border and only recolours it: the box does not move. */
+        QRadioButton::indicator:focus {{
+            border: 1px solid {theme.focus_ring};
         }}
 
         /* The toggle is one drawn glyph, not a box with a mark in it, so it
@@ -1368,6 +1396,10 @@ def build_stylesheet(theme: ThemeTokens) -> str:
         }}
         QCheckBox[role="toggle"]::indicator:checked {{
             image: {glyph_url("toggle-on", theme.accent_fill, size=36, height=20)};
+        }}
+        /* The toggle glyph is borderless: the 2px ring above would grow it. */
+        QCheckBox[role="toggle"]::indicator:focus {{
+            border: none;
         }}
 
         QGroupBox {{
