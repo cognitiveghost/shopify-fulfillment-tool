@@ -14,6 +14,7 @@ from unittest.mock import Mock
 import pandas as pd
 import pytest
 from PySide6.QtWidgets import QApplication
+from session_queue_support import wait_session_jobs
 
 import gui.main_window_pyside as main_window_module
 import gui.session_browser_widget as browser_module
@@ -162,13 +163,14 @@ def test_opening_a_session_without_analysis_lands_on_setup(main_window):
     assert main_window.main_tabs.currentIndex() == 0
 
 
-def test_a_new_session_starts_without_the_previous_orders(main_window, monkeypatch):
+def test_a_new_session_starts_without_the_previous_orders(main_window, monkeypatch, qtbot):
     first = _session_with_analysis(main_window, _orders("Fulfillable"))
     main_window.load_existing_session(first)
     assert main_window.analysis_results_df is not None  # precondition
 
     monkeypatch.setattr("shared.components.confirm_dialog.ConfirmDialog.ask", lambda *a, **k: True)
     main_window.actions_handler.create_new_session()
+    wait_session_jobs(qtbot, main_window)
 
     assert main_window.session_path != first
     assert main_window.analysis_results_df is None

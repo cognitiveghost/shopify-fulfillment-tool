@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtWidgets import QApplication
+from session_queue_support import wait_session_jobs
 
 from gui.setup_bridge import SetupView
 from gui.setup_state import FileSlot
@@ -92,8 +93,9 @@ def test_a_client_with_no_session_gets_the_no_session_view(client_window):
     assert client_window.run_analysis_button.isEnabled() is False
 
 
-def test_new_session_opens_the_cards(client_window):
+def test_new_session_opens_the_cards(client_window, qtbot):
     client_window.setup_bridge.newSession()
+    wait_session_jobs(qtbot, client_window)
     state = _state(client_window)
     assert state["view"] == "setup"
     assert state["session"]["name"] == Path(client_window.session_path).name
@@ -102,9 +104,10 @@ def test_new_session_opens_the_cards(client_window):
     assert state["files"]["orders"]["state"] == "missing"
 
 
-def test_run_follows_the_one_rule(client_window, tmp_path):
+def test_run_follows_the_one_rule(client_window, tmp_path, qtbot):
     orders, stock = _write_inputs(tmp_path)
     client_window.setup_bridge.newSession()
+    wait_session_jobs(qtbot, client_window)
 
     client_window.file_handler.load_file("orders", str(orders))
     assert _state(client_window)["files"]["orders"]["state"] == "loaded"
@@ -120,9 +123,10 @@ def test_run_follows_the_one_rule(client_window, tmp_path):
     assert [s["v"] for s in state["files"]["stock"]["stats"]] == ["2", "2", "Semicolon  ;"]
 
 
-def test_replace_empties_the_card(client_window, tmp_path):
+def test_replace_empties_the_card(client_window, tmp_path, qtbot):
     orders, _stock = _write_inputs(tmp_path)
     client_window.setup_bridge.newSession()
+    wait_session_jobs(qtbot, client_window)
     client_window.file_handler.load_file("orders", str(orders))
 
     client_window.setup_bridge.clearFile("orders")
@@ -131,9 +135,10 @@ def test_replace_empties_the_card(client_window, tmp_path):
     assert _state(client_window)["files"]["orders"]["state"] == "missing"
 
 
-def test_losing_the_server_keeps_the_cards_and_stops_run(client_window, tmp_path):
+def test_losing_the_server_keeps_the_cards_and_stops_run(client_window, tmp_path, qtbot):
     orders, stock = _write_inputs(tmp_path)
     client_window.setup_bridge.newSession()
+    wait_session_jobs(qtbot, client_window)
     client_window.file_handler.load_file("orders", str(orders))
     client_window.file_handler.load_file("stock", str(stock))
 
@@ -283,8 +288,9 @@ def test_cancel_from_the_page_reaches_the_run(client_window, monkeypatch):
     assert cancelled == [1]
 
 
-def test_a_step_shows_on_the_page_and_in_the_bar(client_window):
+def test_a_step_shows_on_the_page_and_in_the_bar(client_window, qtbot):
     client_window.setup_bridge.newSession()
+    wait_session_jobs(qtbot, client_window)
     client_window._analysis_running = True
     client_window.actions_handler.analysis_progress.emit(2)
 

@@ -3,6 +3,7 @@
 import pandas as pd
 import pytest
 from PySide6.QtWidgets import QApplication
+from session_queue_support import wait_session_jobs
 
 import gui.actions_handler as actions_module
 import gui.main_window_pyside as main_window_module
@@ -157,7 +158,7 @@ def test_a_fresh_session_exports(main_window, told, monkeypatch):
     assert told == [] and len(asked) == 1
 
 
-def test_a_failed_new_session_keeps_the_open_one(main_window, told, monkeypatch):
+def test_a_failed_new_session_keeps_the_open_one(main_window, told, monkeypatch, qtbot):
     from shopify_tool.session_manager import SessionManagerError
 
     path = _open_with_state(main_window, _orders("Fulfillable"))
@@ -168,6 +169,7 @@ def test_a_failed_new_session_keeps_the_open_one(main_window, told, monkeypatch)
     monkeypatch.setattr(main_window.session_manager, "create_session", refuse)
     monkeypatch.setattr("shared.components.confirm_dialog.ConfirmDialog.ask", lambda *a, **k: True)
     main_window.actions_handler.create_new_session()
+    wait_session_jobs(qtbot, main_window)
 
     assert main_window.session_path == path
     assert main_window.analysis_results_df is not None

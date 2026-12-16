@@ -70,21 +70,12 @@ class ActionsHandler(QObject):
         # Set by Cancel on the UI thread, read by the run at each step.
         self._cancel = threading.Event()
         self.analysis_progress.connect(self._on_analysis_progress)
+        # The client the running create was started for (see create_new_session).
+        self._creating_for = None
 
-    def _confirm_despite_active(self) -> bool:
+    def _confirm_despite_active(self, active: list[dict]) -> bool:
         """True to go on creating a session; False when the user cancels the warning."""
-        client = self.mw.current_client_id
-        try:
-            active = self.mw.session_manager.list_client_sessions(
-                client, status_filter="active"
-            )
-        except Exception:
-            # The warning must never stop a session being created.
-            self.log.exception("Could not list active sessions; creating without the warning")
-            return True
-        if not active:
-            return True
-
+        client = self._creating_for
         n = len(active)
         lines = [
             _n(
@@ -109,38 +100,63 @@ class ActionsHandler(QObject):
         )
 
     def create_new_session(self):
-        """Creates a new session using SessionManager.
+        """Creates a new session for the current client, without blocking the UI.
 
-        Uses the SessionManager to create a new session for the current client.
-        Upon successful creation, it enables the file loading buttons in the UI.
+        Job A lists the client's active sessions on a worker. The warning, if any,
+        is asked on the UI thread. Job B flushes the pending writes and creates the
+        folder, also on a worker. The window switches to the new session only when
+        B succeeds and the client is still the same. A second call while a job runs
+        is refused by run_session_job.
         """
         if not self.mw.current_client_id:
             self.log.warning("create_new_session called with no client selected")
             return
 
-        if not self._confirm_despite_active():
+        self._creating_for = self.mw.current_client_id
+        client = self._creating_for
+        self.mw.run_session_job(
+            lambda: self.mw.session_manager.list_client_sessions(client, status_filter="active"),
+            self._on_active_listed,
+            self._on_active_list_failed,
+        )
+
+    def _on_active_listed(self, active: list[dict]):
+        if self.mw.current_client_id != self._creating_for:
+            self.log.info("New session dropped: the client changed while listing sessions")
             return
+        if active and not self._confirm_despite_active(active):
+            return
+        self._start_create()
 
+    def _on_active_list_failed(self, error):
+        # The warning must never stop a session being created.
+        self.log.error("Could not list active sessions; creating without the warning:\n%s", error[2])
+        self._start_create()
+
+    def _start_create(self):
+        client = self._creating_for
+        self.mw.run_session_job(
+            lambda: self._write_new_session(client),
+            self._on_session_created,
+            self._on_session_create_failed,
+        )
+
+    def _write_new_session(self, client: str) -> str:
+        """Runs on a worker: land the pending writes, then create the session folder."""
+        queue = getattr(self.mw, "write_queue", None)
+        if queue is not None and not queue.flush(timeout=10):
+            self.log.warning(f"Background writes still pending while creating a session: {queue.pending()}")
+        return self.mw.session_manager.create_session(client)
+
+    def _on_session_created(self, session_path: str):
+        if self.mw.current_client_id != self._creating_for:
+            # The folder exists; leave the window on the client it has now.
+            self.log.info(f"New session created after the client changed; not switching to it: {session_path}")
+            return
         try:
-            # Show progress dialog during session creation (can be slow on UNC paths)
-            from PySide6.QtCore import Qt
-            from PySide6.QtWidgets import QProgressDialog
-
-            progress = QProgressDialog(_("Creating new session…"), None, 0, 0, self.mw)
-            progress.setWindowModality(Qt.WindowModal)
-            progress.setWindowTitle(_("New session"))
-            progress.show()
-
-            try:
-                # Use SessionManager to create session
-                session_path = self.mw.session_manager.create_session(
-                    self.mw.current_client_id
-                )
-            finally:
-                progress.close()
-
             # Only now: a failed create keeps the open session as it was.
-            self.mw._reset_session_state()
+            # The writes were flushed in the worker, so do not wait again.
+            self.mw._reset_session_state(wait=False)
             self.mw.session_path = session_path
             self.mw.command_bar.set_state(BarState.SESSION)
             self.mw.ui_manager.update_session_chips()
@@ -167,18 +183,24 @@ class ActionsHandler(QObject):
 
             toast(self.mw, _("Session {session_name} created.", session_name=session_name))
 
-        except SessionManagerError:
-            self.log.exception("Session manager error creating session")
+        except Exception:
+            self.log.exception("Unexpected error after creating new session")
             show_error(self.mw, _("The session wasn't created"), _("Details are in Logs."))
-        except (OSError, PermissionError):
-            self.log.exception("File system error creating session")
+
+    def _on_session_create_failed(self, error):
+        exctype, _value, tb = error
+        if issubclass(exctype, SessionManagerError):
+            self.log.error("Session manager error creating session:\n%s", tb)
+            show_error(self.mw, _("The session wasn't created"), _("Details are in Logs."))
+        elif issubclass(exctype, OSError):
+            self.log.error("File system error creating session:\n%s", tb)
             show_error(
                 self.mw,
                 _("The session wasn't created"),
                 _("Check that the server share is reachable, then create the session again."),
             )
-        except Exception:
-            self.log.exception("Unexpected error creating new session")
+        else:
+            self.log.error("Unexpected error creating new session:\n%s", tb)
             show_error(self.mw, _("The session wasn't created"), _("Details are in Logs."))
 
     def run_analysis(self):
