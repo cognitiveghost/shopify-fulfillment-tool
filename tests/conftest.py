@@ -9,10 +9,22 @@ module because three test files need them and `tests/` is not a package --
 conftest is the only sharing mechanism that does not depend on sys.path.
 """
 
+import atexit
 import gc
 import os
 import re
+import shutil
+import tempfile
 from unittest.mock import Mock
+
+# QSettings and QtWebEngine write under the XDG dirs. Point them at a fresh temp
+# root before any PySide6 import, so parallel workers never share them and a
+# test run never touches the developer's real ~/.config.
+_xdg_root = tempfile.mkdtemp(prefix=f"sft-tests-{os.environ.get('PYTEST_XDIST_WORKER', 'main')}-")
+os.environ["XDG_CONFIG_HOME"] = os.path.join(_xdg_root, "config")
+os.environ["XDG_CACHE_HOME"] = os.path.join(_xdg_root, "cache")
+os.environ["XDG_DATA_HOME"] = os.path.join(_xdg_root, "data")
+atexit.register(shutil.rmtree, _xdg_root, ignore_errors=True)
 
 import pandas as pd
 import pytest

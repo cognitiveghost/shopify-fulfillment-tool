@@ -3,14 +3,17 @@ import logging
 import os
 import sys
 import time
+import types
 from pathlib import Path
 
 import pandas as pd
-from PySide6.QtCore import QThreadPool, QTimer, Signal
+from PySide6.QtCore import Qt, QThreadPool, QTimer, Signal
+from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
     QMessageBox,
+    QWidget,
 )
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
@@ -109,6 +112,28 @@ def withdraw_failed_message(names: str) -> str:
     return _("Packing list {names} couldn't be withdrawn, so the Packer can still open its old contents. "
              "Close any program that has it open, then generate it again.", names=names)
 
+
+class _JobOverlay(QWidget):
+    """Covers the window while a session job runs and takes its mouse and key input.
+
+    A child of the window, so it only ever sees input aimed at the window: no
+    app-wide event filter. It paints nothing and is see-through, and it accepts the
+    events it receives, so they stop here instead of reaching the widgets below.
+    """
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.hide()
+
+    def _swallow(self, event):
+        event.accept()
+
+    mousePressEvent = mouseReleaseEvent = mouseDoubleClickEvent = _swallow
+    wheelEvent = keyPressEvent = keyReleaseEvent = _swallow
+
+
 class MainWindow(QMainWindow):
     """The main window for the Shopify Fulfillment Tool application.
 
@@ -172,7 +197,12 @@ class MainWindow(QMainWindow):
         # Every file derived from a save is written here, off the click (AUDIT-07-H2).
         self.write_queue = SessionWriteQueue(self)
         self.write_queue.failed.connect(self._on_session_write_failed)
-        self._client_load_workers = set()  # keeps in-flight client-switch Workers alive
+        self._client_load_workers = set()  # keeps in-flight Workers (client switch, session jobs) alive
+        # The one session job running, as (Worker, on_result, on_error); see run_session_job.
+        self._session_job = None
+        # Shortcuts switched off for the running job; grabbing the keyboard does not stop them.
+        self._held_shortcuts = []
+        self._job_overlay = _JobOverlay(self)
         # Timing of the client switch under way, for its one log line (spec B3).
         self._switch_started: tuple[str, float] | None = None
         self._switch_timings: dict | None = None
@@ -453,7 +483,7 @@ class MainWindow(QMainWindow):
         self.actions_handler.data_changed.connect(self._update_all_views)
 
         # Add Ctrl+R shortcut for Run Analysis
-        from PySide6.QtGui import QKeySequence, QShortcut
+        from PySide6.QtGui import QKeySequence
 
         QShortcut(
             QKeySequence("Ctrl+R"),
@@ -641,6 +671,58 @@ class MainWindow(QMainWindow):
             lambda: self._client_load_workers.discard(worker)
         )
         self.threadpool.start(worker)
+
+    def run_session_job(self, fn, on_result, on_error) -> bool:
+        """Run `fn` on a worker with a wait cursor, holding input until it ends.
+
+        Only one session job runs at a time: while one runs this returns False and
+        logs, so a second start is refused rather than queued. The job ends in the
+        result or error slot, before its callback runs, so a callback may start the
+        next job. `on_error` receives the Worker error tuple.
+        """
+        if self._session_job is not None:
+            logger.info("Session job refused: another session job is running")
+            return False
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        self._job_overlay.setGeometry(self.rect())
+        self._job_overlay.raise_()
+        self._job_overlay.show()
+        self._job_overlay.grabKeyboard()
+        self._held_shortcuts = [s for s in self.findChildren(QShortcut) if s.isEnabled()]
+        for shortcut in self._held_shortcuts:
+            shortcut.setEnabled(False)
+        worker = Worker(fn)
+        self._session_job = (worker, on_result, on_error)
+        worker.signals.result.connect(self._on_session_job_result)
+        worker.signals.error.connect(self._on_session_job_error)
+        # Held until `finished` (see _start_tracked): the job ends at result, and
+        # dropping the worker there would free its signals before finished is emitted.
+        self._start_tracked(worker)
+        return True
+
+    def _on_session_job_result(self, payload) -> None:
+        job = self._end_session_job()
+        if job is not None:
+            job[1](payload)
+
+    def _on_session_job_error(self, error) -> None:
+        job = self._end_session_job()
+        if job is not None:
+            job[2](error)
+
+    def _end_session_job(self) -> tuple | None:
+        """Clear the running job, unblock input and restore the cursor; None if none ran."""
+        job = self._session_job
+        if job is None:
+            return None
+        self._session_job = None
+        self._job_overlay.releaseKeyboard()
+        self._job_overlay.hide()
+        for shortcut in self._held_shortcuts:
+            shortcut.setEnabled(True)
+        self._held_shortcuts = []
+        QApplication.restoreOverrideCursor()
+        return job
 
     def remove_client(self, client_id: str, kind: str) -> None:
         """Archive or delete a client (spec A6). The folder move runs in a
@@ -1257,14 +1339,47 @@ class MainWindow(QMainWindow):
         self._update_all_views()
 
     def load_existing_session(self, session_path: str):
-        """Load data from an existing session.
+        """Open a past session: read it on a worker, then apply it on the UI thread.
 
-        Args:
-            session_path: Path to the session directory
+        Returns before the session is applied (see run_session_job); callers wait.
         """
+        config = dict(self.active_profile_config or {})
+        client = self.current_client_id
+        self.run_session_job(
+            lambda: self._read_session_for_open(session_path, config),
+            lambda payload: self._on_session_read(client, session_path, payload),
+            self._on_session_read_failed,
+        )
+
+    def _read_session_for_open(self, session_path: str, config: dict) -> tuple:
+        """Runs on a worker: land the pending writes, then read the session.
+
+        Reads nothing from self but write_queue and session_manager. The analysis
+        goes into a scratch namespace, which _on_session_read copies across.
+        """
+        queue = getattr(self, "write_queue", None)
+        if queue is not None and not queue.flush(timeout=10):
+            logger.warning(f"Background writes still pending while switching sessions: {queue.pending()}")
+        session_info = self.session_manager.get_session_info(session_path)
+        scratch = types.SimpleNamespace(analysis_results_df=None, analysis_stats=None, _state_stamp=None)
+        loaded = False
+        lot_table = None
+        if session_info:
+            loaded = MainWindow._load_session_analysis(scratch, session_path)
+            if loaded:
+                lot_table = core.session_lot_table(session_path, config)
+        return session_info, loaded, scratch, lot_table
+
+    def _on_session_read(self, client: str, session_path: str, payload: tuple):
+        """UI thread: apply an opened session, unless the client changed while it was read."""
+        if client != self.current_client_id:
+            logger.info(f"Session open dropped: the client changed while reading {session_path}")
+            return
+        session_info, loaded, scratch, lot_table = payload
 
         try:
-            self._reset_session_state()
+            # The read flushed the pending writes already, so do not wait again.
+            self._reset_session_state(wait=False)
             # Set as current session
             self.session_path = session_path
             session_name = os.path.basename(session_path)
@@ -1283,16 +1398,16 @@ class MainWindow(QMainWindow):
             # Update session info labels
             self.update_session_info_label()
 
-            # Load session info
-            session_info = self.session_manager.get_session_info(session_path)
             self._list_fingerprints = report_jobs.recorded_fingerprints(session_info)
 
             if session_info:
                 self._restore_session_inputs(session_path)
+                self._state_stamp = scratch._state_stamp
 
-                # Try to load analysis data if it exists
-                if self._load_session_analysis(session_path):
-                    self.lot_table = core.session_lot_table(session_path, self.active_profile_config)
+                if loaded:
+                    self.analysis_results_df = scratch.analysis_results_df
+                    self.analysis_stats = scratch.analysis_stats
+                    self.lot_table = lot_table
                     # Analysis loaded successfully; a session saved by an older
                     # build may hold a drifted Final_Stock (ADR 0010).
                     self.analysis_results_df = with_stock_left(self.analysis_results_df)
@@ -1333,6 +1448,11 @@ class MainWindow(QMainWindow):
         except Exception:
             logger.exception("Failed to load session")
             show_error(self, _("The session wasn't loaded"), _("Details are in Logs."))
+
+    def _on_session_read_failed(self, error):
+        """The read raised on the worker: keep the session that was open."""
+        logger.error("Failed to load session:\n%s", error[2])
+        show_error(self, _("The session wasn't loaded"), _("Details are in Logs."))
 
     def _update_all_views(self):
         """Central slot to refresh every view after `analysis_results_df` changes.
@@ -1422,6 +1542,10 @@ class MainWindow(QMainWindow):
                 logger.error(f"Closed with background writes pending: {queue.pending()}")
                 return
 
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._job_overlay.setGeometry(self.rect())
+
     def closeEvent(self, event):
         """Handles the application window being closed.
 
@@ -1437,6 +1561,8 @@ class MainWindow(QMainWindow):
             save_window_geometry(self, self._geometry_settings)
         except Exception as e:
             logger.warning(f"Failed to save window geometry: {e}")
+        # A closed window must not leave the cursor overridden or input blocked app-wide.
+        self._end_session_job()
         # Session data is now managed by SessionManager on the server
         # No need to save local session files
         self._flush_writes_before_close()

@@ -1517,14 +1517,6 @@ class ProfileManager:
 
         return config
 
-    def get_clients_root(self) -> Path:
-        """Get path to clients root directory.
-
-        Returns:
-            Path: Path to Clients/ directory
-        """
-        return self.clients_dir
-
     def get_sessions_root(self) -> Path:
         """Get path to sessions root directory.
 
@@ -1532,22 +1524,6 @@ class ProfileManager:
             Path: Path to Sessions/ directory
         """
         return self.sessions_dir
-
-    def get_stats_path(self) -> Path:
-        """Get path to statistics directory.
-
-        Returns:
-            Path: Path to Stats/ directory
-        """
-        return self.stats_dir
-
-    def get_logs_path(self) -> Path:
-        """Get path to logs directory.
-
-        Returns:
-            Path: Path to Logs/shopify_tool/ directory
-        """
-        return self.logs_dir
 
     def get_client_directory(self, client_id: str) -> Path:
         """Get path to client's directory.

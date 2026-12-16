@@ -14,7 +14,7 @@ Spec: docs/superpowers/specs/2026-09-04-phase9-bundle3-components-design.md §4
 """
 
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QStyle, QStyledItemDelegate
+from PySide6.QtWidgets import QStyle
 
 from gui.theme_manager import get_theme_manager
 
@@ -96,15 +96,3 @@ def paint_selection_ring(painter, option, index) -> None:
             rect.right() - RING_WIDTH + 1, rect.y(), RING_WIDTH, rect.height(), color
         )
     painter.restore()
-
-
-class SelectionRingDelegate(QStyledItemDelegate):
-    """The default delegate for a table whose other columns have none.
-
-    setItemDelegateForColumn still wins where a column has its own delegate;
-    this one closes the ring on all the columns that do not.
-    """
-
-    def paint(self, painter, option, index):
-        super().paint(painter, option, index)
-        paint_selection_ring(painter, option, index)

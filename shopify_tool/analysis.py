@@ -678,11 +678,14 @@ def _simulate_stock_allocation(
                 f"Holding {len(held_orders)} orders with NO_SKU lines out of stock simulation"
             )
 
-    # Pre-group required quantities per order — single O(N) pass avoids O(N²) per-order scans
-    order_required_quantities: dict[str, pd.Series] = {
-        order_num: grp.groupby("SKU")["Quantity"].sum()
-        for order_num, grp in orders_for_simulation.groupby("Order_Number")
+    # Pre-group required quantities per order in one grouped sum. Every order gets an
+    # entry (empty when all its SKUs are NaN), as the per-order groupby gave one.
+    order_required_quantities: dict[str, dict] = {
+        order_num: {} for order_num in orders_for_simulation["Order_Number"].dropna().unique()
     }
+    grouped = orders_for_simulation.groupby(["Order_Number", "SKU"])["Quantity"].sum()
+    for (order_num, sku), qty in grouped.items():
+        order_required_quantities.setdefault(order_num, {})[sku] = qty
 
     # Orders with a NaN Quantity (blank cell or failed numeric coercion) must
     # not be silently treated as needing zero units -- groupby.sum() skips

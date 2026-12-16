@@ -182,6 +182,8 @@ def render(window, out: Path, lang: str) -> None:
 
     with patch("shared.components.confirm_dialog.ConfirmDialog.ask", return_value=True):
         window.actions_handler.create_new_session()
+        # Inside the patch: the warning is asked when job A's result lands.
+        pump_until(lambda: window._session_job is None)
     window.main_tabs.setCurrentIndex(0)
     settle(window, 1500)
     grab(window, out, "setup-empty")
@@ -192,6 +194,7 @@ def render(window, out: Path, lang: str) -> None:
     grab(window, out, "setup-loaded")
 
     window.load_existing_session(str(latest))
+    pump_until(lambda: window._session_job is None)
     pump_until(lambda: window.main_tabs.currentIndex() == 1)
     settle(window, 2000)
     grab(window, out, "results")

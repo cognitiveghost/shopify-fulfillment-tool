@@ -9,6 +9,7 @@ import pandas as pd
 import pytest
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QTableView
+from session_queue_support import wait_session_jobs
 
 
 @pytest.fixture
@@ -254,7 +255,7 @@ def test_session_chips_blank_without_an_analysis(main_window, tmp_path, monkeypa
 
 
 def test_opening_a_session_drops_the_previous_sessions_chips(
-    main_window, tmp_path, monkeypatch
+    main_window, tmp_path, monkeypatch, qtbot
 ):
     bar = main_window.command_bar
     bar.set_status("text_secondary", "Analysed 09:33")
@@ -263,6 +264,7 @@ def test_opening_a_session_drops_the_previous_sessions_chips(
         main_window.session_manager, "get_session_info", lambda _path: {}
     )
     main_window.load_existing_session(str(tmp_path))
+    wait_session_jobs(qtbot, main_window)
     assert bar.meta_label.text() == ""
 
 
@@ -374,7 +376,7 @@ def test_update_all_views_derives_lots_from_the_session_table(main_window):
     ]
 
 
-def test_opening_a_session_reads_its_lots(main_window, tmp_path, monkeypatch):
+def test_opening_a_session_reads_its_lots(main_window, tmp_path, monkeypatch, qtbot):
     lots = {"AAA": [{"expiry": "261230", "expiry_dt": date(2026, 12, 30), "batch": "B1", "qty": 5.0}]}
     asked = []
     monkeypatch.setattr(
@@ -383,15 +385,16 @@ def test_opening_a_session_reads_its_lots(main_window, tmp_path, monkeypatch):
     monkeypatch.setattr(main_window.session_manager, "get_session_info", lambda _path: {"x": 1})
     monkeypatch.setattr(main_window, "_restore_session_inputs", lambda _path: None)
 
-    def load(_path):
-        main_window.analysis_results_df = pd.DataFrame([{
+    def load(scratch, _path):
+        scratch.analysis_results_df = pd.DataFrame([{
             "Order_Number": "1001", "Order_Fulfillment_Status": "Fulfillable", "Shipping_Provider": "DHL",
             "SKU": "AAA", "Quantity": 2, "System_note": "", "Internal_Tags": "[]", "Lot_Details": None,
         }])
         return True
 
-    monkeypatch.setattr(main_window, "_load_session_analysis", load)
+    monkeypatch.setattr(type(main_window), "_load_session_analysis", load)
     main_window.load_existing_session(str(tmp_path))
+    wait_session_jobs(qtbot, main_window)
     assert asked == [str(tmp_path)]
     assert main_window.analysis_results_df["Lot_Details"].iloc[0][0]["batch"] == "B1"
 

@@ -16,6 +16,7 @@ from audit_support import (  # noqa: F401  pytest fixtures, used by name
     analysis_run_fixture,
     sessions_fixture,
 )
+from session_queue_support import wait_session_jobs
 from test_stale_session import (  # noqa: F401  main_window is a fixture
     _open_with_state,
     main_window,
@@ -220,15 +221,17 @@ def test_a_rerun_analysis_withdraws_out_of_date_lists(main_window, toasts):
     assert not (Path(path) / "packing_lists" / "ALL.json").exists()
 
 
-def test_opening_a_session_loads_its_recorded_fingerprints(main_window):
+def test_opening_a_session_loads_its_recorded_fingerprints(main_window, qtbot):
     path = main_window.session_manager.create_session("acme")
     main_window.session_manager.update_session_info(
         path, {"statistics": {"packing_list_fingerprints": {"ALL": "ab"}}}
     )
     from shopify_tool import session_state
 
-    session_state.save_state(path, LISTED, None)
+    # A saved analysis always has System_note; without it the read fails and the open is refused.
+    session_state.save_state(path, LISTED.assign(System_note=""), None)
     main_window.load_existing_session(path)
+    wait_session_jobs(qtbot, main_window)
     assert main_window._list_fingerprints == {"ALL": "ab"}
 
 

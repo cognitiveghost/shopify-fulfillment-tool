@@ -11,6 +11,7 @@ pytest>=9.2.0          # Unit testing framework
 pytest-qt>=4.5.0       # Pytest plugin for testing PySide6/Qt applications
 pytest-mock>=3.17.0    # Mocking and monkey-patching for pytest
 pytest-cov>=7.1.0      # Code coverage reporting for pytest
+pytest-xdist>=3.8.0    # Parallel test runs (-n auto --dist loadfile)
 
 # Code Quality Tools
 # ------------------
