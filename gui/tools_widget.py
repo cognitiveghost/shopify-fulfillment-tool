@@ -75,6 +75,7 @@ class ToolsWidget(QWidget):
         bridge.clearRequested.connect(self.reference.clear)
         bridge.folderRequested.connect(self.reference.change_folder)
         bridge.optionChanged.connect(self._on_option)
+        bridge.refModeChanged.connect(self.reference.set_mode)
         bridge.printChanged.connect(self._on_print_edit)
         bridge.listChosen.connect(self.barcode.choose)
         bridge.listsRequested.connect(self.barcode.reload)

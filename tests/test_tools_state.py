@@ -18,6 +18,7 @@ from gui.tools_state import (
     ToolRun,
     apply_print_edit,
     short_path,
+    speedy_run_warning,
     tools_state,
 )
 from shopify_tool.pdf_processor import READING, SAVING, STAMPING
@@ -234,6 +235,43 @@ def test_a_run_that_needs_checking_keeps_its_warning_on_screen():
 
 def test_reference_needs_a_folder_to_run():
     assert make_state(reference=reference(folder=""))["reference"]["can_run"] is False
+
+
+SPEEDY_RESULT = {"mode": "speedy", "output_file": "x.pdf", "pages_in": 3, "pages_processed": 3,
+                 "stamped": 3, "no_ref": [], "duplicates": [], "shipments": [], "processing_time": 0.1}
+
+
+def test_speedy_mode_needs_no_csv():
+    state = make_state(reference=reference(mode="speedy", csv=None))
+    assert state["reference"]["mode"] == "speedy" and state["reference"]["can_run"] is True
+
+
+def test_postone_payload_carries_its_mode():
+    assert make_state()["reference"]["mode"] == "postone"
+
+
+def test_speedy_reasons():
+    def speedy(**over):
+        return make_state(reference=reference(mode="speedy", csv=None, **over))["reference"]
+
+    assert speedy(pdf=None)["reason"] == "Choose the Speedy label PDFs."
+    assert speedy(pdf=BAD_PDF)["reason"] == "Fix the Speedy label PDFs to process."
+    assert speedy(pdf=BAD_PDF)["tone"] == "danger"
+    assert speedy()["reason"] == "120 pages."
+    assert speedy(result=SPEEDY_RESULT)["reason"] == "3 labels stamped."
+
+
+def test_speedy_warning_lists_no_ref_and_duplicate_pages():
+    res = {**SPEEDY_RESULT, "no_ref": [("a.pdf", 2)], "duplicates": [("b.pdf", 1), ("b.pdf", 2)]}
+    assert speedy_run_warning(res) == ("1 page has no реф1 and was left as it was: a.pdf p.2. "
+                                       "2 duplicate labels skipped: b.pdf p.1, b.pdf p.2.")
+    assert make_state(reference=reference(mode="speedy", csv=None, result=res))["reference"]["tone"] == "warning"
+    assert speedy_run_warning(SPEEDY_RESULT) is None
+
+
+def test_speedy_warning_shows_five_pages_then_a_count():
+    res = {**SPEEDY_RESULT, "no_ref": [("a.pdf", n) for n in range(1, 8)]}
+    assert speedy_run_warning(res).endswith("a.pdf p.5 and 2 more.")
 
 
 @pytest.mark.parametrize(

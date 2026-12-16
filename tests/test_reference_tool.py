@@ -612,3 +612,147 @@ def test_a_failing_shipments_write_still_returns_the_labels(
             os.path.join(session, "reference_labels"),
         )
     ]
+
+
+# --- Speedy mode --------------------------------------------------------------
+
+
+def _speedy_tool(host, base):
+    """A tool in Speedy mode, in a fresh session under base."""
+    session = base / "2026-12-16_1"
+    session.mkdir(parents=True)
+    tool, pool = _tool(host, str(session))
+    tool.set_mode("speedy")
+    return tool, pool, str(session)
+
+
+def _speedy(host, base, speedy_pdf, pages=None):
+    tool, pool, session = _speedy_tool(host, base)
+    src = speedy_pdf(
+        base / "speedy.pdf",
+        pages or [{"n": 1, "m": 2}, {"n": 2, "m": 2}, {"ref": "#2", "waybill": "63864505679"}],
+    )
+    tool.load_many([src])
+    return tool, pool, session
+
+
+def test_switching_mode_clears_the_picks(host, files):
+    tool, _pool = _ready(host, files)
+    tool.set_mode("speedy")
+    facts = tool.facts()
+    assert (facts.mode, facts.pdf, facts.csv) == ("speedy", None, None)
+
+
+def test_an_unknown_mode_is_ignored(host, files):
+    tool, _pool = _ready(host, files)
+    tool.set_mode("courier-x")
+    assert tool.facts().mode == "postone" and tool.facts().pdf.count == 2
+
+
+def test_mode_cannot_change_while_running(host, files):
+    tool, _pool = _ready(host, files)
+    tool.start()
+    tool.set_mode("speedy")
+    assert tool.facts().mode == "postone"
+    assert tool.facts().pdf.count == 2
+
+
+def test_speedy_choose_takes_several_files(host, tmp_path, speedy_pdf, monkeypatch):
+    tool, _pool, _session = _speedy_tool(host, tmp_path)
+    a = speedy_pdf(tmp_path / "a.pdf", [{}])
+    b = speedy_pdf(
+        tmp_path / "b.pdf",
+        [{"ref": "#2", "waybill": "63864505679"}, {"ref": "#3", "waybill": "63864505670"}],
+    )
+    asked = []
+
+    def pick_many(parent, title, start, pattern):
+        asked.append((title, pattern))
+        return [a, b], pattern
+
+    def pick_one(*_args):
+        asked.append(("single dialog", ""))
+        return "", ""
+
+    monkeypatch.setattr(QFileDialog, "getOpenFileNames", staticmethod(pick_many))
+    monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(pick_one))
+    tool.choose("pdf")
+    tool.choose("csv")  # ignored in Speedy mode: no dialog at all
+    assert asked == [("Select the Speedy label PDFs", "PDF Files (*.pdf)")]
+    assert tool.facts().pdf == PickedFile("a.pdf, b.pdf", 3)
+
+
+def test_one_unreadable_file_flags_the_speedy_pick(host, tmp_path, speedy_pdf):
+    tool, pool, _session = _speedy_tool(host, tmp_path)
+    good = speedy_pdf(tmp_path / "good.pdf", [{}])
+    bad = tmp_path / "notes.pdf"
+    bad.write_text("not a pdf")
+    tool.load_many([good, str(bad)])
+    assert tool.facts().pdf.problem == PDF_PROBLEM
+    tool.start()
+    assert pool.started == []
+
+
+def test_speedy_runs_without_a_csv_and_writes_shipments(host, tmp_path, speedy_pdf, opened):
+    tool, pool, session = _speedy(host, tmp_path, speedy_pdf)
+    tool.start()
+    result = _finish(tool, pool)
+    assert result["mode"] == "speedy"
+    assert Path(result["output_file"]).parent == Path(session) / "reference_labels"
+    assert _shipments(session) == [
+        {"order_number": "#110114056", "courier": "Speedy", "tracking": "63864505678", "parcel_count": "2", "weight_kg": ""},
+        {"order_number": "#2", "courier": "Speedy", "tracking": "63864505679", "parcel_count": "1", "weight_kg": ""},
+    ]
+
+
+def test_speedy_rows_take_the_volumetric_weight(host, tmp_path, speedy_pdf, opened, monkeypatch):
+    monkeypatch.setattr(reference_tool, "order_weights", lambda session: {"110114056": 1.25})
+    tool, pool, session = _speedy(host, tmp_path, speedy_pdf)
+    tool.start()
+    _finish(tool, pool)
+    rows = _shipments(session)
+    assert rows[0]["weight_kg"] == "1.25"
+    assert rows[1]["weight_kg"] == ""
+
+
+def test_a_speedy_shipments_failure_keeps_the_labels_and_warns(
+    host, tmp_path, speedy_pdf, opened, monkeypatch
+):
+    def locked(*_args):
+        raise OSError("locked")
+
+    monkeypatch.setattr(reference_tool, "upsert_shipments", locked)
+    tool, pool, session = _speedy(host, tmp_path, speedy_pdf)
+    toasts = _caught(tool.toast)
+    tool.start()
+    result = _finish(tool, pool)
+    assert Path(result["output_file"]).exists()
+    assert result["shipments_error"] == "locked"
+    assert toasts == [
+        (
+            "Labels saved, but shipments.csv was not updated. Details are in Logs.",
+            os.path.join(session, "reference_labels"),
+        )
+    ]
+
+
+def test_a_clean_speedy_run_toasts_and_one_with_a_no_ref_page_does_not(
+    host, tmp_path, speedy_pdf, opened
+):
+    tool, pool, _session = _speedy(host, tmp_path / "clean", speedy_pdf)
+    toasts = _caught(tool.toast)
+    tool.start()
+    _finish(tool, pool)
+    assert len(toasts) == 1 and toasts[0][0].startswith("3 labels saved to")
+
+    tool, pool, _session = _speedy(
+        host,
+        tmp_path / "no-ref",
+        speedy_pdf,
+        pages=[{}, {"ref": None, "waybill": "63864505670"}],
+    )
+    toasts = _caught(tool.toast)
+    tool.start()
+    result = _finish(tool, pool)
+    assert len(result["no_ref"]) == 1
+    assert toasts == []  # the warning stays in the footer, not in a toast

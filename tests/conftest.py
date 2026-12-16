@@ -435,3 +435,46 @@ def destroy_leaked_widgets():
     # their connections to the ThemeManager singleton alive that whole time --
     # the next theme toggle then calls into freed C++ objects.
     gc.collect()
+
+
+@pytest.fixture
+def speedy_pdf():
+    """Factory for synthetic Speedy label PDFs at the real 283 x 417 pt size.
+
+    `speedy_pdf(path, pages)` writes one page per dict and returns the path.
+    Page keys (all optional): `ref` (str, or None for no реф1 line), `waybill`
+    (11-digit str, or None for no waybill line), `n` and `m` (ints, default 1),
+    `parcel` (bool, default True: the 28-digit parcel line, needs a waybill).
+    """
+    from pathlib import Path
+
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    from reportlab.pdfgen import canvas
+
+    font_path = Path(__file__).resolve().parent.parent / "shared" / "assets" / "fonts" / "Inter-Regular.ttf"
+    if "Inter" not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont("Inter", str(font_path)))
+
+    def _grouped(w):
+        return f"{w[0]} {w[1:4]} {w[4:7]} {w[7:10]} {w[10]}"
+
+    def _make(path, pages):
+        c = canvas.Canvas(str(path), pagesize=(283, 417))
+        for page in pages:
+            ref = page.get("ref", "#110114056")
+            waybill = page.get("waybill", "63864505678")
+            n, m = page.get("n", 1), page.get("m", 1)
+            c.setFont("Inter", 8)
+            if waybill:
+                c.drawString(10, 405, f"{n} от {m} на {_grouped(waybill)}")
+            if ref:
+                c.drawString(10, 120, f"реф1: {ref}   реф2: Крем")
+            if page.get("parcel", True) and waybill:
+                c.drawString(20, 30, f"{n} - 000 {_grouped(waybill)} - 002 000 401 09 {n} 9")
+            c.rect(20, 20, 243, 377, stroke=1, fill=0)
+            c.showPage()
+        c.save()
+        return str(path)
+
+    return _make

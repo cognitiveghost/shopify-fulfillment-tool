@@ -23,7 +23,7 @@ from test_tools_state import (
 )
 
 from gui.theme_manager import get_theme_manager
-from gui.tools_bridge import PAGE, mount_tools_page
+from gui.tools_bridge import PAGE, ToolsBridge, mount_tools_page
 from gui.tools_state import (
     BarcodeFacts,
     PackingList,
@@ -326,6 +326,42 @@ def test_the_output_folder_row_and_its_checkbox(qtbot, page):
     _click(qtbot, view, _key("reference-folder"))
     _click(qtbot, view, _key("reference-open_pdf"))
     qtbot.waitUntil(lambda: folder == [()] and option == [("reference", "open_pdf", False)])
+
+
+def test_the_courier_switch_shows_and_reports_the_mode(qtbot, page):
+    view, bridge = page
+    _show(qtbot, view, bridge, make_state())
+    assert _attr(qtbot, view, _key("reference-courier-postone"), "aria-checked") == "true"
+    assert _attr(qtbot, view, _key("reference-courier-speedy"), "aria-checked") == "false"
+    seen = _caught(bridge.refModeChanged)
+    _click(qtbot, view, _key("reference-courier-speedy"))
+    qtbot.waitUntil(lambda: seen == [("speedy",)])
+
+
+def test_speedy_mode_hides_the_csv_row(qtbot, page):
+    view, bridge = page
+    _show(qtbot, view, bridge, make_state(reference=reference(mode="speedy", csv=None)))
+    assert _attr(qtbot, view, _key("reference-courier-speedy"), "aria-checked") == "true"
+    assert _count(qtbot, view, '[data-row="csv"]') == 0
+    assert _count(qtbot, view, _key("csv-choose")) == 0
+    assert _count(qtbot, view, _key("csv-clear")) == 0
+    assert _count(qtbot, view, '[data-row="pdf"]') == 1
+
+
+def test_the_courier_switch_is_disabled_while_the_card_is_quiet(qtbot, page):
+    view, bridge = page
+    _show(qtbot, view, bridge, make_state(session=None))
+    assert _disabled(qtbot, view, _key("reference-courier-speedy")) is True
+
+
+def test_set_ref_mode_reports_only_a_known_mode():
+    bridge = ToolsBridge()
+    seen = _caught(bridge.refModeChanged)
+    bridge.setRefMode("dhl")
+    assert seen == []
+    bridge.setRefMode("speedy")
+    bridge.setRefMode("postone")
+    assert seen == [("speedy",), ("postone",)]
 
 
 # --- barcode labels -----------------------------------------------------------

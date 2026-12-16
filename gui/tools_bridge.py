@@ -20,6 +20,7 @@ KINDS = ("pdf", "csv")
 OPTIONS = (("reference", "open_pdf"), ("barcode", "open_pdf"), ("barcode", "qr"))
 PRINT_KEYS = ("mode", "printer", "target", "width", "height", "rotate", "invert")
 PRINTABLE = (("reference", "labels"), ("barcode", "labels"), ("barcode", "qr"))
+REF_MODES = ("postone", "speedy")
 
 
 class ToolsBridge(PageBridge):
@@ -32,6 +33,7 @@ class ToolsBridge(PageBridge):
     clearRequested = Signal(str)
     folderRequested = Signal()
     optionChanged = Signal(str, str, bool)
+    refModeChanged = Signal(str)
     printChanged = Signal(str, str, object)
     listChosen = Signal(str)
     listsRequested = Signal()
@@ -79,6 +81,11 @@ class ToolsBridge(PageBridge):
     def setOption(self, tool, name, on) -> None:
         if (tool, name) in OPTIONS:
             self.optionChanged.emit(tool, name, bool(on))
+
+    @Slot(str)
+    def setRefMode(self, value) -> None:
+        if value in REF_MODES:
+            self.refModeChanged.emit(value)
 
     @Slot(str, str, "QVariant")
     def setPrint(self, tool, key, value) -> None:

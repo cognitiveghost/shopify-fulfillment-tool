@@ -62,6 +62,7 @@ class ReferenceFacts:
     run: ToolRun | None = None
     result: dict | None = None  # process_reference_labels' result for these inputs
     has_output: bool = False  # a processed PDF Print can send
+    mode: str = "postone"  # "postone" or "speedy"
 
 
 @dataclass(frozen=True)
@@ -261,8 +262,56 @@ def _matched(result: dict) -> str:
     return _("{matched} of {pages} labels matched.", **counts)
 
 
+_SHOWN_PAGES = 5  # the rest of a long page list is in the log
+
+
+def _page_list(pages: list[tuple[str, int]]) -> str:
+    shown = ", ".join(f"{name} p.{page}" for name, page in pages[:_SHOWN_PAGES])
+    more = len(pages) - _SHOWN_PAGES
+    return shown + _(" and {more} more", more=more) if more > 0 else shown
+
+
+def speedy_run_warning(result: dict) -> str | None:
+    """The inline warning for a Speedy run that needs checking, or None: pages
+    with no реф1 (copied unchanged) and duplicate labels (skipped)."""
+    no_ref = result.get("no_ref") or []
+    duplicates = result.get("duplicates") or []
+    parts = []
+    if no_ref:
+        parts.append(_n(
+            "{count} page has no реф1 and was left as it was: {pages}.",
+            "{count} pages have no реф1 and were left as they were: {pages}.",
+            len(no_ref), count=len(no_ref), pages=_page_list(no_ref),
+        ))
+    if duplicates:
+        parts.append(_n(
+            "{count} duplicate label skipped: {pages}.",
+            "{count} duplicate labels skipped: {pages}.",
+            len(duplicates), count=len(duplicates), pages=_page_list(duplicates),
+        ))
+    return " ".join(parts) or None
+
+
+def _speedy_reason(facts: ReferenceFacts) -> tuple[str, str]:
+    """The reason line and tone for Speedy mode (no CSV involved)."""
+    if facts.pdf is None:
+        return _("Choose the Speedy label PDFs."), ""
+    if facts.pdf.problem is not None:
+        return _("Fix the Speedy label PDFs to process."), "danger"
+    if facts.result is not None:
+        warning = speedy_run_warning(facts.result)
+        if warning:
+            return warning, "warning"
+        stamped = facts.result.get("stamped", 0)
+        return _n("{count} label stamped.", "{count} labels stamped.", stamped,
+                  count=f"{stamped:,}"), ""
+    pages = facts.pdf.count or 0
+    return _("{pages}.", pages=_n("{count} page", "{count} pages", pages, count=f"{pages:,}")), ""
+
+
 def _reference(facts: ReferenceFacts, prints: PrintFacts, quiet: bool) -> dict:
     locked = facts.run is not None
+    speedy = facts.mode == "speedy"
     pdf_bad = facts.pdf is not None and facts.pdf.problem is not None
     csv_bad = facts.csv is not None and facts.csv.problem is not None
     pdf_ok = facts.pdf is not None and not pdf_bad
@@ -273,6 +322,8 @@ def _reference(facts: ReferenceFacts, prints: PrintFacts, quiet: bool) -> dict:
     reason, tone = "", ""
     if quiet or locked:
         pass
+    elif speedy:
+        reason, tone = _speedy_reason(facts)
     elif pdf_bad:
         reason, tone = _("Fix the labels PDF to process."), "danger"
     elif csv_bad:
@@ -302,13 +353,14 @@ def _reference(facts: ReferenceFacts, prints: PrintFacts, quiet: bool) -> dict:
         "locked": locked,
         "pdf": _row(facts.pdf, _n("{count} page", "{count} pages", pages, count=f"{pages:,}")),
         "csv": _row(facts.csv, _n("{count} row", "{count} rows", rows, count=f"{rows:,}")),
+        "mode": facts.mode,
         "folder": _folder("" if quiet else facts.folder, N_("Session folder")),
         "open_pdf": facts.open_pdf,
         "print": block,
         "run": _run(facts.run),
         "reason": reason,
         "tone": tone,
-        "can_run": not quiet and not locked and pdf_ok and csv_ok and bool(facts.folder),
+        "can_run": not quiet and not locked and pdf_ok and (csv_ok or speedy) and bool(facts.folder),
         "print_button": _print_button(
             block,
             base=N_("Print"),
