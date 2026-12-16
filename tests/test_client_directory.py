@@ -89,5 +89,5 @@ def test_edit_settings_asks_for_that_clients_profile(directory, profile_manager,
     asked = []
     directory.editClientRequested.connect(asked.append)
     menu = directory.menu_for("ACME", QWidget())
-    next(a for a in menu.actions() if a.text() == "Edit Settings...").trigger()
+    next(a for a in menu.actions() if a.text() == "Edit settings…").trigger()
     assert asked == ["ACME"]

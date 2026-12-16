@@ -111,7 +111,7 @@ class ClientDirectory(QObject):
         pin_action = menu.addAction(_("Unpin") if is_pinned else _("Pin to Top"))
         pin_action.triggered.connect(lambda: self._toggle_pin(client_id, parent))
 
-        edit_action = menu.addAction(_("Edit Settings..."))
+        edit_action = menu.addAction(_("Edit settings…"))
         edit_action.triggered.connect(lambda: self.editClientRequested.emit(client_id))
 
         move_menu = menu.addMenu(_("Move to Group"))
