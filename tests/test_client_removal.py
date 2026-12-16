@@ -68,7 +68,7 @@ def test_the_archived_dialog_lists_and_restores(qapp):
 def test_the_archived_dialog_says_when_there_are_none(qapp):
     dialog = ArchivedClientsDialog([], restore=lambda client_id: None)
 
-    assert dialog.empty_label.text() == "No archived clients."
+    assert dialog.empty_label.text() == "No archived clients"
     assert not dialog.restore_button.isEnabled()
 
 

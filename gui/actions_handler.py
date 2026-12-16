@@ -126,9 +126,9 @@ class ActionsHandler(QObject):
             from PySide6.QtCore import Qt
             from PySide6.QtWidgets import QProgressDialog
 
-            progress = QProgressDialog(_("Creating new session..."), None, 0, 0, self.mw)
+            progress = QProgressDialog(_("Creating new session…"), None, 0, 0, self.mw)
             progress.setWindowModality(Qt.WindowModal)
-            progress.setWindowTitle(_("New Session"))
+            progress.setWindowTitle(_("New session"))
             progress.show()
 
             try:
@@ -409,7 +409,7 @@ class ActionsHandler(QObject):
 
             # Raised two lines after switching to the Results tab, so it is a
             # Results-screen toast and belongs in the document (ADR 0007).
-            self._results_toast(_("Analysis complete."))
+            self._results_toast(_("Analysis complete"))
         else:
             self.log.error(f"Analysis failed: {result_msg}")
             show_error(self.mw, _("The analysis didn't finish"), _("Details are in Logs."))

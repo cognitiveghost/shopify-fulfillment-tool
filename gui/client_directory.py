@@ -108,13 +108,13 @@ class ClientDirectory(QObject):
         ui_settings = self.profile_manager.get_ui_settings(client_id)
         is_pinned = ui_settings.get("is_pinned", False)
 
-        pin_action = menu.addAction(_("Unpin") if is_pinned else _("Pin to Top"))
+        pin_action = menu.addAction(_("Unpin") if is_pinned else _("Pin to top"))
         pin_action.triggered.connect(lambda: self._toggle_pin(client_id, parent))
 
-        edit_action = menu.addAction(_("Edit Settings..."))
+        edit_action = menu.addAction(_("Edit settings…"))
         edit_action.triggered.connect(lambda: self.editClientRequested.emit(client_id))
 
-        move_menu = menu.addMenu(_("Move to Group"))
+        move_menu = menu.addMenu(_("Move to group"))
         move_menu.addAction(_("(No group)")).triggered.connect(
             lambda: self._move_to_group(client_id, None, parent)
         )

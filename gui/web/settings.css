@@ -117,10 +117,6 @@
 
 /* --- Rules (phase 8 spec section 5) -------------------------------------- */
 
-/* Chromium's own popups, the date picker and the suggestion list, follow the
-   theme on this page. */
-#settings { color-scheme: var(--color-scheme); }
-
 .rules-card { display: flex; flex-direction: column; }
 .rules-bar { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
 .rules-filter { width: 260px; }

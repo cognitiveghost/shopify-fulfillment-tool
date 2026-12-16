@@ -58,7 +58,7 @@ def test_refresh_keeps_its_worker_alive(directory, profile_manager):
 def test_menu_offers_pin_for_an_unpinned_client(directory, profile_manager, qapp):
     profile_manager.create_client_profile("M", "Client M")
     menu = directory.menu_for("M", QWidget())
-    assert next(a.text() for a in menu.actions()) == "Pin to Top"
+    assert next(a.text() for a in menu.actions()) == "Pin to top"
 
 
 def test_menu_offers_unpin_for_a_pinned_client(directory, profile_manager, qapp):
@@ -74,7 +74,7 @@ def test_menu_lists_every_group_under_move_to_group(
     profile_manager.create_client_profile("M", "Client M")
     groups_manager.create_group("Retail")
     menu = directory.menu_for("M", QWidget())
-    move = next(a for a in menu.actions() if a.text() == "Move to Group")
+    move = next(a for a in menu.actions() if a.text() == "Move to group")
     assert [a.text() for a in move.menu().actions()] == ["(No group)", "Retail"]
 
 
@@ -89,5 +89,5 @@ def test_edit_settings_asks_for_that_clients_profile(directory, profile_manager,
     asked = []
     directory.editClientRequested.connect(asked.append)
     menu = directory.menu_for("ACME", QWidget())
-    next(a for a in menu.actions() if a.text() == "Edit Settings...").trigger()
+    next(a for a in menu.actions() if a.text() == "Edit settings…").trigger()
     assert asked == ["ACME"]

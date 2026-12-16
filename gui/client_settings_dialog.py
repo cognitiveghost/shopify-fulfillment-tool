@@ -283,7 +283,7 @@ class ArchivedClientsDialog(QDialog):
             self._append(client)
         layout.addWidget(self.table)
 
-        self.empty_label = QLabel(_("No archived clients."))
+        self.empty_label = QLabel(_("No archived clients"))
         self.empty_label.setStyleSheet(f"color: {theme.text_secondary};")
         layout.addWidget(self.empty_label)
         self._show_rows(bool(clients))

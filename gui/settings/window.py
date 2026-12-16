@@ -259,7 +259,6 @@ class SettingsWindow(QDialog):
 
         self._settings_nav = QListWidget()
         self._settings_nav.setObjectName("settingsNav")
-        self._settings_nav.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._settings_nav.setIconSize(QSize(NAV_MARKS_WIDTH_PX, NAV_MARK_PX))
         self._settings_nav.setItemDelegate(_NavDelegate(self._settings_nav))
         self._blocked: dict[str, str] = {}

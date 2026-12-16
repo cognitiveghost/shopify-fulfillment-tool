@@ -84,7 +84,7 @@ def test_an_empty_config_loads_as_the_defaults():
     assert view["divisor"]["value"] == "6000"
     assert view["products"]["empty"] == "No products yet. Add one, or import them from a CSV."
     assert view["products"]["can_export"] is False
-    assert view["boxes"]["empty"] == "No boxes yet."
+    assert view["boxes"]["empty"] == "No boxes yet"
     assert d.collect() == {"weight_config": {"volumetric_divisor": 6000, "products": {}, "boxes": []}}
 
 

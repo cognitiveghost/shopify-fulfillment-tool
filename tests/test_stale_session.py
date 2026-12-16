@@ -42,11 +42,15 @@ def _orders(*statuses):
             "Quantity": [1] * len(statuses),
             "Stock": [5] * len(statuses),
             "Order_Fulfillment_Status": list(statuses),
+            "System_note": [""] * len(statuses),
         }
     )
 
 
 def _open_with_state(win, df):
+    # A saved analysis always has System_note; without it the load fails.
+    if "System_note" not in df.columns:
+        df = df.assign(System_note="")
     path = win.session_manager.create_session("acme")
     session_state.save_state(path, df, None)
     win.load_existing_session(path)

@@ -42,7 +42,7 @@ PRODUCT_FILTER = N_("Filter by SKU or name")
 PRODUCT_HEADS = [N_("SKU"), N_("Name"), N_("L"), N_("W"), N_("H"), N_("Vol. weight"), N_("No packaging")]
 BOXES_TEXT = N_("The boxes orders are packed in. The analysis picks the smallest one an order fits.")
 BOXES_NOTE = N_("order_min_box holds the box's name, or NO_BOX_NEEDED, NO_BOX_FITS or UNKNOWN_DIMS.")
-BOXES_EMPTY = N_("No boxes yet.")
+BOXES_EMPTY = N_("No boxes yet")
 BOX_HEADS = [N_("Name"), N_("L"), N_("W"), N_("H"), N_("Vol. weight")]
 
 # The columns an import looks for, lower-cased, in order of preference.
