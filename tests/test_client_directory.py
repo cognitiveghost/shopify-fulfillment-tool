@@ -91,3 +91,21 @@ def test_edit_settings_asks_for_that_clients_profile(directory, profile_manager,
     menu = directory.menu_for("ACME", QWidget())
     next(a for a in menu.actions() if a.text() == "Edit settings…").trigger()
     assert asked == ["ACME"]
+
+
+def test_a_refresh_that_lands_after_the_directory_is_gone_is_dropped(directory, qtbot):
+    # The window closes without waiting for the global pool, so a refresh result can arrive
+    # after the directory is destroyed. Bound to loaded.emit it raised "Signal source has been
+    # deleted" in the Qt event loop; bound to the signal itself, Qt drops it.
+    import threading
+
+    import shiboken6
+
+    gate = threading.Event()
+    directory.gather = lambda: gate.wait(10) and {}
+    workers = directory._refresh_workers
+    directory.refresh()
+    shiboken6.delete(directory)
+    gate.set()
+    qtbot.waitUntil(lambda: not workers, timeout=5000)
+    QApplication.processEvents()
