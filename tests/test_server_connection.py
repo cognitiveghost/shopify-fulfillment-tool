@@ -1,6 +1,7 @@
 """Where the app finds its file server, and the dialogs that change it
 (shared/server_connection.py; Audit 10, part A). QSettings is redirected to tmp_path."""
 
+import os
 import time
 from pathlib import Path
 
@@ -16,14 +17,15 @@ ENV = "AUDIT_TEST_SERVER_PATH"
 
 @pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
-    """QSettings under tmp_path for both formats; the real ones restored afterwards."""
-    home = str(Path.home() / ".config")
+    """QSettings under tmp_path for both formats. setPath is process-global, so
+    restore it to the conftest XDG redirect, not the real ~/.config."""
+    xdg_default = os.environ["XDG_CONFIG_HOME"]
     for fmt in (QSettings.NativeFormat, QSettings.IniFormat):
         QSettings.setPath(fmt, QSettings.UserScope, str(tmp_path / "settings"))
     monkeypatch.delenv(ENV, raising=False)
     yield
     for fmt in (QSettings.NativeFormat, QSettings.IniFormat):
-        QSettings.setPath(fmt, QSettings.UserScope, home)
+        QSettings.setPath(fmt, QSettings.UserScope, xdg_default)
 
 
 def test_a_reachable_directory_passes_and_a_file_does_not(tmp_path):

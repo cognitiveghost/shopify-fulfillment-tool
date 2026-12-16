@@ -35,6 +35,9 @@ python run_dev.py
 QT_QPA_PLATFORM=offscreen python -m pytest
 ```
 
+Fast local form (pytest-xdist, one worker per core; keeps each test file on one worker):
+`QT_QPA_PLATFORM=offscreen python -m pytest -n auto --dist loadfile`
+
 CI runs lint + this suite + a headless smoke test (see `.github/workflows/build_release.yml`).
 
 
