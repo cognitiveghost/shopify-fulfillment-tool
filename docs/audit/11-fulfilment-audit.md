@@ -28,7 +28,8 @@ new session leaked one hidden dialog into the window.
 Fix: the progress dialog is gone. The wait cursor shows while the work runs. `MainWindow.run_session_job` (dea1ccb)
 runs the session I/O on a worker. Input is held by a transparent overlay that covers the window only while a job
 runs; it is per window, not an app-wide event filter, because the app-wide filter crashed intermittently under
-offscreen Qt and was dropped. The result is applied on the UI thread by signal. The window's slots are bound methods,
+offscreen Qt and was dropped. The overlay grabs the keyboard, but that does not stop `QShortcut`s, so the window's
+shortcuts (Ctrl+R, Ctrl+Z, F5…) are switched off for the job too. The result is applied on the UI thread by signal. The window's slots are bound methods,
 so a result that arrives after the window is closed is dropped with the window.
 
 Tests: `tests/test_session_jobs.py` (new), `tests/test_new_session_warning.py`, `tests/test_session_restore.py`.

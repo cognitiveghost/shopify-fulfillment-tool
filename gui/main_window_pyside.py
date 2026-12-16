@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 from PySide6.QtCore import Qt, QThreadPool, QTimer, Signal
+from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QMainWindow,
@@ -199,8 +200,8 @@ class MainWindow(QMainWindow):
         self._client_load_workers = set()  # keeps in-flight Workers (client switch, session jobs) alive
         # The one session job running, as (Worker, on_result, on_error); see run_session_job.
         self._session_job = None
-        # The (client_id, path) of the session load_existing_session is opening.
-        self._opening = None
+        # Shortcuts switched off for the running job; grabbing the keyboard does not stop them.
+        self._held_shortcuts = []
         self._job_overlay = _JobOverlay(self)
         # Timing of the client switch under way, for its one log line (spec B3).
         self._switch_started: tuple[str, float] | None = None
@@ -482,7 +483,7 @@ class MainWindow(QMainWindow):
         self.actions_handler.data_changed.connect(self._update_all_views)
 
         # Add Ctrl+R shortcut for Run Analysis
-        from PySide6.QtGui import QKeySequence, QShortcut
+        from PySide6.QtGui import QKeySequence
 
         QShortcut(
             QKeySequence("Ctrl+R"),
@@ -687,6 +688,9 @@ class MainWindow(QMainWindow):
         self._job_overlay.raise_()
         self._job_overlay.show()
         self._job_overlay.grabKeyboard()
+        self._held_shortcuts = [s for s in self.findChildren(QShortcut) if s.isEnabled()]
+        for shortcut in self._held_shortcuts:
+            shortcut.setEnabled(False)
         worker = Worker(fn)
         self._session_job = (worker, on_result, on_error)
         worker.signals.result.connect(self._on_session_job_result)
@@ -714,6 +718,9 @@ class MainWindow(QMainWindow):
         self._session_job = None
         self._job_overlay.releaseKeyboard()
         self._job_overlay.hide()
+        for shortcut in self._held_shortcuts:
+            shortcut.setEnabled(True)
+        self._held_shortcuts = []
         QApplication.restoreOverrideCursor()
         return job
 
@@ -1337,10 +1344,10 @@ class MainWindow(QMainWindow):
         Returns before the session is applied (see run_session_job); callers wait.
         """
         config = dict(self.active_profile_config or {})
-        self._opening = (self.current_client_id, session_path)
+        client = self.current_client_id
         self.run_session_job(
             lambda: self._read_session_for_open(session_path, config),
-            self._on_session_read,
+            lambda payload: self._on_session_read(client, session_path, payload),
             self._on_session_read_failed,
         )
 
@@ -1363,10 +1370,8 @@ class MainWindow(QMainWindow):
                 lot_table = core.session_lot_table(session_path, config)
         return session_info, loaded, scratch, lot_table
 
-    def _on_session_read(self, payload: tuple):
+    def _on_session_read(self, client: str, session_path: str, payload: tuple):
         """UI thread: apply an opened session, unless the client changed while it was read."""
-        client, session_path = self._opening
-        self._opening = None
         if client != self.current_client_id:
             logger.info(f"Session open dropped: the client changed while reading {session_path}")
             return
@@ -1446,7 +1451,6 @@ class MainWindow(QMainWindow):
 
     def _on_session_read_failed(self, error):
         """The read raised on the worker: keep the session that was open."""
-        self._opening = None
         logger.error("Failed to load session:\n%s", error[2])
         show_error(self, _("The session wasn't loaded"), _("Details are in Logs."))
 

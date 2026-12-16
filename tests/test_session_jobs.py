@@ -4,6 +4,9 @@ import threading
 
 import pytest
 import shiboken6
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 from session_queue_support import wait_session_jobs
 
@@ -141,3 +144,37 @@ def test_closing_the_window_mid_job_does_not_crash(win, qtbot, gate, errors):
     gate.set()
     qtbot.wait(200)
     assert QApplication.overrideCursor() is None
+
+
+def test_shortcuts_do_nothing_while_a_job_runs(win, qtbot, gate, errors):
+    # Grabbing the keyboard does not stop QShortcut, so Ctrl+Z or Ctrl+R would reach the
+    # outgoing session mid-job. A shortcut disabled before the job stays disabled after.
+    fired = []
+    shortcut = QShortcut(QKeySequence("Ctrl+Y"), win, lambda: fired.append(1))
+    off = QShortcut(QKeySequence("Ctrl+U"), win)
+    off.setEnabled(False)
+
+    assert win.run_session_job(_blocked(gate, None), lambda _: None, errors.append)
+    assert not any(s.isEnabled() for s in win.findChildren(QShortcut))
+    QTest.keyClick(win, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
+    assert fired == []
+
+    gate.set()
+    wait_session_jobs(qtbot, win)
+    assert shortcut.isEnabled()
+    assert not off.isEnabled()
+    QTest.keyClick(win, Qt.Key.Key_Y, Qt.KeyboardModifier.ControlModifier)
+    assert fired == [1]
+
+
+def test_a_refused_open_does_not_redirect_the_running_one(win, qtbot, gate, monkeypatch):
+    applied = []
+    monkeypatch.setattr(win, "_read_session_for_open", lambda path, config: gate.wait(10) and path)
+    monkeypatch.setattr(win, "_on_session_read", lambda client, path, payload: applied.append((path, payload)))
+
+    win.load_existing_session("A")
+    win.load_existing_session("B")  # refused: A is still reading
+    gate.set()
+    wait_session_jobs(qtbot, win)
+
+    assert applied == [("A", "A")]

@@ -70,12 +70,9 @@ class ActionsHandler(QObject):
         # Set by Cancel on the UI thread, read by the run at each step.
         self._cancel = threading.Event()
         self.analysis_progress.connect(self._on_analysis_progress)
-        # The client the running create was started for (see create_new_session).
-        self._creating_for = None
 
-    def _confirm_despite_active(self, active: list[dict]) -> bool:
+    def _confirm_despite_active(self, client: str, active: list[dict]) -> bool:
         """True to go on creating a session; False when the user cancels the warning."""
-        client = self._creating_for
         n = len(active)
         lines = [
             _n(
@@ -112,32 +109,30 @@ class ActionsHandler(QObject):
             self.log.warning("create_new_session called with no client selected")
             return
 
-        self._creating_for = self.mw.current_client_id
-        client = self._creating_for
+        client = self.mw.current_client_id
         self.mw.run_session_job(
             lambda: self.mw.session_manager.list_client_sessions(client, status_filter="active"),
-            self._on_active_listed,
-            self._on_active_list_failed,
+            lambda active: self._on_active_listed(client, active),
+            lambda error: self._on_active_list_failed(client, error),
         )
 
-    def _on_active_listed(self, active: list[dict]):
-        if self.mw.current_client_id != self._creating_for:
+    def _on_active_listed(self, client: str, active: list[dict]):
+        if self.mw.current_client_id != client:
             self.log.info("New session dropped: the client changed while listing sessions")
             return
-        if active and not self._confirm_despite_active(active):
+        if active and not self._confirm_despite_active(client, active):
             return
-        self._start_create()
+        self._start_create(client)
 
-    def _on_active_list_failed(self, error):
+    def _on_active_list_failed(self, client: str, error):
         # The warning must never stop a session being created.
         self.log.error("Could not list active sessions; creating without the warning:\n%s", error[2])
-        self._start_create()
+        self._start_create(client)
 
-    def _start_create(self):
-        client = self._creating_for
+    def _start_create(self, client: str):
         self.mw.run_session_job(
             lambda: self._write_new_session(client),
-            self._on_session_created,
+            lambda session_path: self._on_session_created(client, session_path),
             self._on_session_create_failed,
         )
 
@@ -148,8 +143,8 @@ class ActionsHandler(QObject):
             self.log.warning(f"Background writes still pending while creating a session: {queue.pending()}")
         return self.mw.session_manager.create_session(client)
 
-    def _on_session_created(self, session_path: str):
-        if self.mw.current_client_id != self._creating_for:
+    def _on_session_created(self, client: str, session_path: str):
+        if self.mw.current_client_id != client:
             # The folder exists; leave the window on the client it has now.
             self.log.info(f"New session created after the client changed; not switching to it: {session_path}")
             return
