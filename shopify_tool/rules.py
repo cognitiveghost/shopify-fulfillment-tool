@@ -762,30 +762,6 @@ class RuleEngine:
 
         logger.info(f"[RULE ENGINE] Loaded {len(self.rules)} rules (sorted by priority)")
 
-    @staticmethod
-    def reorder_rules(rules, from_index, to_index):
-        """Reorders rules by moving rule from one position to another.
-
-        Args:
-            rules (list[dict]): List of rule dictionaries
-            from_index (int): Current position (0-based)
-            to_index (int): Target position (0-based)
-
-        Returns:
-            list[dict]: List with rule moved (priority values unchanged)
-        """
-        import logging
-        logger = logging.getLogger(__name__)
-
-        if not (0 <= from_index < len(rules) and 0 <= to_index < len(rules)):
-            logger.warning(f"Invalid reorder indices: from={from_index}, to={to_index}")
-            return rules
-
-        rule = rules.pop(from_index)
-        rules.insert(to_index, rule)
-        logger.info(f"Reordered rules: moved position {from_index} → {to_index}")
-        return rules
-
     def apply(self, df):
         """Applies all configured rules to the given DataFrame.
 

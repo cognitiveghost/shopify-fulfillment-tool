@@ -120,14 +120,6 @@ class SelectionHelper:
         """Uncheck all rows."""
         self.checked_rows.clear()
 
-    def get_checked_count(self) -> int:
-        """Get the number of checked rows.
-
-        Returns:
-            Number of checked rows
-        """
-        return len(self.checked_rows)
-
     def has_selection(self) -> bool:
         """Check if any rows are selected.
 

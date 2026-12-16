@@ -966,31 +966,6 @@ class SessionManager:
         """
         return self.get_barcodes_dir(session_path) / packing_list_name
 
-    def get_barcode_history_file(self, session_path: str, packing_list_name: str) -> Path:
-        """
-        Get path to barcode history JSON file for specific packing list.
-
-        Args:
-            session_path: Session path
-            packing_list_name: Name of packing list
-
-        Returns:
-            Path: Path to barcode_history.json
-        """
-        return self.get_packing_list_barcode_dir(session_path, packing_list_name) / "barcode_history.json"
-
-    def session_exists(self, client_id: str, session_name: str) -> bool:
-        """Check if a session exists.
-
-        Args:
-            client_id (str): Client ID
-            session_name (str): Session name
-
-        Returns:
-            bool: True if session exists
-        """
-        session_path = self.get_session_path(client_id, session_name)
-        return session_path.exists() and session_path.is_dir()
 
     def delete_session(self, session_path: str) -> bool:
         """Delete a session directory.

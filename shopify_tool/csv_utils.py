@@ -168,61 +168,6 @@ def read_csv_preview(
     }
 
 
-def validate_delimiter(file_path: str, delimiter: str, encoding: str = 'utf-8-sig') -> bool:
-    """
-    Validate that a delimiter works for a CSV file.
-
-    Args:
-        file_path: Path to CSV file
-        delimiter: Delimiter to test
-        encoding: File encoding
-
-    Returns:
-        bool: True if delimiter is valid, False otherwise
-    """
-    try:
-        df = pd.read_csv(file_path, delimiter=delimiter,
-                        encoding=encoding, nrows=2)
-
-        # Valid if:
-        # 1. More than 1 column
-        # 2. Headers don't contain the delimiter (would indicate wrong delimiter)
-        if len(df.columns) > 1:
-            for col in df.columns:
-                if delimiter in str(col):
-                    return False
-            return True
-        return False
-    except Exception:
-        return False
-
-
-def suggest_delimiter_fix(file_path: str, failed_delimiter: str,
-                         encoding: str = 'utf-8-sig') -> tuple[str, str]:
-    """
-    Suggest alternative delimiter when current one fails.
-
-    Args:
-        file_path: Path to CSV file
-        failed_delimiter: Delimiter that didn't work
-        encoding: File encoding
-
-    Returns:
-        tuple: (suggested_delimiter, confidence)
-            confidence: 'high', 'medium', 'low'
-    """
-    detected, method = detect_csv_delimiter(file_path, encoding)
-
-    if method in ['sniffer', 'counting']:
-        confidence = 'high'
-    elif method == 'pandas':
-        confidence = 'medium'
-    else:
-        confidence = 'low'
-
-    return detected, confidence
-
-
 def normalize_sku(sku: Any) -> str:
     """
     Normalize SKU to standard string format.

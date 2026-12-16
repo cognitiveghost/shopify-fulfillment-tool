@@ -205,42 +205,6 @@ class PandasModel(QAbstractTableModel):
                 return str(section + 1)
         return None
 
-    def get_column_index(self, column_name):
-        """Returns the numerical index of a column from its string name.
-
-        Args:
-            column_name (str): The name of the column.
-
-        Returns:
-            int | None: The index of the column, or None if not found.
-        """
-        try:
-            return self._dataframe.columns.get_loc(column_name)
-        except KeyError:
-            return None
-
-    def set_column_order_and_visibility(self, all_columns_in_order, visible_columns):
-        """Reorders and filters columns in the underlying DataFrame.
-
-        Note: This method seems to be obsolete or not fully implemented, as
-        column visibility is now handled by the view/proxy.
-
-        Args:
-            all_columns_in_order (list[str]): A list of all column names in
-                the desired order.
-            visible_columns (list[str]): A list of columns that should remain
-                visible.
-        """
-        self.beginResetModel()
-        existing_columns = [
-            col for col in all_columns_in_order if col in self._dataframe.columns
-        ]
-        self._dataframe = self._dataframe[existing_columns]
-        self.hidden_columns = [
-            col for col in all_columns_in_order if col not in visible_columns
-        ]
-        self.endResetModel()
-
     def _build_row_status_cache(self):
         """Pre-compute each row's status token: "status_warning" / "_success"
         / "_danger", or None.
