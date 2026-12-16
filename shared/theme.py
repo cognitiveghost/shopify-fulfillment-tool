@@ -1384,6 +1384,13 @@ def build_stylesheet(theme: ThemeTokens) -> str:
         }}
 
         QLabel {{ color: {theme.text}; background-color: transparent; }}
+        /* QTipLabel is a QLabel: without its own panel the native style paints it white. */
+        QToolTip {{
+            color: {theme.text};
+            background-color: {theme.surface_raised};
+            border: 1px solid {theme.border};
+            padding: {theme.spacing_xs}px {theme.spacing_sm}px;
+        }}
 
         QTableView, QTreeView {{
             background-color: {theme.surface};
