@@ -193,6 +193,7 @@ def render(window, out: Path, lang: str) -> None:
     grab(window, out, "setup-loaded")
 
     window.load_existing_session(str(latest))
+    pump_until(lambda: window._session_job is None)
     pump_until(lambda: window.main_tabs.currentIndex() == 1)
     settle(window, 2000)
     grab(window, out, "results")

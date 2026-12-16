@@ -5,6 +5,7 @@ from unittest.mock import Mock
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QMessageBox
+from session_queue_support import wait_session_jobs
 
 from gui.components import CommandBar
 from gui.components.commandbar import ROW_CLIENT
@@ -231,7 +232,7 @@ def test_the_command_bar_sits_on_the_sunken_plane(main_window):
     assert main_window.command_bar.client_selector.placeholderText() == "Choose a client"
 
 
-def test_resuming_a_past_session_reaches_the_session_state(main_window, tmp_path):
+def test_resuming_a_past_session_reaches_the_session_state(main_window, tmp_path, qtbot):
     """The second way into SESSION, and the one the wiring first missed.
 
     Creating a session says so; loading an existing one has to say so too,
@@ -242,6 +243,7 @@ def test_resuming_a_past_session_reaches_the_session_state(main_window, tmp_path
     session = tmp_path / "Sessions" / "SESSION_OLD"
     session.mkdir(parents=True)
     main_window.load_existing_session(str(session))
+    wait_session_jobs(qtbot, main_window)
 
     assert main_window.command_bar._state is BarState.SESSION
     menu = main_window.command_bar.overflow

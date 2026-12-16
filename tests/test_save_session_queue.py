@@ -5,7 +5,7 @@ import threading
 import time
 from pathlib import Path
 
-from session_queue_support import gated
+from session_queue_support import gated, wait_session_jobs
 from test_stale_session import (  # noqa: F401  main_window is a fixture
     _open_with_state,
     _orders,
@@ -94,7 +94,7 @@ def test_close_asks_when_writes_outlast_the_wait(main_window, monkeypatch):  # n
     assert asked == [("Still saving this session", "Close anyway")] * 2
 
 
-def test_a_session_with_an_unreadable_pickle_opens_from_the_run_report(main_window):  # noqa: F811
+def test_a_session_with_an_unreadable_pickle_opens_from_the_run_report(main_window, qtbot):  # noqa: F811
     path = Path(main_window.session_manager.create_session("acme"))
     analysis = path / "analysis"
     report = _orders("Fulfillable", "Fulfillable").assign(System_note="")
@@ -104,5 +104,6 @@ def test_a_session_with_an_unreadable_pickle_opens_from_the_run_report(main_wind
     stale = _orders("Not Fulfillable").assign(System_note="")  # from an older build
     stale.to_excel(analysis / "current_state.xlsx", index=False)
     main_window.load_existing_session(str(path))
+    wait_session_jobs(qtbot, main_window)
     assert main_window.analysis_results_df["Order_Number"].tolist() == ["#1001", "#1002"]
     assert main_window.analysis_stats is not None  # loaded whole, not half-way

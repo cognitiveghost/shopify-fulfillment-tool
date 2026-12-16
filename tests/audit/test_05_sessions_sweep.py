@@ -140,13 +140,15 @@ def _session_with_analysis(win, df):
     return path
 
 
-def test_opening_a_session_without_analysis_drops_the_previous_orders(main_window):
+def test_opening_a_session_without_analysis_drops_the_previous_orders(main_window, qtbot):
     first = _session_with_analysis(main_window, _orders("Fulfillable", "Fulfillable"))
     main_window.load_existing_session(first)
+    wait_session_jobs(qtbot, main_window)
     assert main_window.analysis_results_df is not None  # precondition
 
     second = main_window.session_manager.create_session("acme")
     main_window.load_existing_session(second)
+    wait_session_jobs(qtbot, main_window)
 
     # Any edit now saves through save_session_state into the second session.
     main_window.save_session_state()
@@ -154,11 +156,12 @@ def test_opening_a_session_without_analysis_drops_the_previous_orders(main_windo
     assert main_window.analysis_results_df is None
 
 
-def test_opening_a_session_without_analysis_lands_on_setup(main_window):
+def test_opening_a_session_without_analysis_lands_on_setup(main_window, qtbot):
     path = main_window.session_manager.create_session("acme")
     main_window.main_tabs.setCurrentIndex(2)
 
     main_window.load_existing_session(path)
+    wait_session_jobs(qtbot, main_window)
 
     assert main_window.main_tabs.currentIndex() == 0
 
@@ -166,6 +169,7 @@ def test_opening_a_session_without_analysis_lands_on_setup(main_window):
 def test_a_new_session_starts_without_the_previous_orders(main_window, monkeypatch, qtbot):
     first = _session_with_analysis(main_window, _orders("Fulfillable"))
     main_window.load_existing_session(first)
+    wait_session_jobs(qtbot, main_window)
     assert main_window.analysis_results_df is not None  # precondition
 
     monkeypatch.setattr("shared.components.confirm_dialog.ConfirmDialog.ask", lambda *a, **k: True)
@@ -176,13 +180,14 @@ def test_a_new_session_starts_without_the_previous_orders(main_window, monkeypat
     assert main_window.analysis_results_df is None
 
 
-def test_opening_a_session_writes_nothing_into_it(main_window):
+def test_opening_a_session_writes_nothing_into_it(main_window, qtbot):
     """Production check: 39 sessions opened, none modified by the open itself."""
     path = _session_with_analysis(main_window, _orders("Fulfillable", "Not Fulfillable"))
     root = main_window.session_manager.get_session_path("acme", Path(path).name)
     before = {p: p.stat().st_mtime_ns for p in root.rglob("*") if p.is_file()}
 
     main_window.load_existing_session(path)
+    wait_session_jobs(qtbot, main_window)
 
     after = {p: p.stat().st_mtime_ns for p in root.rglob("*") if p.is_file()}
     assert after == before

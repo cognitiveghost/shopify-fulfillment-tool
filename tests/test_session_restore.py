@@ -5,9 +5,12 @@ stock_file_path at None, so update_ui_state disabled Add Product to Order
 in a session that plainly had a stock file.
 """
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 from PySide6.QtWidgets import QApplication
+from session_queue_support import wait_session_jobs
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -29,6 +32,53 @@ def main_window(tmp_path, monkeypatch):
     win.load_client_config("acme")
     yield win
     win.close()
+
+
+def test_opening_runs_off_the_ui_thread_and_applies_the_session(main_window, qtbot):
+    path = main_window.session_manager.create_session("acme")
+
+    main_window.load_existing_session(path)
+
+    assert main_window._session_job is not None
+    assert QApplication.overrideCursor() is not None
+    wait_session_jobs(qtbot, main_window)
+    assert main_window.session_path == path
+    assert QApplication.overrideCursor() is None
+
+
+def test_a_session_that_cannot_be_read_keeps_the_previous_one(main_window, qtbot, monkeypatch):
+    first = main_window.session_manager.create_session("acme")
+    main_window.load_existing_session(first)
+    wait_session_jobs(qtbot, main_window)
+
+    second = main_window.session_manager.create_session("acme")
+    analysis = Path(second) / "analysis"
+    analysis.mkdir(parents=True, exist_ok=True)
+    (analysis / "current_state.pkl").write_bytes(b"not a pickle")
+    shown = []
+    monkeypatch.setattr("gui.main_window_pyside.show_error", lambda *args: shown.append(args))
+
+    main_window.load_existing_session(second)
+    wait_session_jobs(qtbot, main_window)
+
+    assert main_window.session_path == first
+    assert len(shown) == 1
+    assert shown[0][1] == "The session wasn't loaded"
+
+
+def test_a_client_switch_during_open_drops_the_result(main_window, qtbot, monkeypatch):
+    path = main_window.session_manager.create_session("acme")
+    real_get_session_info = main_window.session_manager.get_session_info
+
+    def switch_client_then_read(session_path):
+        main_window.current_client_id = "other"
+        return real_get_session_info(session_path)
+
+    monkeypatch.setattr(main_window.session_manager, "get_session_info", switch_client_then_read)
+    main_window.load_existing_session(path)
+    wait_session_jobs(qtbot, main_window)
+
+    assert main_window.session_path != path
 
 
 def _session_with_inputs(win):
@@ -128,23 +178,24 @@ def test_a_session_whose_input_files_are_gone_restores_nothing(main_window):
     assert main_window.stock_slot.is_valid is False
 
 
-def test_opening_a_session_restores_its_inputs(main_window):
+def test_opening_a_session_restores_its_inputs(main_window, qtbot):
     """The seam the user actually reaches: load_existing_session, not the
     private helper. Nothing covered the call site itself."""
     path = _session_with_inputs(main_window)
     main_window.load_existing_session(path)
+    wait_session_jobs(qtbot, main_window)
 
     assert main_window.stock_file_path.endswith("inventory.csv")
     assert main_window.stock_slot.is_valid is True
 
 
-def test_opening_a_session_re_derives_stock_left(main_window):
+def test_opening_a_session_re_derives_stock_left(main_window, qtbot, monkeypatch):
     """A session saved by an older build can hold a Final_Stock that edits let
     drift; opening it makes the ledger true again (spec 2026-09-25 D4)."""
     path = _session_with_inputs(main_window)
 
-    def load_stale_analysis(_path):
-        main_window.analysis_results_df = pd.DataFrame(
+    def load_stale_analysis(scratch, _path):
+        scratch.analysis_results_df = pd.DataFrame(
             {
                 "Order_Number": ["#1001"],
                 "SKU": ["A"],
@@ -156,20 +207,21 @@ def test_opening_a_session_re_derives_stock_left(main_window):
         )
         return True
 
-    main_window._load_session_analysis = load_stale_analysis
+    monkeypatch.setattr(type(main_window), "_load_session_analysis", load_stale_analysis)
     main_window.load_existing_session(path)
+    wait_session_jobs(qtbot, main_window)
 
     assert main_window.analysis_results_df["Final_Stock"].tolist() == [3.0]
 
 
-def test_opening_a_session_ends_on_results_with_its_orders_painted(main_window, qtbot):
+def test_opening_a_session_ends_on_results_with_its_orders_painted(main_window, qtbot, monkeypatch):
     """The switch waits for the page, so the first frame shown is the new session's."""
     from test_results_bridge import _eval
 
     path = _session_with_inputs(main_window)
 
-    def load_analysis(_path):
-        main_window.analysis_results_df = pd.DataFrame(
+    def load_analysis(scratch, _path):
+        scratch.analysis_results_df = pd.DataFrame(
             {
                 "Order_Number": ["#NEWSESSION-1001"],
                 "SKU": ["A"],
@@ -181,12 +233,13 @@ def test_opening_a_session_ends_on_results_with_its_orders_painted(main_window, 
         )
         return True
 
-    main_window._load_session_analysis = load_analysis
+    monkeypatch.setattr(type(main_window), "_load_session_analysis", load_analysis)
     main_window.main_tabs.setCurrentIndex(0)
     on_results, on_setup = [], []
     main_window.results_bridge.toastRaised.connect(lambda text, undo: on_results.append(text))
     main_window.setup_bridge.toastRaised.connect(lambda text, undo: on_setup.append(text))
     main_window.load_existing_session(path)
+    wait_session_jobs(qtbot, main_window)
     # The switch is still pending; the toast must not be drawn on the page being left.
     assert len(on_results) == 1 and "opened" in on_results[0]
     assert on_setup == []

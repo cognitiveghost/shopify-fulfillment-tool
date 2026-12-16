@@ -3,6 +3,7 @@ import logging
 import os
 import sys
 import time
+import types
 from pathlib import Path
 
 import pandas as pd
@@ -198,6 +199,8 @@ class MainWindow(QMainWindow):
         self._client_load_workers = set()  # keeps in-flight Workers (client switch, session jobs) alive
         # The one session job running, as (Worker, on_result, on_error); see run_session_job.
         self._session_job = None
+        # The (client_id, path) of the session load_existing_session is opening.
+        self._opening = None
         self._job_overlay = _JobOverlay(self)
         # Timing of the client switch under way, for its one log line (spec B3).
         self._switch_started: tuple[str, float] | None = None
@@ -1329,14 +1332,49 @@ class MainWindow(QMainWindow):
         self._update_all_views()
 
     def load_existing_session(self, session_path: str):
-        """Load data from an existing session.
+        """Open a past session: read it on a worker, then apply it on the UI thread.
 
-        Args:
-            session_path: Path to the session directory
+        Returns before the session is applied (see run_session_job); callers wait.
         """
+        config = dict(self.active_profile_config or {})
+        self._opening = (self.current_client_id, session_path)
+        self.run_session_job(
+            lambda: self._read_session_for_open(session_path, config),
+            self._on_session_read,
+            self._on_session_read_failed,
+        )
+
+    def _read_session_for_open(self, session_path: str, config: dict) -> tuple:
+        """Runs on a worker: land the pending writes, then read the session.
+
+        Reads nothing from self but write_queue and session_manager. The analysis
+        goes into a scratch namespace, which _on_session_read copies across.
+        """
+        queue = getattr(self, "write_queue", None)
+        if queue is not None and not queue.flush(timeout=10):
+            logger.warning(f"Background writes still pending while switching sessions: {queue.pending()}")
+        session_info = self.session_manager.get_session_info(session_path)
+        scratch = types.SimpleNamespace(analysis_results_df=None, analysis_stats=None, _state_stamp=None)
+        loaded = False
+        lot_table = None
+        if session_info:
+            loaded = MainWindow._load_session_analysis(scratch, session_path)
+            if loaded:
+                lot_table = core.session_lot_table(session_path, config)
+        return session_info, loaded, scratch, lot_table
+
+    def _on_session_read(self, payload: tuple):
+        """UI thread: apply an opened session, unless the client changed while it was read."""
+        client, session_path = self._opening
+        self._opening = None
+        if client != self.current_client_id:
+            logger.info(f"Session open dropped: the client changed while reading {session_path}")
+            return
+        session_info, loaded, scratch, lot_table = payload
 
         try:
-            self._reset_session_state()
+            # The read flushed the pending writes already, so do not wait again.
+            self._reset_session_state(wait=False)
             # Set as current session
             self.session_path = session_path
             session_name = os.path.basename(session_path)
@@ -1355,16 +1393,16 @@ class MainWindow(QMainWindow):
             # Update session info labels
             self.update_session_info_label()
 
-            # Load session info
-            session_info = self.session_manager.get_session_info(session_path)
             self._list_fingerprints = report_jobs.recorded_fingerprints(session_info)
 
             if session_info:
                 self._restore_session_inputs(session_path)
+                self._state_stamp = scratch._state_stamp
 
-                # Try to load analysis data if it exists
-                if self._load_session_analysis(session_path):
-                    self.lot_table = core.session_lot_table(session_path, self.active_profile_config)
+                if loaded:
+                    self.analysis_results_df = scratch.analysis_results_df
+                    self.analysis_stats = scratch.analysis_stats
+                    self.lot_table = lot_table
                     # Analysis loaded successfully; a session saved by an older
                     # build may hold a drifted Final_Stock (ADR 0010).
                     self.analysis_results_df = with_stock_left(self.analysis_results_df)
@@ -1405,6 +1443,12 @@ class MainWindow(QMainWindow):
         except Exception:
             logger.exception("Failed to load session")
             show_error(self, _("The session wasn't loaded"), _("Details are in Logs."))
+
+    def _on_session_read_failed(self, error):
+        """The read raised on the worker: keep the session that was open."""
+        self._opening = None
+        logger.error("Failed to load session:\n%s", error[2])
+        show_error(self, _("The session wasn't loaded"), _("Details are in Logs."))
 
     def _update_all_views(self):
         """Central slot to refresh every view after `analysis_results_df` changes.

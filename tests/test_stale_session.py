@@ -1,5 +1,7 @@
 """The stamp's life cycle on a real MainWindow (ADR 0011)."""
 
+import time
+
 import pandas as pd
 import pytest
 from PySide6.QtWidgets import QApplication
@@ -55,6 +57,11 @@ def _open_with_state(win, df):
     path = win.session_manager.create_session("acme")
     session_state.save_state(path, df, None)
     win.load_existing_session(path)
+    # Pump the event loop until the open lands; no qtbot in this helper.
+    deadline = time.monotonic() + 10
+    while win._session_job is not None and time.monotonic() < deadline:
+        QApplication.processEvents()
+        time.sleep(0.005)
     return path
 
 

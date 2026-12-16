@@ -271,9 +271,10 @@ def test_run_from_the_page_clicks_the_hidden_run_button(client_window, monkeypat
     assert clicks == [1]
 
 
-def test_an_opened_session_brings_its_facts(client_window, tmp_path):
+def test_an_opened_session_brings_its_facts(client_window, tmp_path, qtbot):
     path = client_window.session_manager.create_session("acme")
     client_window.load_existing_session(path)
+    wait_session_jobs(qtbot, client_window)
     state = _state(client_window)
     assert state["view"] == "setup"
     assert state["session"]["name"] == Path(path).name

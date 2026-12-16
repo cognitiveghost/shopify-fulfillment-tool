@@ -12,6 +12,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 from PySide6.QtWidgets import QApplication
+from session_queue_support import wait_session_jobs
 
 from gui.components.error_banner import ErrorBanner
 from gui.main_window_pyside import MainWindow
@@ -98,14 +99,15 @@ def test_unreadable_report_raises(tmp_path):
         MainWindow._load_session_analysis(_pc(), tmp_path)
 
 
-def test_a_session_with_a_corrupt_analysis_shows_the_error_banner(main_window, monkeypatch):
+def test_a_session_with_a_corrupt_analysis_shows_the_error_banner(main_window, qtbot, monkeypatch):
     path = main_window.session_manager.create_session("acme")
 
-    def unreadable(_session_path):
+    def unreadable(_scratch, _session_path):
         raise OSError("analysis is corrupt")
 
-    monkeypatch.setattr(main_window, "_load_session_analysis", unreadable)
+    monkeypatch.setattr(type(main_window), "_load_session_analysis", unreadable)
     main_window.load_existing_session(path)
+    wait_session_jobs(qtbot, main_window)
 
     banner = main_window.findChild(ErrorBanner)
     assert banner is not None and banner.isVisible()
