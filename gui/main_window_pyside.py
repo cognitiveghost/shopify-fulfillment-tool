@@ -1110,83 +1110,92 @@ class MainWindow(QMainWindow):
             session_path: Path to session directory (can be str or Path)
 
         Returns:
-            True if loaded successfully, False otherwise
+            True if loaded. False when there is no analysis to load: no
+            current_state.pkl and no analysis_data.json, or an analysis_data.json
+            with no report beside it.
+
+        Raises:
+            Exception: the analysis exists but can't be read: a corrupt pickle
+                with no readable report to fall back on, or an unreadable
+                report. load_existing_session shows the error; the session
+                is not opened as empty.
         """
-        try:
-            session_path = Path(session_path)
-            analysis_dir = session_path / "analysis"
+        session_path = Path(session_path)
+        analysis_dir = session_path / "analysis"
 
-            # Before the read: a write landing between the two makes the next
-            # save refuse needlessly, never overwrite (ADR 0011).
-            self._state_stamp = session_state.state_stamp(session_path)
+        # Before the read: a write landing between the two makes the next
+        # save refuse needlessly, never overwrite (ADR 0011).
+        self._state_stamp = session_state.state_stamp(session_path)
 
-            # Priority 1: Try loading from current_state.pkl
-            pkl_path = analysis_dir / "current_state.pkl"
-            if pkl_path.exists():
-                try:
-                    logger.info(f"Loading session state from pickle: {pkl_path}")
-                    self.analysis_results_df = pd.read_pickle(pkl_path)
+        # Priority 1: Try loading from current_state.pkl
+        pickle_error = None
+        pkl_path = analysis_dir / "current_state.pkl"
+        if pkl_path.exists():
+            try:
+                logger.info(f"Loading session state from pickle: {pkl_path}")
+                self.analysis_results_df = pd.read_pickle(pkl_path)
 
-                    # Load statistics from JSON if available
-                    stats_path = analysis_dir / "analysis_stats.json"
-                    if stats_path.exists():
-                        logger.info(f"Loading statistics from: {stats_path}")
-                        with open(stats_path, "r", encoding="utf-8") as f:
-                            self.analysis_stats = json.load(f)
-                    else:
-                        # Recalculate if stats file missing
-                        logger.info("Statistics file not found - recalculating")
-                        self.analysis_stats = recalculate_statistics(
-                            self.analysis_results_df
-                        )
-
-                    logger.info(
-                        f"Loaded {len(self.analysis_results_df)} rows from current_state.pkl"
+                # Load statistics from JSON if available
+                stats_path = analysis_dir / "analysis_stats.json"
+                if stats_path.exists():
+                    logger.info(f"Loading statistics from: {stats_path}")
+                    with open(stats_path, "r", encoding="utf-8") as f:
+                        self.analysis_stats = json.load(f)
+                else:
+                    # Recalculate if stats file missing
+                    logger.info("Statistics file not found - recalculating")
+                    self.analysis_stats = recalculate_statistics(
+                        self.analysis_results_df
                     )
-                    return True
 
-                except Exception as e:
-                    logger.warning(f"Failed to load pickle, trying the run's report: {e}")
-                    # Continue to fallback options
+                logger.info(
+                    f"Loaded {len(self.analysis_results_df)} rows from current_state.pkl"
+                )
+                return True
 
-            # Priority 2: the run's report, fulfillment_analysis.xlsx (or the
-            # legacy analysis_report.xlsx): the run's results, without later
-            # edits. Not current_state.xlsx: it is no longer written, and an
-            # old one can be older than the session's latest run (AUDIT-07-H2).
-            # Check for analysis_data.json first (indicates analysis was completed)
-            analysis_data_file = analysis_dir / "analysis_data.json"
+            except Exception as e:
+                logger.warning(f"Failed to load pickle, trying the run's report: {e}")
+                pickle_error = e
 
-            if not analysis_data_file.exists():
-                logger.warning(f"Analysis data not found: {analysis_data_file}")
-                return False
+        # Priority 2: the run's report, fulfillment_analysis.xlsx (or the
+        # legacy analysis_report.xlsx): the run's results, without later
+        # edits. Not current_state.xlsx: it is no longer written, and an
+        # old one can be older than the session's latest run (AUDIT-07-H2).
+        # Check for analysis_data.json first (indicates analysis was completed)
+        analysis_data_file = analysis_dir / "analysis_data.json"
 
-            logger.info(f"Found analysis data: {analysis_data_file}")
-
-            # Load the actual Excel report to get DataFrame
-            report_file = analysis_dir / "fulfillment_analysis.xlsx"
-
-            if not report_file.exists():
-                # Try alternative name
-                report_file = analysis_dir / "analysis_report.xlsx"
-
-            if not report_file.exists():
-                logger.warning(f"Analysis report not found: {report_file}")
-                return False
-
-            logger.info(f"Loading analysis from original report: {report_file}")
-
-            # Load DataFrame from Excel
-            self.analysis_results_df = pd.read_excel(report_file)
-
-            # Recalculate statistics (no saved stats for original report)
-            self.analysis_stats = recalculate_statistics(self.analysis_results_df)
-
-            logger.info(f"Loaded {len(self.analysis_results_df)} rows from session")
-            return True
-
-        except Exception:
-            logger.exception("Failed to load session analysis")
+        if not analysis_data_file.exists():
+            logger.warning(f"Analysis data not found: {analysis_data_file}")
+            if pickle_error is not None:
+                raise pickle_error
             return False
+
+        logger.info(f"Found analysis data: {analysis_data_file}")
+
+        # Load the actual Excel report to get DataFrame
+        report_file = analysis_dir / "fulfillment_analysis.xlsx"
+
+        if not report_file.exists():
+            # Try alternative name
+            report_file = analysis_dir / "analysis_report.xlsx"
+
+        if not report_file.exists():
+            logger.warning(f"Analysis report not found: {report_file}")
+            if pickle_error is not None:
+                raise pickle_error
+            return False
+
+        logger.info(f"Loading analysis from original report: {report_file}")
+
+        # Load DataFrame from Excel. A failure propagates: the analysis exists
+        # but can't be read, and the caller says so.
+        self.analysis_results_df = pd.read_excel(report_file)
+
+        # Recalculate statistics (no saved stats for original report)
+        self.analysis_stats = recalculate_statistics(self.analysis_results_df)
+
+        logger.info(f"Loaded {len(self.analysis_results_df)} rows from session")
+        return True
 
     def _restore_session_inputs(self, session_path: str) -> None:
         """Point the stock path and slot at the file this session ran on.

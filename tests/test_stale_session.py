@@ -42,6 +42,7 @@ def _orders(*statuses):
             "Quantity": [1] * len(statuses),
             "Stock": [5] * len(statuses),
             "Order_Fulfillment_Status": list(statuses),
+            "System_note": [""] * len(statuses),
         }
     )
 
