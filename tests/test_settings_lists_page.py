@@ -287,7 +287,7 @@ def test_the_weight_imports_and_exports_ask_the_bridge(qtbot, page):
 def test_weight_with_nothing_listed_says_so_and_cannot_export(qtbot, page):
     view, bridge = page
     _show(qtbot, view, bridge, weight({}))
-    assert _texts(qtbot, view, ".card-empty") == ["No products yet. Add one, or import them from a CSV.", "No boxes yet."]
+    assert _texts(qtbot, view, ".card-empty") == ["No products yet. Add one, or import them from a CSV.", "No boxes yet"]
     assert _prop(qtbot, view, _key("products-export"), "disabled") is True
     assert _prop(qtbot, view, _key("boxes-export"), "disabled") is True
 

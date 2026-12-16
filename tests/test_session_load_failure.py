@@ -62,6 +62,16 @@ def test_corrupt_pickle_without_a_report_raises(tmp_path):
         MainWindow._load_session_analysis(_pc(), tmp_path)
 
 
+def test_a_failed_load_leaves_no_half_loaded_analysis(tmp_path):
+    analysis = _analysis(tmp_path)
+    pd.DataFrame({"SKU": ["SKU-0"]}).to_pickle(analysis / "current_state.pkl")
+    (analysis / "analysis_stats.json").write_text("not json", encoding="utf-8")
+    pc = _pc()
+    with pytest.raises(ValueError):
+        MainWindow._load_session_analysis(pc, tmp_path)
+    assert pc.analysis_results_df is None
+
+
 def test_corrupt_pickle_falls_back_to_the_report(tmp_path):
     analysis = _analysis(tmp_path)
     (analysis / "current_state.pkl").write_bytes(b"not a pickle")

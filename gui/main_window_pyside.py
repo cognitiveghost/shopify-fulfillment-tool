@@ -1156,6 +1156,8 @@ class MainWindow(QMainWindow):
             except Exception as e:
                 logger.warning(f"Failed to load pickle, trying the run's report: {e}")
                 pickle_error = e
+                # Not half-loaded: a raise below must leave no analysis behind.
+                self.analysis_results_df = None
 
         # Priority 2: the run's report, fulfillment_analysis.xlsx (or the
         # legacy analysis_report.xlsx): the run's results, without later
@@ -1189,10 +1191,11 @@ class MainWindow(QMainWindow):
 
         # Load DataFrame from Excel. A failure propagates: the analysis exists
         # but can't be read, and the caller says so.
-        self.analysis_results_df = pd.read_excel(report_file)
+        df = pd.read_excel(report_file)
 
         # Recalculate statistics (no saved stats for original report)
-        self.analysis_stats = recalculate_statistics(self.analysis_results_df)
+        self.analysis_stats = recalculate_statistics(df)
+        self.analysis_results_df = df
 
         logger.info(f"Loaded {len(self.analysis_results_df)} rows from session")
         return True
@@ -1303,7 +1306,7 @@ class MainWindow(QMainWindow):
                     # yet, and the router would draw it on the page being left.
                     self.results_bridge.raise_toast(
                         _(
-                            "Session {session_name} opened · {count} orders.",
+                            "Session {session_name} opened · {count} orders",
                             session_name=session_name,
                             count=self.analysis_results_df["Order_Number"].nunique(),
                         )

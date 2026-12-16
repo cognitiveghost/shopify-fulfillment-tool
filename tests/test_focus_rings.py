@@ -1,7 +1,17 @@
 """Every control shows keyboard focus, without growing its box (spec 3.1 K1-K3)."""
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtWidgets import (
+    QComboBox,
+    QDateEdit,
+    QPushButton,
+    QSpinBox,
+    QStyle,
+    QStyleOptionButton,
+    QStyleOptionComboBox,
+    QStyleOptionSpinBox,
+)
 
 from shared.navrail import NavRail
 from shared.theme import (
@@ -55,6 +65,39 @@ def test_focus_rules_keep_the_box(qapp, theme):
     toggle = 'QCheckBox[role="toggle"]::indicator:focus'
     assert "border: none" in _rule(sheet, toggle)
     assert sheet.index(toggle) > sheet.index(SELECTORS[4])
+
+
+CONTROLS = [
+    (lambda: QPushButton("Run"), QStyleOptionButton, QStyle.CT_PushButton),
+    (lambda: _with_role(QPushButton("Run"), "secondary"), QStyleOptionButton, QStyle.CT_PushButton),
+    (lambda: _with_role(QPushButton("Run"), "ghost"), QStyleOptionButton, QStyle.CT_PushButton),
+    (lambda: _with_role(QPushButton("Run"), "danger"), QStyleOptionButton, QStyle.CT_PushButton),
+    (QComboBox, QStyleOptionComboBox, QStyle.CT_ComboBox),
+    (QSpinBox, QStyleOptionSpinBox, QStyle.CT_SpinBox),
+    (QDateEdit, QStyleOptionSpinBox, QStyle.CT_SpinBox),
+]
+
+
+def _with_role(widget, role):
+    widget.setProperty("role", role)
+    return widget
+
+
+@pytest.mark.parametrize("theme", THEMES, ids=["light", "dark"])
+@pytest.mark.parametrize("make, option_cls, contents", CONTROLS)
+def test_focused_control_is_laid_out_at_the_same_size(qapp, theme, make, option_cls, contents):
+    """The style sizes the box from the focus rule too: a ring that isn't paid
+    for in padding makes the control jump when Tab lands on it."""
+    widget = make()
+    widget.setStyleSheet(build_stylesheet(theme))
+    widget.ensurePolished()
+    option = option_cls()
+    widget.initStyleOption(option)
+    size = QSize(80, 16)
+    plain = widget.style().sizeFromContents(contents, option, size, widget)
+    option.state |= QStyle.State_HasFocus
+    assert widget.style().sizeFromContents(contents, option, size, widget) == plain
+    widget.deleteLater()
 
 
 @pytest.mark.parametrize("theme", THEMES, ids=["light", "dark"])
