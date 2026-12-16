@@ -3,6 +3,11 @@
 import threading
 
 
+def wait_session_jobs(qtbot, win, timeout=10_000) -> None:
+    """Pump the event loop until `win` has no session job running (see run_session_job)."""
+    qtbot.waitUntil(lambda: win._session_job is None, timeout=timeout)
+
+
 def gated(queue) -> threading.Event:
     """Hold `queue`'s worker on a job until the returned event is set.
 
