@@ -28,6 +28,7 @@ def test_ref_is_read_with_cyrillic_label_and_hash_added():
     assert REF_RE.search("реф1: #110114056   реф2: Крем").group(1) == "#110114056"
     assert normalise_ref(REF_RE.search("РЕФ 1 :123").group(1)) == "#123"
     assert REF_RE.search("ref1: #123") is None
+    assert REF_RE.search("реф1: #١٢٣") is None  # Code128 cannot encode non-ASCII digits
 
 
 def test_waybill_is_eleven_digits_grouped_or_not():

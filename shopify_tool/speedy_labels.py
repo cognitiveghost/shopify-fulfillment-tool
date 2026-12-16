@@ -25,9 +25,9 @@ from shopify_tool.pdf_processor import SAVING, STAMPING, InvalidPDFError
 
 logger = logging.getLogger(__name__)
 
-REF_RE = re.compile(r"реф\s*1\s*:\s*(#?\d+)", re.IGNORECASE)
+REF_RE = re.compile(r"реф\s*1\s*:\s*(#?[0-9]+)", re.IGNORECASE)
 PARCEL_RE = re.compile(r"^(\d+ - \d{3} \d \d{3} \d{3} \d{3} \d - [\d ]+?)\s*$", re.MULTILINE)
-WAYBILL_RE = re.compile(r"(\d+)\s*от\s*(\d+)\s*на\s*(\d(?: ?\d){10})(?!\d)")
+WAYBILL_RE = re.compile(r"([0-9]+)\s*от\s*([0-9]+)\s*на\s*([0-9](?: ?[0-9]){10})(?![0-9])")
 
 MM = 72 / 25.4
 _REF_FONT, _REF_SIZE = "Helvetica-Bold", 11
@@ -113,7 +113,10 @@ def process_speedy_labels(
             if progress_callback:
                 progress_callback(done, total, STAMPING)
             done += 1
-            text = page.extract_text() or ""
+            try:
+                text = page.extract_text() or ""
+            except Exception as e:
+                raise InvalidPDFError(f"Cannot read {name} page {page_no}: {e}") from e
 
             parcel = PARCEL_RE.search(text)
             if parcel:

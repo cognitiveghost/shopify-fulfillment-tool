@@ -433,7 +433,9 @@ margins. What Adobe's "Actual size" does, and what driver mode prints.
 **Reference strip** — the band Reference Labels adds along the bottom of a
 matched courier page, carrying the REF number and its barcode. The courier
 content is shrunk to make room for it, so a stamped label is smaller than the
-courier's original on purpose.
+courier's original on purpose. A Speedy page is matched by the `реф1` printed
+on it rather than the CSV, and is squeezed vertically only, so the courier's
+tracking barcode keeps its width and still scans.
 
 **Label number** — the #N on a barcode or QR label: its order's position on
 the packing list the labels were generated from, courier first, as the list
