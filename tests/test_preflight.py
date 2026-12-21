@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from shopify_tool import preflight as p
-from shopify_tool.core import _load_and_validate_files
+from shopify_tool.core import _load_and_validate_files, analyse
 
 ORDERS = {
     "Name": "Order_Number",
@@ -246,3 +246,15 @@ def test_continuation_lines_without_a_number_are_not_missing_numbers():
 def test_a_line_above_the_first_order_number_is_missing_one():
     (finding,) = run([["", "A", 1, ""], *CLEAN])
     assert (finding.code, finding.rows) == (p.EMPTY_ORDER_NUMBER, (2,))
+
+
+def test_numeric_order_numbers_with_a_blank_first_line_still_analyse(tmp_path):
+    """"Continue anyway" on this warning used to lead into a crash."""
+    orders = write(
+        tmp_path / "o.csv",
+        "Name,Lineitem sku,Lineitem quantity,Shipping Method\n,A,1,DHL\n1001,A,1,DHL\n",
+    )
+    stock = write(tmp_path / "s.csv", "Артикул,Наличност\nA,3\n")
+    orders_df, stock_df = _load_and_validate_files(str(stock), str(orders), ",", ",", config())
+    final = analyse(orders_df, stock_df, config()).final_df
+    assert sorted(final["Order_Number"].astype(str)) == ["(no order number)", "1001.0"]
