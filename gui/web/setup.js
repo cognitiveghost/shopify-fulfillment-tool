@@ -152,12 +152,28 @@ function problemBlock(kind, problem) {
   </div>`;
 }
 
+function warningsBlock(kind, card, locked) {
+  if (!card.warnings.length) return "";
+  const items = card.warnings.map((w) => `<li>${esc(w)}</li>`).join("");
+  const go = card.needs_ack
+    ? `<button class="btn secondary compact" type="button" data-act="accept-warnings" data-kind="${kind}" data-key="${kind}-accept"${off(locked)}>${esc(card.ack_label)}</button>`
+    : "";
+  return `<div class="banner warning" role="status" data-warnings="${kind}">
+    ${svg(GLYPH.alert, "glyph")}
+    <div class="banner-body">
+      <ul class="warning-list">${items}</ul>
+      ${go}
+    </div>
+  </div>`;
+}
+
 function fileCard(kind, card, locked) {
   const body =
     card.state === "missing"
       ? dropzone(kind, locked)
       : fileBody(kind, card, locked) +
-        (card.state === "problem" ? problemBlock(kind, card.problem) : "");
+        (card.state === "problem" ? problemBlock(kind, card.problem) : "") +
+        (card.state === "loaded" ? warningsBlock(kind, card, locked) : "");
   // No data-file-kind while a run holds the inputs: a drop then finds no card.
   const target = locked ? "" : ` data-file-kind="${kind}"`;
   return `<section class="card file-card" data-card="${kind}" data-state="${card.state}"${target} aria-label="${FILES[kind].title()}">
@@ -303,6 +319,7 @@ function onClick(event) {
     case "choose-folder": bridge.chooseFolder(kind); break;
     case "clear": bridge.clearFile(kind); break;
     case "fix": bridge.fixProblem(kind); break;
+    case "accept-warnings": bridge.acceptWarnings(kind); break;
     case "memory": bridge.setMemory(el.getAttribute("aria-checked") !== "true"); break;
     case "strategy": bridge.setStrategy(el.dataset.value); break;
     case "run": bridge.runAnalysis(); break;

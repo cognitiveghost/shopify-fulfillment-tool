@@ -18,6 +18,7 @@ from gui.setup_bridge import PAGE, SetupView, mount_setup_page
 from gui.setup_state import FileSlot, RunFacts
 from gui.theme_manager import get_theme_manager
 from gui.web_page import THEME_MARKER
+from shopify_tool import preflight
 
 
 @pytest.fixture
@@ -499,3 +500,21 @@ def test_bg_page_draws_its_words_in_bulgarian(qtbot):
     _until_js(qtbot, view, "document.documentElement.dataset.bridge === 'ready'")
     _show(qtbot, view, bridge, make_state(client="", session=None))
     assert _text(qtbot, view, ".state-title") == "Избери клиент, за да започнеш"
+
+
+def test_warnings_show_on_the_card_with_continue_anyway(qtbot, page):
+    view, bridge = page
+    orders = loaded("orders")
+    orders.set_warnings([preflight.Finding(preflight.WARNING, preflight.STALE_EXPORT, 30)])
+    _show(qtbot, view, bridge, make_state(orders=orders))
+    card = "[data-card='orders']"
+    assert "30 hours old" in _text(qtbot, view, f"{card} .warning-list")
+    assert _eval(qtbot, view, "document.querySelector(\"[data-act='run']\").disabled") is True
+    with qtbot.waitSignal(bridge.warningsAccepted, timeout=5000) as caught:
+        _click(qtbot, view, f"{card} [data-act='accept-warnings']")
+    assert caught.args == ["orders"]
+
+    orders.acknowledge()
+    _show(qtbot, view, bridge, make_state(orders=orders))
+    assert _count(qtbot, view, f"{card} [data-act='accept-warnings']") == 0
+    assert _eval(qtbot, view, "document.querySelector(\"[data-act='run']\").disabled") is False

@@ -15,7 +15,7 @@ import pandas as pd
 from shared.atomic_write import atomic_write_json
 from shared.i18n import N_
 
-from . import analysis, fulfillment_history, session_state
+from . import analysis, fulfillment_history, preflight, session_state
 from .csv_utils import AUTO_DELIMITER, normalize_sku, resolve_delimiter
 from .packed_orders import load_session_signals, union_history_with_packed
 from .rules import RuleEngine
@@ -539,7 +539,11 @@ def _validate_and_prepare_inputs(
             # Update session info with input file names
             session_manager.update_session_info(
                 working_path,
-                {"orders_file": orders_name, "stock_file": stock_name},
+                {
+                    "orders_file": orders_name,
+                    "stock_file": stock_name,
+                    "orders_hash": preflight.file_sha256_or_none(Path(input_dir) / orders_name),
+                },
             )
 
             logger.info("Input files copied to session directory")
@@ -754,7 +758,45 @@ def _load_and_validate_files(
         logger.error(f"Validation Error: {error_message}")
         raise ValueError(error_message)
 
+    _raise_on_export_errors(orders_df, orders_file_path, orders_delimiter, config)
+
     return orders_df, stock_df
+
+
+_PREFLIGHT_ERRORS = {
+    preflight.EMPTY_FILE: "The orders file has no order lines.",
+    preflight.DUPLICATE_COLUMNS: "The orders file has repeated column headers: {columns}.",
+    preflight.NO_ORDER_NUMBERS: "Every order number in the orders file is empty.",
+    preflight.LOOKS_LIKE_STOCK: "The orders file looks like a stock file.",
+}
+
+
+def _raise_on_export_errors(orders_df, orders_file_path, orders_delimiter, config) -> None:
+    """Stop a run on an orders export the pre-flight check calls an error.
+
+    The Setup page already blocks these at load time; this is the same check
+    for every other way into a run. Warnings never stop it.
+    """
+    if orders_df is None:
+        return
+    mappings = config.get("column_mappings", {})
+    orders_columns = mappings.get("orders", {})
+    if not orders_columns:
+        return
+    headers = list(orders_df.columns)
+    if orders_file_path is not None and os.path.isfile(orders_file_path):
+        sep = resolve_delimiter(orders_file_path, orders_delimiter, "orders")
+        headers = preflight.raw_headers(orders_file_path, sep) or headers
+    findings = preflight.check_orders(
+        orders_df, headers, orders_columns, mappings.get("stock") or None
+    )
+    errors = [f for f in findings if f.severity == preflight.ERROR]
+    if errors:
+        message = " ".join(
+            _PREFLIGHT_ERRORS[f.code].format(columns=", ".join(f.columns)) for f in errors
+        )
+        logger.error(f"Export check failed: {message}")
+        raise ValueError(message)
 
 
 BASELINE_FILE = "memory_baseline.json"
