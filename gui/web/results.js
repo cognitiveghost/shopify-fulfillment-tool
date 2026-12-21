@@ -387,6 +387,29 @@ function valueHint() {
   return cell;
 }
 
+// The run's self-check: one line, opening the list. Python words all of it.
+function renderChecks() {
+  const checks = state.bridge && state.bridge.summary && state.bridge.summary.checks;
+  els.checks.hidden = !checks;
+  els.results.classList.toggle("has-checks", !!checks);
+  els.checks.textContent = "";
+  if (!checks) return;
+  els.checks.classList.toggle("danger", checks.tone === "danger");
+  els.checks.classList.toggle("success", checks.tone !== "danger");
+  const head = document.createElement("summary");
+  head.textContent = checks.title;
+  els.checks.appendChild(head);
+  const items = checks.failed.concat(checks.warnings);
+  if (!items.length) return;
+  const list = document.createElement("ul");
+  for (const text of items) {
+    const li = document.createElement("li");
+    li.textContent = text;
+    list.appendChild(li);
+  }
+  els.checks.appendChild(list);
+}
+
 function renderKpis() {
   const s = (state.bridge && state.bridge.summary) || {};
   const has = s.orders !== undefined;
@@ -861,7 +884,7 @@ function onTheme() {
 
 function bind() {
   const ids = {
-    kpis: "kpis", search: "search", searchPrefix: "search-prefix", chips: "chips", addFilter: "add-filter", menu: "filter-menu",
+    results: "results", checks: "checks", kpis: "kpis", search: "search", searchPrefix: "search-prefix", chips: "chips", addFilter: "add-filter", menu: "filter-menu",
     clearAll: "clear-all", count: "count", screenMenu: "screen-menu", exportBtn: "export",
     tableArea: "table-area", table: "table", scroller: "scroller", header: "header", rows: "rows",
     empty: "results-empty", noMatch: "results-no-match", noMatchClear: "no-match-clear", noMatchText: "no-match-text",
@@ -932,6 +955,7 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   bridge.themeCssChanged.connect(onTheme);
   bridge.ordersChanged.connect(onOrders);
   bridge.summaryChanged.connect(() => {
+    renderChecks();
     renderKpis();
     renderExport();
     renderHeader();
