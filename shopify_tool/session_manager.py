@@ -967,43 +967,6 @@ class SessionManager:
         return self.get_barcodes_dir(session_path) / packing_list_name
 
 
-    def delete_session(self, session_path: str) -> bool:
-        """Delete a session directory.
-
-        WARNING: This permanently deletes all session data.
-
-        Args:
-            session_path (str): Full path to session directory
-
-        Returns:
-            bool: True if deleted successfully
-
-        Raises:
-            SessionManagerError: If deletion fails
-        """
-        session_path_obj = Path(session_path).resolve()
-
-        try:
-            session_path_obj.relative_to(self.sessions_root.resolve())
-        except ValueError:
-            raise SessionManagerError(
-                f"Refusing to delete path outside sessions root: {session_path}"
-            )
-
-        if not session_path_obj.exists():
-            logger.warning(f"Session not found for deletion: {session_path}")
-            return False
-
-        try:
-            import shutil
-            shutil.rmtree(session_path_obj)
-            logger.info(f"Session deleted: {session_path}")
-            return True
-
-        except Exception as e:
-            logger.exception("Failed to delete session")
-            raise SessionManagerError(f"Failed to delete session: {e}")
-
     def calculate_session_statistics(self, session_path: str) -> dict:
         """Calculate session statistics by scanning session directory.
 

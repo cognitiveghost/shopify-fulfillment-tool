@@ -178,15 +178,6 @@ class TestConfirmedBugs:
         assert final["packing_lists_generated"] == ["dhl.xlsx"]
         assert final["stock_exports_generated"] == ["export.xls"]
 
-    def test_delete_session_refuses_path_outside_sessions_root(self, session_manager, tmp_path):
-        outside_dir = tmp_path / "not_a_session"
-        outside_dir.mkdir()
-        (outside_dir / "important.txt").write_text("do not delete me")
-
-        with pytest.raises(SessionManagerError):
-            session_manager.delete_session(str(outside_dir))
-        assert outside_dir.exists()
-
 
 def _spy(monkeypatch, obj, name):
     calls = []

@@ -16,6 +16,7 @@ from shared.atomic_write import atomic_write_json
 from shared.i18n import N_
 
 from . import analysis, fulfillment_history, session_state
+from .atomic_file import atomic_binary
 from .csv_utils import AUTO_DELIMITER, normalize_sku, resolve_delimiter
 from .packed_orders import load_session_signals, union_history_with_packed
 from .rules import RuleEngine
@@ -38,6 +39,10 @@ HISTORY_WARNING = (
     "Fix or restore fulfillment_history.csv in the client folder. Details are in Logs."
 )
 
+MEMORY_WARNING = N_(
+    "Inventory memory wasn't updated and keeps the previous stock. "
+    "Another PC may be saving this client's settings."
+)
 STATE_WARNING = N_(
     "This run's results could not be saved to the session folder, so reopening the "
     "session may show the previous run. Run the analysis again. Details are in Logs."
@@ -1282,7 +1287,7 @@ def _save_results_and_reports(
         output_file_path = os.path.join(output_dir_path, "fulfillment_analysis.xlsx")
 
     # Save Excel report with multiple sheets
-    with pd.ExcelWriter(output_file_path, engine="xlsxwriter") as writer:
+    with atomic_binary(output_file_path) as handle, pd.ExcelWriter(handle, engine="xlsxwriter") as writer:
         final_df.to_excel(writer, sheet_name="fulfillment_analysis", index=False)
         summary_present_df.to_excel(writer, sheet_name="Summary_Present", index=False)
 
@@ -1459,13 +1464,13 @@ def _save_results_and_reports(
                 profile_manager.save_inventory_memory(
                     client_id,
                     final_stock_dict,
-                    config=full_config,
                     names_dict=names_dict,
                     session=current_session,
                 )
                 logger.info(f"Inventory memory updated: {len(final_stock_dict)} SKUs")
         except Exception as e:
             logger.warning(f"Failed to save inventory memory: {e}")
+            stats["memory_warning"] = MEMORY_WARNING
 
     # Return appropriate path based on mode
     if use_session_mode:
