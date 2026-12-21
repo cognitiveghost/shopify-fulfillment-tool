@@ -167,7 +167,7 @@ class MemoryProfile:
         return self.client_dir
 
     def save_inventory_memory(
-        self, _cid, stock_dict, config=None, names_dict=None, session=None
+        self, _cid, stock_dict, config=None, names_dict=None, session=None, only_if_session=None
     ):
         self.memory["skus"] = dict(stock_dict)
         return True

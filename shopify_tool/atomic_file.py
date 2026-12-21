@@ -21,6 +21,10 @@ def atomic_binary(path):
     try:
         with os.fdopen(fd, "wb") as handle:
             yield handle
-        replace_with_retry(temp, path)
+        try:
+            replace_with_retry(temp, path)
+        except PermissionError as e:
+            # Name the file someone has open, not the temp file.
+            raise PermissionError(e.errno, e.strerror, str(path)) from e
     finally:
         temp.unlink(missing_ok=True)

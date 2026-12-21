@@ -598,7 +598,10 @@ class TestBatchStatusUpdates:
         # clears the backlog, later refreshes must derive nothing at all.
         session_path = Path(session_manager.create_session("M"))
         old = (datetime.now().astimezone() - timedelta(days=90)).isoformat()
-        session_manager.update_session_info(str(session_path), {"created_at": old})
+        info_path = session_path / "session_info.json"
+        info = json.loads(info_path.read_text(encoding="utf-8"))
+        info.update(created_at=old, last_updated=old)
+        info_path.write_text(json.dumps(info), encoding="utf-8")
 
         now = datetime.now().astimezone()
         first = derive_status_updates(session_manager.list_client_sessions("M"), now)

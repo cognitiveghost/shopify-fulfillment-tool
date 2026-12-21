@@ -3,6 +3,7 @@
 import json
 import threading
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import pytest
 
@@ -131,3 +132,43 @@ def test_a_lock_that_never_frees_fails_and_keeps_the_memory(two_pcs, monkeypatch
     with first._inventory_file_lock("ACME"), pytest.raises(ProfileManagerError, match="previous"):
         second.save_inventory_memory("ACME", {"A": 9})
     assert memory(first)["skus"] == {"A": 1.0}
+
+
+def test_memory_another_run_took_over_is_not_rewritten(two_pcs):
+    first, second = two_pcs
+    first.save_inventory_memory("ACME", {"A": 5}, session="run_a")
+    second.save_inventory_memory("ACME", {"A": 3}, session="run_b")
+    assert first.save_inventory_memory("ACME", {"A": 9}, session="run_a", only_if_session="run_a") is False
+    assert memory(first)["skus"] == {"A": 3.0}
+
+
+def test_a_locked_workbook_is_named_not_its_temp_file(tmp_path, monkeypatch):
+    from shopify_tool import atomic_file
+
+    def busy(src, dst):
+        raise PermissionError(13, "in use", str(src))
+
+    monkeypatch.setattr(atomic_file, "replace_with_retry", busy)
+    target = tmp_path / "DHL.xlsx"
+    with pytest.raises(PermissionError) as caught, atomic_binary(target) as handle:
+        handle.write(b"x")
+    assert caught.value.filename == str(target)
+
+
+def test_a_session_resumed_after_the_listing_is_not_archived(tmp_path):
+    from shopify_tool.session_manager import SessionManager
+
+    profiles = ProfileManager(str(tmp_path))
+    profiles.create_client_profile("ACME", "Acme")
+    sessions = SessionManager(profiles)
+    path = sessions.create_session("ACME")
+    (listed,) = sessions.list_client_sessions("ACME")
+    # Packing Tool starts on it after the listing.
+    info_path = Path(path) / "session_info.json"
+    info = json.loads(info_path.read_text(encoding="utf-8"))
+    later = (datetime.now().astimezone() + timedelta(minutes=1)).isoformat()
+    info["packing_progress"] = {"DHL": {"status": "in_progress", "updated_at": later}}
+    info_path.write_text(json.dumps(info), encoding="utf-8")
+
+    assert sessions.apply_status_updates("ACME", {listed["session_name"]: "archived"}) == 0
+    assert sessions.get_session_info(path)["status"] == "active"

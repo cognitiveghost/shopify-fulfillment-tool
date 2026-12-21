@@ -931,6 +931,7 @@ class ProfileManager:
         stock_dict: dict,
         names_dict: dict | None = None,
         session: str | None = None,
+        only_if_session: str | None = None,
     ) -> bool:
         """Persist final stock snapshot to shopify_config inventory_memory section.
 
@@ -944,6 +945,9 @@ class ProfileManager:
         Args:
             session: Name of the session whose state this snapshot is. Only
                 that session may later rewrite memory from its edits.
+            only_if_session: Write only while memory still belongs to this
+                session. Checked under the lock, so another PC's run between
+                the caller's own check and this write is not overwritten.
             names_dict: Optional {sku: warehouse_display_name}. When omitted,
                 the previously-saved names are left untouched (so a caller
                 that only has quantities on hand doesn't wipe out names saved
@@ -964,6 +968,13 @@ class ProfileManager:
             config = self.load_shopify_config(client_id)
             if config is None:
                 raise ProfileManagerError(f"Shopify config not found: CLIENT_{client_id}")
+            owner = (config.get("inventory_memory") or {}).get("session")
+            if only_if_session is not None and owner != only_if_session:
+                logger.info(
+                    f"Inventory memory now belongs to {owner!r}; not rewriting it "
+                    f"from {only_if_session}"
+                )
+                return False
             # Use update() so enabled (and any future keys) come from the freshly loaded config
             config.setdefault("inventory_memory", {})
             from .csv_utils import normalize_sku

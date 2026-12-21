@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from shared.atomic_write import atomic_write_json
+from shopify_tool.session_lifecycle import last_activity
 
 logger = logging.getLogger("ShopifyToolLogger")
 
@@ -91,6 +92,13 @@ def session_input_path(session_path, kind: str, info: dict | None = None) -> Pat
         name = info[key]
     path = session / "input" / name
     return path if path.is_file() else None
+
+
+def _written_since_listing(info: dict, listed: dict | None) -> bool:
+    """Whether the session file shows later activity than the listing did."""
+    now_at = last_activity(info)
+    listed_at = last_activity(listed) if listed else None
+    return now_at is not None and listed_at is not None and now_at > listed_at
 
 
 class SessionManagerError(Exception):
@@ -677,6 +685,11 @@ class SessionManager:
 
         client_sessions_dir = self.sessions_root / f"CLIENT_{client_id.upper()}"
         applied = {}
+        # What the caller decided from: the index, as listing the client left it.
+        listed = {
+            e.get("session_name"): e
+            for e in self._read_index(client_sessions_dir) or []
+        }
 
         for session_name, status in updates.items():
             if status not in self.VALID_STATUSES:
@@ -688,6 +701,13 @@ class SessionManager:
                     session_info = self.get_session_info(str(session_path_obj))
                     if not session_info:
                         logger.warning(f"Skipping missing session: {session_path_obj}")
+                        continue
+                    # An archive was decided from the listing; the session may
+                    # have been worked on since (Packing Tool writes this file).
+                    if status == "archived" and _written_since_listing(
+                        session_info, listed.get(session_name)
+                    ):
+                        logger.info(f"Not archiving {session_name}: written to since it was listed")
                         continue
                     session_info["status"] = status
                     session_info["status_updated_at"] = datetime.now().astimezone().isoformat()

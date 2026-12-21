@@ -41,7 +41,7 @@ HISTORY_WARNING = (
 
 MEMORY_WARNING = N_(
     "Inventory memory wasn't updated and keeps the previous stock. "
-    "Another PC may be saving this client's settings."
+    "Load a stock file for the next run."
 )
 STATE_WARNING = N_(
     "This run's results could not be saved to the session folder, so reopening the "
@@ -1466,6 +1466,7 @@ def _save_results_and_reports(
                     final_stock_dict,
                     names_dict=names_dict,
                     session=current_session,
+                    only_if_session=current_session if memory_baseline_reused else None,
                 )
                 logger.info(f"Inventory memory updated: {len(final_stock_dict)} SKUs")
         except Exception as e:

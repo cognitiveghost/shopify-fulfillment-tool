@@ -407,7 +407,7 @@
   "Invalid: {count} files": "Невалидни: {count} файла",
   "Inventory memory": "Памет за наличности",
   "Inventory memory wasn't saved. Details are in Logs.": "Паметта на наличностите не беше запазена. Подробностите са в журнала.",
-  "Inventory memory wasn't updated and keeps the previous stock. Another PC may be saving this client's settings.": "Паметта за наличности не е обновена и пази предишните наличности. Възможно е друг компютър да записва настройките на този клиент.",
+  "Inventory memory wasn't updated and keeps the previous stock. Load a stock file for the next run.": "Паметта за наличности не е обновена и пази предишните наличности. Заредете складов файл за следващия анализ.",
   "Inventory memory wasn't updated. It's updated again with your next change.": "Паметта на наличностите не беше обновена. Ще се обнови отново при следващата промяна.",
   "Invert colours": "Обърни цветовете",
   "It disappears from the client list in Fulfilment and Packing on every PC. Sessions are kept. Restore it from Archived clients. {lost}": "Той изчезва от списъка с клиенти в Fulfilment и Packing на всички компютри. Сесиите се запазват. Възстановете го от „Архивирани клиенти“. {lost}",

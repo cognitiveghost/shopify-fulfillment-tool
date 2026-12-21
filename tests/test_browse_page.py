@@ -31,7 +31,7 @@ SESSIONS = [
     session("2026-09-26_2", age=4 * D, status="completed", lists=5, done=4, comment="8 orders back on shelf"),
     session("2026-09-24_1", age=6 * D, status="abandoned", comment="Duplicate import of 09-23"),
     session("2026-09-23_1", age=9 * D, lists=3, done=1, idle=8 * D),
-    session("2026-09-05_1", age=26 * D, status="completed", lists=2, done=2),
+    session("2026-09-05_1", age=26 * D, idle=26 * D, status="completed", lists=2, done=2),
     session("2026-08-20_1", age=41 * D, status="archived", lists=2, done=2),
     session("2026-08-18_1", age=43 * D, status="archived", lists=2, done=2),
 ]
