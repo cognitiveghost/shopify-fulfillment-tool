@@ -87,7 +87,8 @@ def _generations(folder: Path) -> list[int]:
 
 
 def _remove_old(folder: Path, current: int) -> None:
-    """Best effort: a file Chromium still holds is removed at a later start."""
+    """Best effort. Chromium can still be writing a folder whose profile has just
+    gone, and put files back; a later start removes them."""
     for number in _generations(folder):
         if number != current:
             shutil.rmtree(folder / str(number), ignore_errors=True)

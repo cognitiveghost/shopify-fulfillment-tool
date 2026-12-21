@@ -264,8 +264,10 @@ def test_sign_out_starts_an_empty_folder(open_window, monkeypatch, tmp_path):
     window.sign_out()
     assert window._popups == []
     assert not shiboken6.isValid(old_view) and not shiboken6.isValid(old_profile)
+    # The old folder is never opened again. Whether it is already gone depends
+    # on Chromium, which can still be writing to it.
     assert window.profile.persistentStoragePath() != old_folder
-    assert not (tmp_path / old_folder).exists()
+    assert not (site_browser.Path(window.profile.persistentStoragePath()) / "token").exists()
     assert window.current_view().page().profile() is window.profile
     assert window.status.text()
 
@@ -282,15 +284,19 @@ def test_the_next_sign_in_survives_a_restart(open_window, monkeypatch, tmp_path)
     assert (folder / "token").exists()
 
 
-def test_a_folder_left_behind_is_removed_at_the_next_start(open_window):
-    window = open_window()
-    current = site_browser.Path(window.profile.persistentStoragePath())
-    window.release()
-    site_browser.close_profiles()
-    newer = current.parent / "7"
-    newer.mkdir()
+def test_a_folder_left_behind_is_removed_at_the_next_start(
+    open_window, pm, tmp_path
+):
+    # Made by hand: Chromium writes into a folder it has had open for a while
+    # after its profile is gone, so only one it never opened stays deleted.
+    key = client_sites.profile_key("M", pm.load_client_config("M"))
+    old, newer = tmp_path / "local" / key / "1", tmp_path / "local" / key / "7"
+    for folder in (old, newer):
+        folder.mkdir(parents=True)
+        (folder / "token").write_text("sign-in")
     assert open_window().profile.persistentStoragePath() == str(newer)
-    assert not current.exists()
+    assert not old.exists()
+    assert (newer / "token").exists()
 
 
 def test_a_sign_out_that_cannot_happen_says_so(open_window, monkeypatch):
