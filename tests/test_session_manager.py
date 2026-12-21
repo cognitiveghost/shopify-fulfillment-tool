@@ -601,7 +601,8 @@ class TestBatchStatusUpdates:
         info_path = session_path / "session_info.json"
         info = json.loads(info_path.read_text(encoding="utf-8"))
         info.update(created_at=old, last_updated=old)
-        info_path.write_text(json.dumps(info), encoding="utf-8")
+        # Renamed into place, as every writer does: that is what the index notices.
+        atomic_write_json(info_path, info)
 
         now = datetime.now().astimezone()
         first = derive_status_updates(session_manager.list_client_sessions("M"), now)
