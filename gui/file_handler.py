@@ -299,13 +299,21 @@ class FileHandler:
                 findings = self._preflight_orders(path, delimiter)
                 errors = [f for f in findings if f.severity == preflight.ERROR]
                 if errors:
-                    self._fail(file_type, path, *finding_problem(errors[0]))
+                    # The path is kept: a mapping fixed in Client settings
+                    # re-validates this same file.
+                    slot.set_problem(path, *finding_problem(errors[0]))
                     self.log.warning(f"'orders' file failed the export check: {errors[0].code}")
                     return
-                slot.set_loaded(path, **facts)
                 warnings = [f for f in findings if f.severity == preflight.WARNING]
+                # "Continue anyway" holds while the same file says the same things.
+                answered = (
+                    slot.acknowledged and slot.path == Path(path) and slot.findings == warnings
+                )
+                slot.set_loaded(path, **facts)
                 if warnings:
                     slot.set_warnings(warnings)
+                    if answered:
+                        slot.acknowledge()
                     self.log.warning(
                         "'orders' file has warnings: " + ", ".join(f.code for f in warnings)
                     )
@@ -364,16 +372,12 @@ class FileHandler:
     def _earlier_orders_hashes(self) -> set:
         """The orders hashes this client's other sessions recorded."""
         try:
-            this = Path(self.mw.session_path).name
-            sessions = self.mw.session_manager.list_client_sessions(self.mw.current_client_id)
+            return self.mw.session_manager.recorded_orders_hashes(
+                self.mw.current_client_id, except_session=Path(self.mw.session_path).name
+            )
         except Exception:
-            self.log.exception("Could not list earlier sessions for the export check")
+            self.log.exception("Could not look up earlier sessions for the export check")
             return set()
-        return {
-            info["orders_hash"]
-            for info in sessions
-            if info.get("orders_hash") and info.get("session_name") != this
-        }
 
     def check_files_ready(self):
         """Whether both slots hold a usable file.

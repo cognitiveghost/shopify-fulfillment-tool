@@ -11,7 +11,9 @@
 
 - A missing required column keeps the existing card message, which already names it in plain words.
 - `run_full_analysis` raises on the blocking findings too, for any path that skips the page.
-- The orders file's SHA-256 is stored as `orders_hash` in `session_info.json`. Sessions without it are simply never matched.
+- After a successful run the orders file's SHA-256 is appended to `orders_hashes` in `session_info.json`. Sessions without it are simply never matched.
+- The load reads only the session index for that lookup, with no locks, because it runs on the UI thread.
+- A blank order number on a line with no shipping method is a continuation line, as analysis reads it, and is not warned about.
 - Reused: the Setup file card and its `.banner`. The warning tone is styled in `gui/web/setup.css`, so `shared/` is untouched.
 
 **Choices to revisit.**

@@ -433,6 +433,20 @@ class SessionManager:
             return None
         return [e for e in entries if isinstance(e, dict)]
 
+    def recorded_orders_hashes(self, client_id: str, except_session: str = "") -> set[str]:
+        """The orders file hashes this client's other sessions recorded.
+
+        One read of the session index and no locks: the Setup page asks this on
+        the UI thread. A stale or missing index costs a warning, nothing else.
+        """
+        entries = self._read_index(self.sessions_root / f"CLIENT_{client_id.upper()}") or []
+        return {
+            digest
+            for entry in entries
+            if entry.get("session_name") != except_session
+            for digest in entry.get("orders_hashes") or ()
+        }
+
     def _listing(self, client_sessions_dir: Path) -> dict[str, float]:
         """{folder name: st_mtime} for every session folder, from one listing.
 

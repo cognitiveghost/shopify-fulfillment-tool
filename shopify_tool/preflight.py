@@ -22,6 +22,7 @@ ERROR = "error"
 WARNING = "warning"
 
 MAX_AGE_HOURS = 24.0
+REQUIRED_FIELDS = ("Order_Number", "SKU", "Quantity", "Shipping_Method")
 EXAMPLE_ROWS = 5  # how many row numbers a finding carries; count has the rest
 
 # Codes. Errors stop the run, warnings need "Continue anyway".
@@ -94,17 +95,15 @@ def check_orders(
     if looks_like_stock(headers, orders_columns, stock_columns):
         return [Finding(ERROR, LOOKS_LIKE_STOCK)]
 
-    seen: set[str] = set()
-    repeated = []
-    for name in headers:
-        if name in seen and name not in repeated:
-            repeated.append(name)
-        seen.add(name)
-    # Two columns of the file that the mapping sends to the same field.
-    for internal in set(orders_columns.values()):
-        both = [c for c in _csv_columns(orders_columns, internal) if c in seen]
-        if len(both) > 1:
-            repeated.extend(c for c in both if c not in repeated)
+    # Only the fields analysis needs: a repeat among optional or unmapped
+    # columns has always run, and must go on running.
+    renamed = [orders_columns.get(name, name) for name in headers]
+    repeated: list[str] = []
+    for internal in REQUIRED_FIELDS:
+        if renamed.count(internal) > 1:
+            for name, field in zip(headers, renamed, strict=True):
+                if field == internal and name not in repeated:
+                    repeated.append(name)
     if repeated:
         findings.append(Finding(ERROR, DUPLICATE_COLUMNS, len(repeated), columns=tuple(repeated)))
 
@@ -114,19 +113,28 @@ def check_orders(
     order_cols = [c for c in _csv_columns(orders_columns, "Order_Number") if c in df.columns]
     qty_cols = [c for c in _csv_columns(orders_columns, "Quantity") if c in df.columns]
     sku_cols = [c for c in _csv_columns(orders_columns, "SKU") if c in df.columns]
+    ship_cols = [c for c in _csv_columns(orders_columns, "Shipping_Method") if c in df.columns]
     order = df[order_cols[0]] if order_cols else None
     order_blank = _blank(order) if order is not None else None
 
-    if order_blank is not None and order_blank.all():
-        findings.append(Finding(ERROR, NO_ORDER_NUMBERS, len(df)))
-    elif order_blank is not None and order_blank.any():
-        findings.append(
-            Finding(WARNING, EMPTY_ORDER_NUMBER, int(order_blank.sum()), _rows(order_blank))
-        )
+    if order_blank is not None:
+        # Analysis fills a blank order number from the line above. A line with
+        # nothing order-level on it is a continuation line; one that has its own
+        # shipping method, or nothing above it, is a number that went missing.
+        filled = order.where(~order_blank).ffill()
+        missing = order_blank
+        if ship_cols:
+            missing = order_blank & (filled.isna() | ~_blank(df[ship_cols[0]]))
+        if order_blank.all():
+            findings.append(Finding(ERROR, NO_ORDER_NUMBERS, len(df)))
+        elif missing.any():
+            findings.append(
+                Finding(WARNING, EMPTY_ORDER_NUMBER, int(missing.sum()), _rows(missing))
+            )
 
     usable = pd.Series(True, index=df.index)
     if order_blank is not None:
-        usable &= ~order_blank
+        usable &= filled.notna()
     if qty_cols:
         raw = df[qty_cols[0]]
         number = pd.to_numeric(raw, errors="coerce")
@@ -142,8 +150,9 @@ def check_orders(
 
     if order is not None and sku_cols:
         sku = df[sku_cols[0]]
-        keyed = ~order_blank & ~_blank(sku)
-        again = df.duplicated([order_cols[0], sku_cols[0]], keep="first") & keyed
+        lines = pd.DataFrame({"order": filled, "sku": sku})
+        keyed = filled.notna() & ~_blank(sku)
+        again = lines.duplicated(keep="first") & keyed
         if again.any():
             findings.append(Finding(WARNING, DUPLICATE_LINES, int(again.sum()), _rows(again)))
 

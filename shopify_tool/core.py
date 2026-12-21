@@ -539,11 +539,7 @@ def _validate_and_prepare_inputs(
             # Update session info with input file names
             session_manager.update_session_info(
                 working_path,
-                {
-                    "orders_file": orders_name,
-                    "stock_file": stock_name,
-                    "orders_hash": preflight.file_sha256_or_none(Path(input_dir) / orders_name),
-                },
+                {"orders_file": orders_name, "stock_file": stock_name},
             )
 
             logger.info("Input files copied to session directory")
@@ -761,6 +757,18 @@ def _load_and_validate_files(
     _raise_on_export_errors(orders_df, orders_file_path, orders_delimiter, config)
 
     return orders_df, stock_df
+
+
+def _record_orders_hash(session_manager, session_path, orders_file_path) -> None:
+    """Note which orders file this session analysed, so a later load can say
+    the same file was used before. Never fails a finished run."""
+    digest = preflight.file_sha256_or_none(orders_file_path)
+    if digest is None:
+        return
+    try:
+        session_manager.append_to_session_list(session_path, "orders_hashes", digest)
+    except Exception:
+        logger.exception("Could not record the orders file hash")
 
 
 _PREFLIGHT_ERRORS = {
@@ -1744,6 +1752,8 @@ def run_full_analysis(
             analysis_data=result.analysis_data,
             run_config=config,
         )
+        if use_session_mode:
+            _record_orders_hash(session_manager, working_path, orders_file_path)
 
         # Return success
         logger.info("Analysis completed successfully!")

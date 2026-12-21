@@ -95,7 +95,7 @@ def test_zero_and_negative_quantity_warn():
 
 
 def test_empty_order_number_warns_with_count_and_first_five_rows():
-    rows = [*CLEAN, *[["", "A", 1, "x"]] * 7]
+    rows = [*CLEAN, *[["", f"Z{i}", 1, "x"] for i in range(7)]]
     (finding,) = run(rows)
     assert (finding.severity, finding.code, finding.count) == (p.WARNING, p.EMPTY_ORDER_NUMBER, 7)
     assert finding.rows == (5, 6, 7, 8, 9)
@@ -216,3 +216,33 @@ def test_a_run_goes_on_with_a_warning(tmp_path):
     stock = write(tmp_path / "s.csv", "Артикул,Наличност\nA,3\n")
     orders_df, _ = _load_and_validate_files(str(stock), str(orders), ",", ",", config())
     assert len(orders_df) == 1
+
+
+# --- what must go on working ----------------------------------------------------
+
+
+def test_repeated_columns_the_run_does_not_need_are_left_alone():
+    headers = [*HEADERS, "Device ID", "Device ID", "", ""]
+    assert run(headers=headers) == []
+
+
+def test_two_columns_on_an_optional_field_are_left_alone():
+    mapping = {**ORDERS, "Notes": "Notes", "Memo": "Notes"}
+    assert p.check_orders(frame(CLEAN), [*HEADERS, "Notes", "Memo"], mapping, STOCK) == []
+
+
+def test_a_raw_column_named_like_a_mapped_field_is_an_error():
+    (finding,) = run(headers=[*HEADERS, "SKU"])
+    assert finding.code == p.DUPLICATE_COLUMNS
+    assert set(finding.columns) == {"Lineitem sku", "SKU"}
+
+
+def test_continuation_lines_without_a_number_are_not_missing_numbers():
+    rows = [["#1", "A", 1, "DHL"], ["", "B", 1, ""], [None, "A", 1, None]]
+    (finding,) = run(rows)
+    assert (finding.code, finding.rows) == (p.DUPLICATE_LINES, (4,))
+
+
+def test_a_line_above_the_first_order_number_is_missing_one():
+    (finding,) = run([["", "A", 1, ""], *CLEAN])
+    assert (finding.code, finding.rows) == (p.EMPTY_ORDER_NUMBER, (2,))
