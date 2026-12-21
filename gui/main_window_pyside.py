@@ -728,6 +728,7 @@ class MainWindow(QMainWindow):
         """Archive or delete a client (spec A6). The folder move runs in a
         worker after this PC's pending writes, so nothing here holds a file in it."""
         if client_id == self.current_client_id:
+            self.ui_manager.close_site_browser()
             self._reset_session_state(wait=False)
             self.session_path = None
             self.current_client_id = None
@@ -834,6 +835,7 @@ class MainWindow(QMainWindow):
             client_id: Newly selected client ID
         """
         logger.info(f"Client changed to: {client_id}")
+        self.ui_manager.close_site_browser()
 
         if hasattr(self, "command_bar") and (
             self.command_bar.current_client() != client_id
@@ -1563,6 +1565,7 @@ class MainWindow(QMainWindow):
             logger.warning(f"Failed to save window geometry: {e}")
         # A closed window must not leave the cursor overridden or input blocked app-wide.
         self._end_session_job()
+        self.ui_manager.shutdown_site_browser()
         # Session data is now managed by SessionManager on the server
         # No need to save local session files
         self._flush_writes_before_close()
