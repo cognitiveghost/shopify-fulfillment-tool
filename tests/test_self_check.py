@@ -187,3 +187,22 @@ def test_results_without_a_self_check_show_no_line():
     assert bridge.summary["checks"]["title"] == "Checks passed"
     bridge.set_orders(None, checks={"failed": []})
     assert bridge.summary == {}
+
+
+def test_a_switched_off_rule_and_unused_root_conditions_are_not_read():
+    bad = [{"operator": "matches regex", "value": "("}]
+    rules = [
+        {"name": "off", "enabled": False, "conditions": bad},
+        {"name": "stepped", "conditions": bad, "steps": []},
+    ]
+    assert sc.data_warnings(stock(), config(rules=rules)) == []
+
+
+def test_one_unreadable_group_does_not_hide_the_others():
+    found = sc.data_warnings(stock(A="", B=1), config(rules=["not a rule"]))
+    assert codes(found) == [sc.BLANK_STOCK, sc.NOT_CHECKED]
+
+
+def test_a_text_set_quantity_is_a_broken_component():
+    decoders = {"S": [{"sku": "A", "quantity": "2"}]}
+    assert codes(sc.data_warnings(stock(), config(set_decoders=decoders))) == [sc.SET_COMPONENT]

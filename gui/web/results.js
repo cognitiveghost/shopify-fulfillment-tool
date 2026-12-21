@@ -869,6 +869,7 @@ function onOrders() {
   state.records = orders.map((o, index) => ({
     o: o, index: index, key: str(o.Order_Number), hay: searchText(o), fields: searchFields(o),
   }));
+  renderChecks(); // a session opened before the page connected
   renderKpis();
   refreshColumns();
 }

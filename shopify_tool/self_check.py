@@ -7,6 +7,7 @@ has to handle. Wording is not here: gui/results_bridge.py words each code.
 
 from __future__ import annotations
 
+import logging
 import re
 
 import pandas as pd
@@ -16,6 +17,8 @@ from .csv_utils import normalize_sku
 from .set_decoder import _lists_itself, _normalized_decoders, decode_sets_in_orders
 from .stock_ledger import drawing_rows
 from .tag_manager import parse_tags
+
+logger = logging.getLogger(__name__)
 
 EXAMPLES = 5
 
@@ -57,7 +60,11 @@ def _lines_mismatch(orders_df, final_df, config) -> list[str]:
     if not {"Order_Number", "SKU", "Quantity"} <= set(lines.columns):
         return []
     lines = lines[["Order_Number", "SKU", "Quantity"]].copy()
-    lines["Order_Number"] = lines["Order_Number"].ffill().fillna(analysis.NO_ORDER_NUMBER)
+    lines["Order_Number"] = (
+        lines["Order_Number"].astype(object).ffill().fillna(analysis.NO_ORDER_NUMBER)
+    )
+    # The run coerces before it expands sets; text here would break the expansion.
+    lines["Quantity"] = pd.to_numeric(lines["Quantity"], errors="coerce")
     set_decoders = config.get("set_decoders") or {}
     if set_decoders:
         has_sku = lines["SKU"].notna()
@@ -138,10 +145,12 @@ def _set_warnings(config: dict) -> list[dict]:
         seen.add(key)
 
     decoders = _normalized_decoders(raw)
+    def usable(part) -> bool:
+        quantity = part.get("quantity")
+        return bool(part.get("sku")) and isinstance(quantity, (int, float)) and quantity > 0
+
     broken = sorted(
-        name
-        for name, parts in decoders.items()
-        if any(not p.get("sku") or not p.get("quantity") or p["quantity"] <= 0 for p in parts)
+        name for name, parts in decoders.items() if not all(usable(p) for p in parts)
     )
 
     def loops(sku, path) -> bool:
@@ -166,9 +175,14 @@ def _set_warnings(config: dict) -> list[dict]:
 def _regex_warnings(config: dict) -> list[dict]:
     bad = []
     for index, rule in enumerate(config.get("rules") or []):
-        conditions = list(rule.get("conditions") or [])
-        for step in rule.get("steps") or []:
-            conditions += step.get("conditions") or []
+        # As the engine reads them: a switched-off rule does not run, and a
+        # rule with steps ignores its own root conditions.
+        if not rule.get("enabled", True):
+            continue
+        if "steps" in rule:
+            conditions = [c for step in rule["steps"] or [] for c in step.get("conditions") or []]
+        else:
+            conditions = rule.get("conditions") or []
         for condition in conditions:
             if condition.get("operator") not in _REGEX_OPERATORS:
                 continue
@@ -185,5 +199,20 @@ def _regex_warnings(config: dict) -> list[dict]:
 
 
 def data_warnings(stock_df: pd.DataFrame, config: dict) -> list[dict]:
-    """What the run reads differently from how it was written."""
-    return _stock_warnings(stock_df, config) + _set_warnings(config) + _regex_warnings(config)
+    """What the run reads differently from how it was written.
+
+    Each group is read on its own: one that cannot be read hides only itself,
+    and says so.
+    """
+    found: list[dict] = []
+    for read in (
+        lambda: _stock_warnings(stock_df, config),
+        lambda: _set_warnings(config),
+        lambda: _regex_warnings(config),
+    ):
+        try:
+            found += read()
+        except Exception:
+            logger.exception("Some data warnings could not be collected")
+            found.append({"code": NOT_CHECKED, "count": 0, "examples": []})
+    return found
