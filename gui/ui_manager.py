@@ -422,12 +422,13 @@ class UIManager:
                 from gui.site_browser import SiteBrowserWindow
 
                 window = SiteBrowserWindow(self.mw, self.mw.profile_manager, client_id)
-            except Exception:
+            except Exception as e:
                 self.log.exception("Client sites failed to open")
                 show_error(
                     self.mw,
                     _("Client sites didn't open"),
-                    _("Restart the app. Everything else keeps working."),
+                    getattr(e, "what_to_do", None)
+                    or _("Restart the app. Everything else keeps working."),
                 )
                 return
             self._site_browser = window

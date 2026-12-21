@@ -22,7 +22,6 @@ POST = "https://post.invalid/"
 def browser_env(qapp, monkeypatch, tmp_path):
     monkeypatch.setattr(client_sites, "DEFAULT_URLS", {"shopify": SHOP})
     monkeypatch.setattr(site_browser, "storage_root", lambda: tmp_path / "local")
-    monkeypatch.setattr(site_browser, "_SIGN_OUT_SETTLE_MS", 0)
     opened = []
     monkeypatch.setattr(
         site_browser.QDesktopServices,
@@ -251,44 +250,115 @@ def test_a_failed_save_says_so_and_keeps_the_page(open_window, pm, monkeypatch):
     assert "site_links" not in window.config
 
 
-def test_sign_out_clears_and_marks_the_folder(open_window, qtbot, monkeypatch):
+def test_sign_out_starts_an_empty_folder(open_window, monkeypatch, tmp_path):
     window = open_window()
-    old_view = window.current_view()
+    old_view, old_profile = window.current_view(), window.profile
+    old_folder = window.profile.persistentStoragePath()
+    (tmp_path / old_folder / "token").write_text("secret")
     window._open_popup(_Request())
     monkeypatch.setattr(ConfirmDialog, "ask", lambda *a, **k: False)
     window.sign_out()
-    assert not (window._folder / ".wipe").exists()
+    assert window.profile is old_profile
 
     monkeypatch.setattr(ConfirmDialog, "ask", lambda *a, **k: True)
     window.sign_out()
     assert window._popups == []
-    assert (window._folder / ".wipe").exists()
-    qtbot.waitUntil(lambda: bool(window.status.text()))
-    assert window.current_view() is not old_view
+    assert not shiboken6.isValid(old_view) and not shiboken6.isValid(old_profile)
+    assert window.profile.persistentStoragePath() != old_folder
+    assert not (tmp_path / old_folder).exists()
+    assert window.current_view().page().profile() is window.profile
+    assert window.status.text()
 
 
-def test_a_marked_folder_is_removed_before_the_next_start(open_window):
+def test_the_next_sign_in_survives_a_restart(open_window, monkeypatch, tmp_path):
+    monkeypatch.setattr(ConfirmDialog, "ask", lambda *a, **k: True)
     window = open_window()
-    folder = window._folder
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / ".wipe").touch()
-    (folder / "leftover").write_text("token")
+    window.sign_out()
+    folder = tmp_path / window.profile.persistentStoragePath()
+    (folder / "token").write_text("new sign-in")
     window.release()
     site_browser.close_profiles()
     open_window()
-    assert not (folder / "leftover").exists()
+    assert (folder / "token").exists()
 
 
-def test_an_unwritable_marker_is_only_logged(open_window, monkeypatch, caplog):
+def test_a_folder_left_behind_is_removed_at_the_next_start(open_window):
     window = open_window()
+    current = site_browser.Path(window.profile.persistentStoragePath())
+    window.release()
+    site_browser.close_profiles()
+    newer = current.parent / "7"
+    newer.mkdir()
+    assert open_window().profile.persistentStoragePath() == str(newer)
+    assert not current.exists()
+
+
+def test_a_sign_out_that_cannot_happen_says_so(open_window, monkeypatch):
+    window = open_window()
+    folder = window.profile.persistentStoragePath()
     monkeypatch.setattr(ConfirmDialog, "ask", lambda *a, **k: True)
 
-    def fail(*_a, **_k):
+    def fail(_key):
         raise OSError("read only")
 
-    monkeypatch.setattr(type(window._folder), "mkdir", fail)
+    monkeypatch.setattr(site_browser, "forget_sign_ins", fail)
     window.sign_out()
-    assert "sign-in folder" in caplog.text
+    assert window.error_banner.headline()
+    assert window.profile.persistentStoragePath() == folder
+    assert window.current_view() is not None
+
+
+def test_a_window_released_under_a_dialog_does_nothing_more(open_window, monkeypatch, pm):
+    window = open_window()
+    monkeypatch.setattr(ConfirmDialog, "ask", lambda *a, **k: window.release() or True)
+    profile = window.profile
+    window.sign_out()
+    assert shiboken6.isValid(profile)
+
+    other = open_window()
+    monkeypatch.setattr(
+        site_browser.AddressDialog, "exec", lambda d: other.release() or 1
+    )
+    other.edit_addresses()
+    assert "site_links" not in pm.load_client_config("M")
+
+
+def test_a_download_that_ends_after_release_is_ignored(open_window):
+    window = open_window()
+    download = _Download(
+        site_browser.QWebEngineDownloadRequest.DownloadState.DownloadCompleted
+    )
+    window._on_download(download)
+    window.release()
+    window.status.setText("")
+    download.isFinishedChanged.slot()
+    assert window.status.text() == ""
+
+
+def test_a_site_cannot_open_a_dialog(open_window):
+    window = open_window()
+    page = window.current_view().page()
+    origin = QUrl(SHOP)
+    page.javaScriptAlert(origin, "<b>hi</b>" + "x" * 500)
+    assert window.status.text().startswith("<b>hi</b>")
+    assert len(window.status.text()) == 300
+    assert page.javaScriptConfirm(origin, "Delete?") is False
+    assert "Delete?" in window.status.text()
+    assert page.javaScriptPrompt(origin, "Name?", "") == (False, "")
+    assert page.chooseFiles(page.FileSelectionMode.FileSelectOpen, [], []) == []
+    assert "browser" in window.status.text()
+
+
+def test_a_second_copy_of_the_app_is_refused(open_window, tmp_path, pm):
+    key = client_sites.profile_key("M", pm.load_client_config("M"))
+    folder = tmp_path / "local" / key
+    folder.mkdir(parents=True)
+    held = site_browser.QLockFile(str(folder / "in-use.lock"))
+    assert held.tryLock(0)
+    with pytest.raises(site_browser.ProfileInUseError) as refused:
+        open_window()
+    assert refused.value.what_to_do
+    held.unlock()
 
 
 # --- the main window -------------------------------------------------------

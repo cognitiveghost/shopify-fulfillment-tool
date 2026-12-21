@@ -13,7 +13,7 @@ import shutil
 from pathlib import Path
 
 import shiboken6
-from PySide6.QtCore import QSettings, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtCore import QLockFile, QSettings, QStandardPaths, Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWebEngineCore import (
     QWebEngineDownloadRequest,
@@ -50,16 +50,24 @@ logger = logging.getLogger(__name__)
 
 _GEOMETRY_KEY = "site_browser/geometry"
 _SITE_BUTTON_PX = 88
-# Left in a profile's folder by Sign out: the next start deletes the folder
-# before Chromium opens it, which catches what clearing cookies leaves behind.
-_WIPE_MARKER = ".wipe"
-# Chromium clears cookies and storage on its own thread.
-_SIGN_OUT_SETTLE_MS = 500
-_CLEAR_STORAGE_JS = "try{localStorage.clear();sessionStorage.clear()}catch(e){}"
+# A site's own message is shown on one status line, never longer than this.
+_SITE_MESSAGE_CHARS = 300
 
 # One profile per client for the life of the app: a second profile over the same
 # folder, while the first is still shutting down, corrupts it.
 _profiles: dict[str, QWebEngineProfile] = {}
+_locks: dict[str, QLockFile] = {}
+
+
+class ProfileInUseError(RuntimeError):
+    """Another running copy of the app has this client's sites open."""
+
+    def __init__(self) -> None:
+        super().__init__("client sites are open in another copy of the app")
+        self.what_to_do = _(
+            "This client's sites are open in another Fulfilment window on this PC. "
+            "Close it there first."
+        )
 
 
 def storage_root() -> Path:
@@ -70,18 +78,61 @@ def storage_root() -> Path:
     return Path(base) / "ShopifyFulfillmentTool" / "client_sites"
 
 
+def _generations(folder: Path) -> list[int]:
+    """The numbered sign-in folders of a client, oldest first. Sign out starts
+    a new one, so what it left behind is never opened again."""
+    return sorted(
+        int(d.name) for d in folder.glob("*") if d.is_dir() and d.name.isdigit()
+    )
+
+
+def _remove_old(folder: Path, current: int) -> None:
+    """Best effort: a file Chromium still holds is removed at a later start."""
+    for number in _generations(folder):
+        if number != current:
+            shutil.rmtree(folder / str(number), ignore_errors=True)
+
+
 def profile_for(key: str) -> QWebEngineProfile:
-    """The persistent profile called `key`, made on first use."""
+    """The persistent profile called `key`, made on first use.
+
+    Raises:
+        ProfileInUseError: another process on this PC holds it.
+    """
     if key in _profiles:
         return _profiles[key]
     folder = storage_root() / key
-    if (folder / _WIPE_MARKER).exists():
-        shutil.rmtree(folder, ignore_errors=True)
-    profile = QWebEngineProfile(key, QApplication.instance())
-    profile.setPersistentStoragePath(str(folder))
-    profile.setCachePath(str(folder / "cache"))
+    folder.mkdir(parents=True, exist_ok=True)
+    if key not in _locks:
+        lock = QLockFile(str(folder / "in-use.lock"))
+        lock.setStaleLockTime(0)  # only a dead process's lock is stale
+        if not lock.tryLock(0):
+            raise ProfileInUseError()
+        _locks[key] = lock
+    current = max(_generations(folder), default=1)
+    _remove_old(folder, current)
+    path = folder / str(current)
+    path.mkdir(exist_ok=True)
+    profile = QWebEngineProfile(f"{key}_{current}", QApplication.instance())
+    profile.setPersistentStoragePath(str(path))
+    profile.setCachePath(str(path / "cache"))
     _profiles[key] = profile
     return profile
+
+
+def forget_sign_ins(key: str) -> None:
+    """Drop everything `key` was signed in to. Its pages must be gone first.
+
+    Raises:
+        OSError: the new folder couldn't be made; nothing has changed.
+    """
+    folder = storage_root() / key
+    current = max(_generations(folder), default=1) + 1
+    (folder / str(current)).mkdir(parents=True)
+    profile = _profiles.pop(key, None)
+    if profile is not None:
+        shiboken6.delete(profile)
+    _remove_old(folder, current)
 
 
 def close_profiles() -> None:
@@ -90,6 +141,46 @@ def close_profiles() -> None:
     while _profiles:
         _key, profile = _profiles.popitem()
         shiboken6.delete(profile)
+    while _locks:
+        _key, lock = _locks.popitem()
+        lock.unlock()
+
+
+class SitePage(QWebEnginePage):
+    """A page that never opens a dialog of its own.
+
+    A dialog runs its own event loop inside the page, and destroying the page
+    then (client switch, quit) aborts the whole app. What the site says goes to
+    the window's status line instead; a question is answered No.
+    """
+
+    def __init__(self, profile, parent, say) -> None:
+        super().__init__(profile, parent)
+        self._say = say
+
+    def _decline(self, question: str) -> None:
+        self._say(
+            _(
+                "The site asked “{question}” and got No. "
+                "Use Open in normal browser to answer it.",
+                question=question[:_SITE_MESSAGE_CHARS],
+            )
+        )
+
+    def javaScriptAlert(self, _origin, message: str) -> None:
+        self._say(message[:_SITE_MESSAGE_CHARS])
+
+    def javaScriptConfirm(self, _origin, message: str) -> bool:
+        self._decline(message)
+        return False
+
+    def javaScriptPrompt(self, _origin, message: str, _default: str):
+        self._decline(message)
+        return False, ""
+
+    def chooseFiles(self, _mode, _old_files, _accepted_types) -> list[str]:
+        self._say(_("To send a file to the site, use Open in normal browser."))
+        return []
 
 
 class AddressDialog(QDialog):
@@ -164,9 +255,8 @@ class SiteBrowserWindow(QWidget):
         if self.config is None:
             raise RuntimeError(f"No client config for CLIENT_{client_id}")
         self.client_name = self.config.get("client_name") or client_id
-        key = client_sites.profile_key(client_id, self.config)
-        self.profile = profile_for(key)
-        self._folder = storage_root() / key
+        self._key = client_sites.profile_key(client_id, self.config)
+        self.profile = profile_for(self._key)
         self._views: dict[str, QWebEngineView] = {}
         self._popups: list[QDialog] = []
         self._site = client_sites.SITES[0][0]
@@ -228,6 +318,8 @@ class SiteBrowserWindow(QWidget):
 
         self.status = QLabel(self)
         self.status.setWordWrap(True)
+        # A site's own words end up here: never read them as rich text.
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
         layout.addWidget(self.status)
 
     def _button(self, text: str, slot) -> QPushButton:
@@ -269,7 +361,7 @@ class SiteBrowserWindow(QWidget):
             button.setEnabled(view is not None)
 
     def _make_page(self, view: QWebEngineView) -> QWebEnginePage:
-        page = QWebEnginePage(self.profile, view)
+        page = SitePage(self.profile, view, self.status.setText)
         page.newWindowRequested.connect(self._open_popup)
         view.setPage(page)
         return page
@@ -347,6 +439,8 @@ class SiteBrowserWindow(QWidget):
         self.status.setText(_("Downloading {name}…", name=download.downloadFileName()))
 
     def _on_downloaded(self, download: QWebEngineDownloadRequest) -> None:
+        if self._released:
+            return
         done = QWebEngineDownloadRequest.DownloadState.DownloadCompleted
         if download.state() == done:
             path = Path(download.downloadDirectory()) / download.downloadFileName()
@@ -358,7 +452,8 @@ class SiteBrowserWindow(QWidget):
         # Read again: another PC may have saved since this window opened.
         fresh = self.profile_manager.load_client_config(self.client_id) or self.config
         dialog = AddressDialog(self, self.client_name, client_sites.saved_links(fresh))
-        if not dialog.exec():
+        # The window can be released while a dialog is open (lost connection).
+        if not dialog.exec() or self._released:
             return
         try:
             latest = self.profile_manager.load_client_config(self.client_id)
@@ -382,7 +477,7 @@ class SiteBrowserWindow(QWidget):
         self.show_site(self._site)
 
     def sign_out(self) -> None:
-        if not ConfirmDialog.ask(
+        confirmed = ConfirmDialog.ask(
             self,
             title=_("Sign out of {client}'s sites?", client=self.client_name),
             body=_(
@@ -390,27 +485,36 @@ class SiteBrowserWindow(QWidget):
                 "Other clients stay signed in."
             ),
             verb=_("Sign out"),
-        ):
+        )
+        if not confirmed or self._released:
             return
-        for popup in list(self._popups):
-            popup.close()
-        for view in self._views.values():
-            view.page().runJavaScript(_CLEAR_STORAGE_JS)
-        self.profile.cookieStore().deleteAllCookies()
-        self.profile.clearHttpCache()
-        self.profile.clearAllVisitedLinks()
+        # Pages first: a live one can write its cookie back.
+        self._destroy_pages()
+        self.profile.downloadRequested.disconnect(self._on_download)
+        failed = False
         try:
-            self._folder.mkdir(parents=True, exist_ok=True)
-            (self._folder / _WIPE_MARKER).touch()
+            forget_sign_ins(self._key)
         except OSError:
-            logger.exception("Couldn't mark the sign-in folder for removal")
-        QTimer.singleShot(_SIGN_OUT_SETTLE_MS, self, self._after_sign_out)
+            logger.exception("Signing out of CLIENT_%s", self.client_id)
+            failed = True
+        self.profile = profile_for(self._key)
+        self.profile.downloadRequested.connect(self._on_download)
+        self.show_site(self._site)
+        if failed:
+            show_error(
+                self,
+                _("Sign out didn't finish"),
+                _("You are still signed in on this PC. Restart the app and try again."),
+            )
+        else:
+            self.status.setText(_("Signed out."))
 
-    def _after_sign_out(self) -> None:
+    def _destroy_pages(self) -> None:
+        for popup in list(self._popups):
+            self._popups.remove(popup)
+            shiboken6.delete(popup)
         for site in list(self._views):
             self._destroy_view(self._views.pop(site))
-        self.show_site(self._site)
-        self.status.setText(_("Signed out."))
 
     def _destroy_view(self, view: QWebEngineView) -> None:
         self.stack.removeWidget(view)
@@ -423,11 +527,7 @@ class SiteBrowserWindow(QWidget):
         self._released = True
         save_window_geometry(self, self._settings, _GEOMETRY_KEY)
         self.profile.downloadRequested.disconnect(self._on_download)
-        for popup in list(self._popups):
-            self._popups.remove(popup)
-            shiboken6.delete(popup)
-        for site in list(self._views):
-            self._destroy_view(self._views.pop(site))
+        self._destroy_pages()
 
     def closeEvent(self, event) -> None:
         save_window_geometry(self, self._settings, _GEOMETRY_KEY)
