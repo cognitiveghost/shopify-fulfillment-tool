@@ -89,3 +89,18 @@ def test_cancel_is_in_the_chosen_language(qtbot):
         assert dialog.cancel_button.text() == "Отказ"
     finally:
         i18n.set_language("en", [])
+
+
+def test_qt_own_buttons_follow_the_language(qtbot):
+    from shared import i18n
+
+    i18n.set_language("bg", [i18n.SHARED_LOCALES / "bg.json"])
+    try:
+        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        qtbot.addWidget(box)
+        assert box.button(QDialogButtonBox.StandardButton.Close).text().replace("&", "") != "Close"
+    finally:
+        i18n.set_language("en", [])
+    english = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+    qtbot.addWidget(english)
+    assert english.button(QDialogButtonBox.StandardButton.Close).text().replace("&", "") == "Close"

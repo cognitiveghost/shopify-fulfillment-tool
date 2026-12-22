@@ -127,6 +127,8 @@ def mount_page(
     current state as a new page does; RELOAD_LIMIT deaths inside
     RELOAD_WINDOW_S stop that.
     """
+    # Chromium's right-click menu is in the browser's language, not the app's.
+    view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
     channel = QWebChannel(view)
     channel.registerObject(channel_name, bridge)
     view.page().setWebChannel(channel)

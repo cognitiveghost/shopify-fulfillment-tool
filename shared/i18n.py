@@ -33,6 +33,7 @@ _MONTHS = (
 _log = logging.getLogger(__name__)
 _language = DEFAULT_LANGUAGE
 _catalogue: dict = {}
+_qt_translator = None
 
 
 def catalogue_files(app_root: Path, code: str) -> list[Path]:
@@ -55,6 +56,32 @@ def set_language(code: str, files: list[Path]) -> None:
             except (OSError, ValueError) as exc:
                 _log.warning("Skipping catalogue %s: %s", path, exc)
     _language, _catalogue = code, merged
+    _translate_qt(code)
+
+
+def _translate_qt(code: str) -> None:
+    """Qt's own words (OK, Cancel, Close, the edit menu) in the same language.
+
+    _() cannot reach them: Qt builds those widgets itself.
+    """
+    global _qt_translator
+    from PySide6.QtCore import QCoreApplication, QLibraryInfo, QTranslator
+
+    app = QCoreApplication.instance()
+    if app is None:
+        return
+    if _qt_translator is not None:
+        app.removeTranslator(_qt_translator)
+        _qt_translator = None
+    if code == DEFAULT_LANGUAGE:
+        return
+    translator = QTranslator(app)
+    folder = QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)
+    if translator.load(f"qtbase_{code}", folder):
+        app.installTranslator(translator)
+        _qt_translator = translator
+    else:
+        _log.warning("No Qt translation for %r in %s", code, folder)
 
 
 def language() -> str:
