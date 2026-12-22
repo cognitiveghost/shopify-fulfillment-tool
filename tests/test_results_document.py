@@ -81,7 +81,7 @@ def test_bg_page_draws_its_words_in_bulgarian(qtbot):
     _until_js(qtbot, view, "document.querySelectorAll('#rows .row').length > 0")
     assert _text(qtbot, view, "[data-status='blocked']") == "Блокирани 31"
     assert _eval(qtbot, view, "document.getElementById('search').placeholder") == (
-        "Поръчка, купувач или SKU"
+        "Търсене"
     )
 
 

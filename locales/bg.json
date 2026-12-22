@@ -627,7 +627,7 @@
   "Order {order_number} marked ready · {warning}": "Поръчка {order_number} е маркирана като изпълнима · {warning}",
   "Order {order_number}'s status didn't change": "Статусът на поръчка {order_number} не се промени",
   "Order {order_num} isn't in this analysis.": "Поръчка {order_num} не е в този анализ.",
-  "Order, customer or SKU": "Поръчка, купувач или SKU",
+  "Order, customer or SKU": "Търсене",
   "Orders": "Поръчки",
   "Orders CSV delimiter": "Разделител на CSV на поръчките",
   "Orders carrying a packaging tag add its packaging SKU as extra rows in the same export (e.g. 'BOX' adds PKG-BOX-SMALL).": "Поръчките с опаковъчен таг добавят SKU-то на опаковката като допълнителни редове в същия експорт (напр. 'BOX' добавя PKG-BOX-SMALL).",

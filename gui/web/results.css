@@ -150,6 +150,9 @@
 .selection-count { margin-right: 6px; font-weight: 700; white-space: nowrap; }
 .selection-bar > .menu { top: auto; bottom: calc(100% + 4px); }
 
+/* Bottom left, over the rows: on the right it covered the side panel's Hold and
+   Exclude, and a click aimed at Undo landed on them as it faded. */
+#results .toast { left: 24px; right: auto; }
 /* The toast sits above the bar rather than on it. */
 #results.selecting .toast { bottom: 76px; }
 
@@ -546,6 +549,6 @@
   .filterbar { gap: 6px; }
   .filterbar .btn, .filterbar .segment { padding-left: 8px; padding-right: 8px; }
   .filterbar .btn.icon { padding: 0; }
-  .search { min-width: 120px; }
+  .search { flex-basis: 120px; min-width: 120px; }
   .columns-count { display: none; }
 }
