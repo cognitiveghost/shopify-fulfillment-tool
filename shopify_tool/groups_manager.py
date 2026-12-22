@@ -403,8 +403,7 @@ class GroupsManager:
                             and "ui_settings" in config
                             and config["ui_settings"].get("group_id") == group_id
                         ):
-                            config["ui_settings"]["group_id"] = None
-                            profile_manager.save_client_config(client_id, config)
+                            profile_manager.update_ui_settings(client_id, {"group_id": None})
                             logger.info(
                                 f"Unassigned CLIENT_{client_id} from group {group_id}"
                             )

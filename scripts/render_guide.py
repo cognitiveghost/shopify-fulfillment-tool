@@ -162,7 +162,6 @@ def newest_session(session_manager, client_id: str) -> Path:
 
 
 def render(window, out: Path, lang: str) -> None:
-    from gui.add_product_dialog import AddProductDialog
     from gui.client_settings_dialog import ArchivedClientsDialog, ClientCreationDialog
     from gui.report_selection_dialog import GenerateReportsDialog
     from gui.settings.window import SettingsWindow
@@ -199,8 +198,6 @@ def render(window, out: Path, lang: str) -> None:
     settle(window, 2000)
     grab(window, out, "results")
 
-    with shown_not_executed(AddProductDialog, out, "add-product"):
-        window.actions_handler.show_add_product_dialog()
     with shown_not_executed(GenerateReportsDialog, out, "reports"):
         window.actions_handler.open_generate_reports_dialog()
 

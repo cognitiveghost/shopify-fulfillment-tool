@@ -10,14 +10,18 @@ const REGISTRY = [
   { key: "order", title: () => t("Order"), width: 64, pinned: true, shown: true, mono: true,
     text: (o) => str(o.Order_Number) },
   { key: "customer", title: () => t("Customer"), stretch: true, shown: true, text: (o) => str(o.Customer) },
-  { key: "lines", title: () => t("Lines"), width: 52, shown: true, numeric: true, mono: true,
+  { key: "lines", title: () => t("Lines"), width: 52, numeric: true, mono: true,
     text: (o) => fmtInt(o.Items), sortValue: (o) => num(o.Items) },
   { key: "units", title: () => t("Units"), width: 52, shown: true, numeric: true, mono: true,
     text: (o) => fmtInt(o.Units), sortValue: (o) => num(o.Units) },
-  { key: "value", title: () => t("Value"), width: 76, shown: true, numeric: true, mono: true,
+  { key: "value", title: () => t("Value"), width: 76, numeric: true, mono: true,
     text: (o) => fmtMoney(o.Total_Price), sortValue: (o) => num(o.Total_Price) },
   { key: "courier", title: () => t("Courier"), width: 72, shown: true, text: (o) => str(o.Shipping_Provider) },
-  { key: "age", title: () => t("Age"), width: 52, shown: true, numeric: true, mono: true,
+  { key: "internal_tags", title: () => t("Tags"), width: 120, maxWidth: 240, shown: true,
+    text: (o) => (o.Tag_List || []).map(String).join(", ") },
+  { key: "missing", title: () => t("Missing"), width: 120, maxWidth: 240, shown: true, mono: true,
+    text: (o) => missingText(o) },
+  { key: "age", title: () => t("Age"), width: 52, numeric: true, mono: true,
     text: (o) => fmtAge(o.Created_At), sortValue: (o) => ageMs(o.Created_At) },
   { key: "type", title: () => t("Type"), width: 64, maxWidth: 120, text: (o) => str(o.Order_Type) },
   { key: "reason", title: () => t("Reason"), width: 120, maxWidth: 240, text: (o) => str(o.Blocker) },
@@ -25,13 +29,24 @@ const REGISTRY = [
   { key: "subtotal", title: () => t("Subtotal"), width: 84, numeric: true, mono: true,
     text: (o) => fmtMoney(o.Subtotal), sortValue: (o) => num(o.Subtotal) },
   { key: "method", title: () => t("Shipping method"), width: 120, maxWidth: 240, text: (o) => str(o.Shipping_Method) },
-  { key: "internal_tags", title: () => t("Internal tags"), width: 120, maxWidth: 240,
-    text: (o) => (o.Tag_List || []).map(String).join(", ") },
   { key: "shopify_tags", title: () => t("Shopify tags"), width: 120, maxWidth: 240, text: (o) => str(o.Tags) },
   { key: "notes", title: () => t("Notes"), width: 160, maxWidth: 240, text: (o) => str(o.Notes) },
   { key: "status_note", title: () => t("Status note"), width: 120, maxWidth: 240, text: (o) => str(o.Status_Note) },
-  { key: "repeat", title: () => t("Repeat"), width: 76, shown: true, text: (o) => (o._repeat === true ? t("Repeat") : "") },
+  { key: "repeat", title: () => t("Repeat"), width: 76, text: (o) => (o._repeat === true ? t("Repeat") : "") },
 ];
+// What a blocked order is short of, from the run's reasons: "SKU036 ×1".
+function missingText(o) {
+  if (isFulfillable(o)) return "";
+  const out = [];
+  for (const p of (o.Verdict && o.Verdict.problems) || []) {
+    if (p.code === "short") out.push(p.sku + " ×" + NUMBER.format(p.need - p.have));
+    else if (p.code === "out_of_stock") {
+      const lines = (o.lines || []).filter((line) => str(line.SKU) === p.sku);
+      out.push(p.sku + " ×" + NUMBER.format(lines.reduce((sum, l) => sum + (num(l.Quantity) || 0), 0)));
+    }
+  }
+  return out.join(", ");
+}
 const PINNED_KEYS = REGISTRY.filter((c) => c.pinned).map((c) => c.key);
 
 function allColumns() {

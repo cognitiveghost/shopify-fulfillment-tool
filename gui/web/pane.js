@@ -1,20 +1,11 @@
 // The order detail pane (phase 2 spec section 5.9): the cursor order's
-// header, verdict, reason codes, lines, tags, notes and footer. One order,
+// header, verdict, lines, Add product, tags, notes and footer. One order,
 // never the checked set. No optimistic updates: it changes when `orders`
 // comes back.
 "use strict";
 
 const CHEVRON_RIGHT = "m9 18 6-6-6-6";
 const CHEVRON_LEFT = "m15 18-6-6 6-6";
-const FLAG_CODES = [["_repeat", "REPEAT_CUSTOMER"], ["Unknown_SKU", "UNKNOWN_SKU"], ["Low_Stock", "LOW_STOCK"]];
-const PROBLEM_CODES = {
-  short: "STOCK_SHORT",
-  out_of_stock: "OUT_OF_STOCK",
-  invalid_quantity: "INVALID_QUANTITY",
-  no_sku: "NO_SKU",
-  rule_hold: "HELD_BY_RULE",
-  other: "OTHER",
-};
 const MENU_WIDTH = 220;
 let paneMenuOpener = null;
 
@@ -74,21 +65,21 @@ function verdictCopy(o) {
     const rest = n - k === 1 ? t("The other line is covered.")
       : n > k ? t("The other {n} lines are covered.", { n: NUMBER.format(n - k) }) : "";
     const shortTitle = k === 1
-      ? t("Cannot ship: {short} of {lines} is short", { short: NUMBER.format(k), lines: lineCount(n) })
-      : t("Cannot ship: {short} of {lines} are short", { short: NUMBER.format(k), lines: lineCount(n) });
+      ? t("Blocked: {short} of {lines} is short", { short: NUMBER.format(k), lines: lineCount(n) })
+      : t("Blocked: {short} of {lines} are short", { short: NUMBER.format(k), lines: lineCount(n) });
     return { role: "danger", source: "", text: [sentences, rest].filter(Boolean).join(" "), title: shortTitle };
   }
   if (!v.by_hand && (v.problems || []).some((p) => p.code === "rule_hold")) {
     return { role: "warning", title: t("Held by a rule"), source: "run",
-      text: [sentences, t("Change the rule, or mark the order fulfillable if it should ship.")].join(" ") };
+      text: [sentences, t("Change the rule, or mark the order ready if it should ship.")].join(" ") };
   }
   if (!v.by_hand) return { role: "warning", title: t("Fix the data before this ships"), text: sentences, source: "run" };
   if (isFulfillable(o)) {
-    return { role: "warning", title: t("Marked fulfillable by hand"), source: "hand",
-      text: t("The run could not ship it. {problems} Someone marked it fulfillable anyway.", { problems: sentences }) };
+    return { role: "warning", title: t("Marked ready by hand"), source: "hand",
+      text: t("The run could not ship it. {problems} Someone marked it ready anyway.", { problems: sentences }) };
   }
   return { role: "warning", title: t("On hold"), source: "hand",
-    text: t("Nothing in this order is short now. It stays blocked until someone marks it fulfillable.") };
+    text: t("Nothing in this order is short now. It stays blocked until someone marks it ready.") };
 }
 
 function paneRecord() {
@@ -127,8 +118,9 @@ function renderPane() {
   }
   const o = hit.o;
   const body = el("div", "pane-body");
-  body.append(paneVerdict(o), paneMeta(o), paneCodes(o), paneLines(o), paneTags(o), paneNotes(o));
-  pane.append(body, paneFooter(o, hit.index));
+  if (state.add && state.add.order !== str(o.Order_Number)) state.add = null;
+  body.append(paneMeta(o, hit.index), paneVerdict(o), paneLines(o), paneAdd(o), paneTags(o), paneNotes(o));
+  pane.append(body, paneFooter(o));
 }
 
 function paneVerdict(o) {
@@ -150,28 +142,36 @@ function paneVerdict(o) {
   return box;
 }
 
-function paneMeta(o) {
+// Who the order is for, and where it sits in the list: "‹ 3 of 60 ›".
+function paneMeta(o, index) {
   const parts = [o.Customer, o.Destination_Country, o.Shipping_Provider].map((v) => str(v).trim()).filter(Boolean);
   if (ageMs(o.Created_At) !== null) parts.push(t("{age} old", { age: fmtAge(o.Created_At) }));
   if (num(o.Total_Price) !== null) parts.push(fmtMoney(o.Total_Price));
-  return el("div", "pane-meta", parts.length ? parts.join(" · ") : DASH);
-}
-
-// The verdict's causes as machine words, then the order's flags.
-function reasonCodes(o) {
-  const v = o.Verdict || { state: "ready", by_hand: false, problems: [] };
-  const codes = [];
-  if (v.state === "ready") codes.push("ALL_LINES_IN_STOCK");
-  if (v.by_hand) codes.push(isFulfillable(o) ? "MARKED_FULFILLABLE" : "HELD_BY_USER");
-  for (const p of v.problems || []) codes.push(PROBLEM_CODES[p.code] || PROBLEM_CODES.other);
-  for (const [field, code] of FLAG_CODES) if (o[field] === true) codes.push(code);
-  return [...new Set(codes)];
-}
-
-function paneCodes(o) {
-  const box = el("div", "pane-codes");
-  for (const code of reasonCodes(o)) box.append(el("span", "code", code));
-  return box;
+  const row = el("div", "pane-meta");
+  row.append(el("span", "pane-who", parts.length ? parts.join(" · ") : DASH));
+  const nav = el("span", "pane-nav");
+  const step = (by, path, label, id) => {
+    const b = paneButton("ghost icon compact", undefined, label);
+    b.id = id;
+    b.innerHTML = svg(path, "glyph");
+    b.disabled = !state.view[index + by];
+    b.addEventListener("click", () => {
+      moveCursor(state.view[index + by].key);
+      scrollIntoView(index + by);
+      render();
+      const again = document.getElementById(id);
+      if (again && !again.disabled) again.focus();
+    });
+    return b;
+  };
+  nav.append(
+    step(-1, CHEVRON_LEFT, t("Previous order"), "pane-prev"),
+    el("span", "pane-position", t("{shown} of {total}", {
+      shown: NUMBER.format(index + 1), total: NUMBER.format(state.view.length) })),
+    step(1, CHEVRON_RIGHT, t("Next order"), "pane-next"),
+  );
+  row.append(nav);
+  return row;
 }
 
 // What the run saw for a short line; stock left for every other.
@@ -267,6 +267,178 @@ function paneTags(o) {
   return box;
 }
 
+// --- Add product, inside the pane ------------------------------------------
+// state.add is the open box: {order, query, sku, qty, confirmed}. It lives
+// there, not in the DOM, because the pane is rebuilt on every render.
+
+const ADD_HITS = 6;
+
+function openAdd(o) {
+  state.add = { order: str(o.Order_Number), query: "", sku: "", qty: 1, confirmed: false };
+  state.bridge.requestCatalog();
+  renderPane();
+  document.getElementById("add-search").focus();
+}
+
+function closeAdd() {
+  state.add = null;
+  renderPane();
+  const opener = document.getElementById("pane-add-product");
+  if (opener) opener.focus();
+}
+
+function onCatalog() {
+  if (!state.add || !document.getElementById("add-box")) return;
+  renderAddHits();
+  renderAddFoot();
+}
+
+function catalog() {
+  return (state.bridge && state.bridge.catalog) || [];
+}
+
+function paneAdd(o) {
+  if (!state.add) {
+    const button = paneButton("secondary compact", t("+ Add product"));
+    button.id = "pane-add-product";
+    button.addEventListener("click", () => state.bridge && openAdd(o));
+    return button;
+  }
+  const box = el("div", "add-box");
+  box.id = "add-box";
+  const head = el("div", "add-head");
+  const cancel = paneButton("ghost compact", t("Cancel"));
+  cancel.id = "add-cancel";
+  cancel.addEventListener("click", closeAdd);
+  head.append(el("strong", "", t("Add to {order}", { order: state.add.order })), el("span", "spacer"), cancel);
+  const input = el("input", "field");
+  input.id = "add-search";
+  input.value = state.add.query;
+  input.placeholder = t("SKU or product name");
+  input.setAttribute("aria-label", t("SKU or product name"));
+  input.autocomplete = "off";
+  input.addEventListener("input", () => {
+    Object.assign(state.add, { query: input.value, sku: "", confirmed: false });
+    renderAddHits();
+    renderAddFoot();
+  });
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    // Focus moves to a button below: the same press must not click it too.
+    e.preventDefault();
+    if (e.repeat) return;
+    if (state.add.sku) return submitAdd();
+    const first = document.getElementById("add-hits").querySelector(".add-hit");
+    if (first) first.click();
+  });
+  box.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    closeAdd();
+  });
+  const hits = el("div", "add-hits");
+  hits.id = "add-hits";
+  const foot = el("div", "add-foot");
+  foot.id = "add-foot";
+  box.append(head, input, hits, foot);
+  // The box is not in the document yet: fill its parts by hand.
+  renderAddHits(hits);
+  renderAddFoot(foot);
+  return box;
+}
+
+function addHit(product) {
+  const q = state.add.query.trim().toLowerCase();
+  return product.sku.toLowerCase().includes(q) || str(product.name).toLowerCase().includes(q);
+}
+
+function renderAddHits(host = document.getElementById("add-hits")) {
+  host.textContent = "";
+  const query = state.add.query.trim();
+  if (!query) return;
+  const exact = catalog().find((p) => p.sku.toLowerCase() === query.toLowerCase());
+  let found = catalog().filter(addHit);
+  if (exact) found = [exact].concat(found.filter((p) => p !== exact));
+  const row = (sku, label, side, out) => {
+    const b = el("button", "add-hit" + (state.add.sku === sku ? " picked" : ""));
+    b.type = "button";
+    b.dataset.sku = sku;
+    b.append(el("span", "line-sku", sku), el("span", "add-name", label),
+      el("span", "add-left" + (out ? " short" : ""), side));
+    b.addEventListener("click", () => {
+      Object.assign(state.add, { sku, confirmed: false });
+      renderAddHits();
+      renderAddFoot();
+      const go = document.getElementById("add-go");
+      if (go) go.focus();
+    });
+    host.append(b);
+  };
+  for (const p of found.slice(0, ADD_HITS)) {
+    row(p.sku, str(p.name), t("{n} left", { n: NUMBER.format(p.left) }), p.left <= 0);
+  }
+  // A SKU the stock file lacks can still be added, after a second press.
+  if (!exact && catalog().length) row(query, t("Not in the stock file"), "", true);
+}
+
+function renderAddFoot(host = document.getElementById("add-foot")) {
+  host.textContent = "";
+  const add = state.add;
+  const qty = el("div", "add-qty");
+  const input = el("input", "field add-qty-input");
+  input.id = "add-qty";
+  input.inputMode = "numeric";
+  input.value = String(add.qty);
+  input.setAttribute("aria-label", t("Quantity"));
+  const set = (n) => {
+    add.qty = Math.min(9999, Math.max(1, Math.trunc(n) || 1));
+    renderAddFoot();
+  };
+  input.addEventListener("change", () => set(Number(input.value)));
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    if (e.repeat) return;
+    add.qty = Math.min(9999, Math.max(1, Math.trunc(Number(input.value)) || 1));
+    submitAdd();
+  });
+  const less = paneButton("secondary icon compact", "−", t("Less"));
+  less.id = "add-less";
+  less.addEventListener("click", () => set(add.qty - 1));
+  const more = paneButton("secondary icon compact", "+", t("More"));
+  more.id = "add-more";
+  more.addEventListener("click", () => set(add.qty + 1));
+  const go = paneButton("primary compact", add.confirmed ? t("Add anyway") : t("Add"));
+  go.id = "add-go";
+  go.disabled = !add.sku;
+  go.addEventListener("click", submitAdd);
+  qty.append(el("span", "add-label", t("Quantity")), less, input, more, el("span", "spacer"), go);
+  host.append(qty);
+  if (!add.sku) return;
+  const product = catalog().find((p) => p.sku === add.sku);
+  const text = !product
+    ? t("{sku} isn't in the stock file. Press Add anyway to add it.", { sku: add.sku })
+    : t("{name}: {left} in stock, {after} after adding.", {
+      name: str(product.name) || product.sku,
+      left: NUMBER.format(product.left),
+      after: NUMBER.format(product.left - add.qty),
+    });
+  host.append(el("p", "add-note" + (!product || product.left < add.qty ? " short" : ""), text));
+}
+
+function submitAdd() {
+  const add = state.add;
+  if (!add || !add.sku || !state.bridge) return;
+  if (!add.confirmed && !catalog().some((p) => p.sku === add.sku)) {
+    add.confirmed = true;
+    renderAddFoot();
+    document.getElementById("add-go").focus();
+    return;
+  }
+  state.bridge.addProduct(add.order, add.sku, add.qty);
+  closeAdd();
+}
+
 function paneNotes(o) {
   const parts = [str(o.Notes).trim(), str(o.Status_Note).trim()].filter(Boolean);
   if (str(o.Tags).trim()) parts.push(t("Shopify tags: {tags}", { tags: str(o.Tags).trim() }));
@@ -275,11 +447,11 @@ function paneNotes(o) {
 
 // Never a primary: the screen's one primary is Export. Copy order number
 // left with its menu: Ctrl+C copies the cursor's order (bulk.js).
-function paneFooter(o, index) {
+function paneFooter(o) {
   const order = str(o.Order_Number);
   const fulfillable = isFulfillable(o);
   const box = el("div", "pane-actions");
-  const verb = paneButton("secondary compact", fulfillable ? t("Hold") : t("Mark fulfillable"));
+  const verb = paneButton("secondary compact", fulfillable ? t("Hold") : t("Mark ready"));
   verb.id = "pane-status-verb";
   verb.addEventListener("click", () => {
     if (!state.bridge) return;
@@ -289,9 +461,7 @@ function paneFooter(o, index) {
   const exclude = paneButton("ghost danger compact", t("Exclude order"));
   exclude.id = "pane-exclude";
   exclude.addEventListener("click", () => state.bridge && state.bridge.excludeOrder(order));
-  const position = el("span", "pane-position",
-    "↑ ↓  " + NUMBER.format(index + 1) + " / " + NUMBER.format(state.view.length));
-  box.append(verb, exclude, position);
+  box.append(verb, el("span", "spacer"), exclude);
   return box;
 }
 
@@ -347,26 +517,25 @@ function openPaneMenu(anchor, id, items) {
   placeMenu(menu, anchor);
 }
 
+// A click puts a tag on the order, or takes off one it already carries.
 function openTagMenu(anchor, o) {
   const order = str(o.Order_Number);
   const own = new Set((o.Tag_List || []).map(String));
-  const categories = (state.bridge && state.bridge.tagCategories) || {};
   const menu = newMenu("tag-menu");
-  renderTagList(menu, tagRows(categories, own), null, (tag) => {
-    closePaneMenus();
-    if (state.bridge) state.bridge.addOrderTag(order, tag);
+  renderTagPicker(menu, {
+    inputId: "new-tag",
+    on: (tag) => own.has(tag),
+    onPick: (tag) => {
+      closePaneMenus();
+      if (!state.bridge) return;
+      if (own.has(tag)) state.bridge.removeOrderTag(order, tag);
+      else state.bridge.addOrderTag(order, tag);
+    },
+    onCreate: (tag) => {
+      closePaneMenus();
+      if (state.bridge) state.bridge.addOrderTag(order, tag);
+    },
   });
-  const input = el("input", "field new-tag");
-  input.id = "new-tag";
-  input.placeholder = t("New tag");
-  input.setAttribute("aria-label", t("New tag"));
-  input.addEventListener("keydown", (e) => {
-    const tag = input.value.trim();
-    if (e.key !== "Enter" || !tag) return;
-    closePaneMenus();
-    if (state.bridge) state.bridge.addOrderTag(order, tag);
-  });
-  menu.append(input);
   placeMenu(menu, anchor);
 }
 
@@ -385,6 +554,7 @@ function openQtyMenu(anchor, order, index, sku, current) {
   input.setAttribute("aria-label", t("Quantity"));
   input.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
+    e.preventDefault();
     const n = input.value.trim() === "" ? NaN : Number(input.value);
     closePaneMenus();
     if (Number.isInteger(n) && n >= 1 && n !== own && state.bridge) {

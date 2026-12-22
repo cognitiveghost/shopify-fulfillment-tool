@@ -195,3 +195,9 @@ def test_repeat_column_is_false_when_the_frame_has_no_system_note():
     df = pd.DataFrame([{"Order_Number": "1", "SKU": "AAA"}])
     out = orders_frame(df)
     assert bool(out[REPEAT_COLUMN].iloc[0]) is False
+
+
+def test_set_bookkeeping_is_never_an_order_column(three_orders):
+    df = three_orders.assign(Original_SKU=None, Original_Quantity=None, Is_Set_Component=None)
+    order_level, _line_level = classify_columns(df)
+    assert not {"Original_SKU", "Original_Quantity", "Is_Set_Component"} & set(order_level)

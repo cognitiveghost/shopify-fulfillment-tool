@@ -365,6 +365,7 @@ class ActionsHandler(QObject):
                 self._update_undo_button()
             # run_full_analysis just rewrote current_state.pkl; without this
             # the first edit after every analysis is refused as stale.
+            self.mw._unsaved_change = None  # the run replaced what was unsaved
             if self.mw.session_path:
                 try:
                     self.mw._state_stamp = session_state.state_stamp(self.mw.session_path)
@@ -925,7 +926,11 @@ class ActionsHandler(QObject):
             if result:
                 # Allowed, but said: a SKU the stock file doesn't list (AUDIT-09-O3).
                 self._results_toast(
-                    f"Order {order_number} marked fulfillable · {result[0].lower() + result[1:]}"
+                    _(
+                        "Order {order_number} marked ready · {warning}",
+                        order_number=order_number,
+                        warning=result[0].lower() + result[1:],
+                    )
                 )
         else:
             self.log.warning(
@@ -1087,9 +1092,9 @@ class ActionsHandler(QObject):
 
     def _change_internal_tag(self, order_number, tag, adding: bool):
         """Restored from Bundle 12's deleted MainWindow._apply_tag_operation."""
-        from shopify_tool.tag_manager import add_tag, has_tag, remove_tag
+        from shopify_tool.tag_manager import add_tag, has_tag, parse_tags, remove_tag
 
-        tag = str(tag).strip()
+        tag = self._tag_name(tag) if adding else str(tag).strip()
         df = self.mw.analysis_results_df
         if not tag or df is None or df.empty:
             return
@@ -1105,6 +1110,11 @@ class ActionsHandler(QObject):
             and not df.loc[mask, "Internal_Tags"].map(lambda t: has_tag(t, tag)).any()
         ):
             return
+
+        if adding and df.loc[mask, "Internal_Tags"].map(
+            lambda t: tag.casefold() in (x.casefold() for x in parse_tags(t))
+        ).all():
+            return  # already on the order, in whatever case
 
         affected_rows_before = df[mask].copy()
         change = add_tag if adding else remove_tag
@@ -1126,6 +1136,33 @@ class ActionsHandler(QObject):
         self.mw.save_session_state()
         self._update_undo_button()
         self.mw.log_activity("Internal Tag", description)
+        text = (
+            _("{tag} added to order {order_number}", tag=tag, order_number=order_number)
+            if adding
+            else _("{tag} removed from order {order_number}", tag=tag, order_number=order_number)
+        )
+        self._results_toast(text, undoable=True)
+
+    def _tag_name(self, tag) -> str:
+        """A typed tag in capitals; a name that already exists keeps its spelling."""
+        from shopify_tool.tag_manager import _normalize_tag_categories, parse_tags
+
+        tag = str(tag).strip()
+        wanted = tag.casefold()
+        categories = _normalize_tag_categories(
+            (self.mw.active_profile_config or {}).get("tag_categories", {})
+        )
+        for category in categories.values():
+            for name in category.get("tags", []):
+                if str(name).casefold() == wanted:
+                    return str(name)
+        df = self.mw.analysis_results_df
+        if df is not None and "Internal_Tags" in df.columns:
+            for value in df["Internal_Tags"].dropna().unique():
+                for name in parse_tags(value):
+                    if str(name).casefold() == wanted:
+                        return str(name)
+        return tag.upper()
 
     def remove_item_from_order(
         self, order_number, sku, row_position, row_snapshot=None
@@ -1245,11 +1282,16 @@ class ActionsHandler(QObject):
             "stock_csv_delimiter"
         )
 
+        # SKUs as text, as the analysis reads them: "0042" is not "42".
+        mappings = self.mw.active_profile_config.get("column_mappings", {})
+        sku_dtype = {"SKU": str, **core._get_sku_dtype_dict(mappings, "stock")}
+
         # Load raw stock file
         stock_df = pd.read_csv(
             self.mw.stock_file_path,
             delimiter=resolve_delimiter(self.mw.stock_file_path, setting, "stock"),
             encoding="utf-8-sig",
+            dtype=sku_dtype,
         )
         self.log.info(f"Loaded stock data: {len(stock_df)} rows")
 
@@ -1273,24 +1315,13 @@ class ActionsHandler(QObject):
             stock_df["SKU"] = stock_df["SKU"].apply(normalize_sku)
         return stock_df
 
-    def show_add_product_dialog(self):
-        """Show dialog to add product to order."""
-        from PySide6.QtWidgets import QDialog
-
-        from gui.add_product_dialog import AddProductDialog
-
-        # Validate prerequisites
+    def _stock_for_add(self):
+        """(stock_df, live stock by SKU) for adding a line, or None after saying why not."""
         if (
             not hasattr(self.mw, "analysis_results_df")
             or self.mw.analysis_results_df is None
         ):
-            self.log.warning("show_add_product_dialog called with no analysis data")
-            show_error(
-                self.mw,
-                _("There are no analysis results to add a product to"),
-                _("Run the analysis first."),
-            )
-            return
+            return None
 
         # A session that ran on inventory memory has no stock file: its
         # opening stock is the session's memory baseline.
@@ -1304,7 +1335,7 @@ class ActionsHandler(QObject):
                     _("This session's stock file couldn't be found"),
                     _("Load a stock file in Setup, then try again."),
                 )
-                return
+                return None
 
         try:
             stock_df = (
@@ -1317,7 +1348,7 @@ class ActionsHandler(QObject):
             show_error(
                 self.mw, _("The stock file couldn't be loaded"), _("Details are in Logs.")
             )
-            return
+            return None
 
         # Create live_stock tracking dict
         # Start with base stock from stock file, then override with Final_Stock
@@ -1329,10 +1360,12 @@ class ActionsHandler(QObject):
                 sku = row.get("SKU")
                 stock_qty = row.get("Stock", 0)
                 if pd.notna(sku) and pd.notna(stock_qty):
+                    # One row per lot: a SKU's stock is their sum.
+                    key = str(sku).strip()
                     try:
-                        live_stock[str(sku).strip()] = int(stock_qty)
+                        live_stock[key] = live_stock.get(key, 0) + int(stock_qty)
                     except (ValueError, TypeError):
-                        live_stock[str(sku).strip()] = 0
+                        live_stock.setdefault(key, 0)
             self.log.info(
                 f"Loaded base stock for {len(live_stock)} SKUs from stock file"
             )
@@ -1355,28 +1388,44 @@ class ActionsHandler(QObject):
                 "No Final_Stock column in analysis results, using base stock only"
             )
 
-        # Show dialog
-        try:
-            dialog = AddProductDialog(
-                parent=self.mw,
-                analysis_df=self.mw.analysis_results_df,
-                stock_df=stock_df,
-                live_stock=live_stock,
-                low_stock_threshold=self.mw.active_profile_config.get(
-                    "settings", {}
-                ).get("low_stock_threshold", 5),
-            )
-        except Exception:
-            self.log.exception("Add Product dialog could not be built")
-            show_error(
-                self.mw, _("Add Product couldn't be opened"), _("Details are in Logs.")
-            )
-            return
+        return stock_df, live_stock
 
-        if dialog.exec() == QDialog.Accepted:
-            result = dialog.get_result()
-            if result:
-                self._add_product_to_order(result, stock_df, live_stock)
+    def send_add_catalog(self):
+        """The products the Add product box searches: the stock file's, with what's left."""
+        found = self._stock_for_add()
+        if found is None:
+            return
+        stock_df, live_stock = found
+        catalog = {}
+        names = stock_df["Product_Name"] if "Product_Name" in stock_df.columns else stock_df["SKU"]
+        for sku, name in zip(stock_df["SKU"], names):
+            if pd.isna(sku):
+                continue
+            sku = str(sku).strip()
+            catalog.setdefault(
+                sku,
+                {"sku": sku, "name": "" if pd.isna(name) else str(name), "left": live_stock.get(sku, 0)},
+            )
+        self.mw.results_bridge.set_catalog(list(catalog.values()))
+
+    def add_product(self, order_number, sku, quantity):
+        """The side panel's Add. A SKU missing from the stock file was confirmed there."""
+        sku = str(sku).strip()
+        if not sku or quantity < 1:
+            return
+        found = self._stock_for_add()
+        if found is None:
+            return
+        stock_df, live_stock = found
+        row = stock_df[stock_df["SKU"].astype(str).str.strip() == sku]
+        name = row.iloc[0].get("Product_Name", sku) if not row.empty else sku
+        product = {
+            "order_number": str(order_number),
+            "sku": sku,
+            "product_name": sku if pd.isna(name) else str(name),
+            "quantity": int(quantity),
+        }
+        self._add_product_to_order(product, stock_df, live_stock)
 
     def _add_product_to_order(self, product_data, stock_df, live_stock):
         """
@@ -1418,6 +1467,8 @@ class ActionsHandler(QObject):
             return
 
         template_row = existing_rows.iloc[0].copy()
+        rows_before = existing_rows.copy()
+        added_at = datetime.now().astimezone().isoformat()
 
         # Step 2: Create new row
         new_row = template_row.copy()
@@ -1476,7 +1527,22 @@ class ActionsHandler(QObject):
         self.log.info("Row added to analysis_results_df")
 
         # Step 5: Save to session
-        self._save_manual_addition(product_data)
+        self._save_manual_addition(product_data, added_at)
+        self.mw.undo_manager.record_operation(
+            "add_product",
+            f"Added {quantity}x {sku} to order {order_num}",
+            {
+                "order_number": str(order_num),
+                "sku": str(sku),
+                "position": len(self.mw.analysis_results_df) - 1,
+                "added_at": added_at,
+                "status_after": str(
+                    self.mw.analysis_results_df["Order_Fulfillment_Status"].iloc[-1]
+                ),
+            },
+            rows_before,
+        )
+        self._update_undo_button()
 
         # Step 6: Emit data changed signal
         self.data_changed.emit()
@@ -1502,13 +1568,13 @@ class ActionsHandler(QObject):
                 sku=sku,
                 order_num=order_num,
             )
-        self._results_toast(text)
+        self._results_toast(text, undoable=True)
 
         self.mw.log_activity(
             "Manual Addition", f"Added {quantity}x {sku} to order {order_num}"
         )
 
-    def _save_manual_addition(self, product_data):
+    def _save_manual_addition(self, product_data, added_at):
         """Save manual addition to session file."""
         import json
 
@@ -1537,7 +1603,7 @@ class ActionsHandler(QObject):
                 "sku": product_data["sku"],
                 "product_name": product_data["product_name"],
                 "quantity": product_data["quantity"],
-                "timestamp": datetime.now().astimezone().isoformat(),
+                "timestamp": added_at,
             }
         )
 
@@ -1591,8 +1657,8 @@ class ActionsHandler(QObject):
             if skipped:
                 self._results_toast(
                     _n(
-                        "No orders marked fulfillable: not enough stock for {n} order",
-                        "No orders marked fulfillable: not enough stock for {n} orders",
+                        "No orders marked ready: not enough stock for {n} order",
+                        "No orders marked ready: not enough stock for {n} orders",
                         len(skipped),
                     ),
                     undoable=False,
@@ -1632,15 +1698,15 @@ class ActionsHandler(QObject):
             text = _n("{n} order held", "{n} orders held", len(covered))
         elif skipped:
             text = _n(
-                "{n} order marked fulfillable · {skipped} skipped: not enough stock",
-                "{n} orders marked fulfillable · {skipped} skipped: not enough stock",
+                "{n} order marked ready · {skipped} skipped: not enough stock",
+                "{n} orders marked ready · {skipped} skipped: not enough stock",
                 len(covered),
                 skipped=len(skipped),
             )
         else:
             text = _n(
-                "{n} order marked fulfillable",
-                "{n} orders marked fulfillable",
+                "{n} order marked ready",
+                "{n} orders marked ready",
                 len(covered),
             )
         unlisted = (
@@ -1657,13 +1723,13 @@ class ActionsHandler(QObject):
 
     def bulk_add_tag(self, order_numbers, tag):
         """Add an internal tag to the given orders, skipping ones that already carry it."""
-        from shopify_tool.tag_manager import add_tag
+        from shopify_tool.tag_manager import add_tag, parse_tags
 
         self._set_selection(order_numbers)
         selected_indexes = self.mw.selection_helper.get_selected_source_rows()
         if not selected_indexes:
             return
-        tag_value = str(tag)
+        tag_value = self._tag_name(tag)
 
         orders_count, items_count = self.mw.selection_helper.get_selection_summary()
 
@@ -1677,7 +1743,12 @@ class ActionsHandler(QObject):
             self.mw.analysis_results_df["Internal_Tags"] = "[]"
 
         current_tags = self.mw.analysis_results_df.loc[mask, "Internal_Tags"]
-        new_tags = current_tags.apply(lambda t: add_tag(t, tag_value))
+        wanted = tag_value.casefold()
+        new_tags = current_tags.apply(
+            lambda t: t
+            if wanted in (x.casefold() for x in parse_tags(t))
+            else add_tag(t, tag_value)
+        )
         tagged_count = self._orders_tag_changed(current_tags, new_tags)
         self.mw.analysis_results_df.loc[mask, "Internal_Tags"] = new_tags
 

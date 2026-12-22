@@ -1,4 +1,8 @@
-"""Bundle 14: the bar that exists only while orders are selected."""
+"""Bundle 14: the bar that exists only while orders are selected.
+
+The bar sits under the table. Its verbs are Mark, Hold, Tag, Export, Remove
+SKU, Exclude and Clear; Tag, Export and Remove open their own menus.
+"""
 
 import json
 
@@ -85,6 +89,17 @@ def _json(qtbot, view, expr):
     return json.loads(_eval(qtbot, view, f"JSON.stringify({expr})"))
 
 
+def _menu_labels(qtbot, view, opener_id):
+    """Open one of the bar's menus and read its items' text, in order."""
+    _eval(qtbot, view, f"document.getElementById('{opener_id}').click(); true")
+    return _json(
+        qtbot,
+        view,
+        "[...document.querySelectorAll('#selection-menu .menu-item')]"
+        ".map(b => b.firstChild.textContent.trim())",
+    )
+
+
 def test_the_bar_is_absent_with_no_selection(qtbot, page):
     view, _ = page
     assert _eval(qtbot, view, "document.getElementById('selection-bar').hidden") is True
@@ -94,13 +109,12 @@ def test_the_bar_counts_the_checked_orders(qtbot, page):
     view, _ = page
     _select(qtbot, view, ["10443", "10444", "10445"])
     assert _text(qtbot, view, "#selection-count") == "3 selected"
-    assert _eval(qtbot, view, "document.getElementById('selection-sub')") in (None, "")
 
 
 def test_mark_counts_and_sends_only_the_blocked_orders(qtbot, page):
     view, bridge = page
     _select(qtbot, view, ["10443", "10444", "10445"])
-    assert _text(qtbot, view, "#selection-mark") == "Mark 1 fulfillable"
+    assert _text(qtbot, view, "#selection-mark") == "Mark 1 ready"
     assert _eval(qtbot, view, "document.getElementById('selection-mark').disabled") is False
     with qtbot.waitSignal(bridge.bulkStatusRequested, timeout=3000) as blocker:
         _eval(qtbot, view, "document.getElementById('selection-mark').click(); true")
@@ -110,7 +124,7 @@ def test_mark_counts_and_sends_only_the_blocked_orders(qtbot, page):
 def test_mark_is_disabled_when_every_checked_order_is_fulfillable(qtbot, page):
     view, _ = page
     _select(qtbot, view, ["10443", "10444"])
-    assert _text(qtbot, view, "#selection-mark") == "Mark 2 fulfillable"
+    assert _text(qtbot, view, "#selection-mark") == "Mark 2 ready"
     assert _eval(qtbot, view, "document.getElementById('selection-mark').disabled") is True
 
 
@@ -137,32 +151,14 @@ def test_the_header_box_clears_the_checked_orders_and_hides_the_bar(qtbot, page)
     _eval(qtbot, view, "document.querySelector('#header .col-select input').click(); true")
     assert _eval(qtbot, view, "document.getElementById('selection-bar').hidden") is True
     assert _eval(qtbot, view, "state.selected.size") == 0
-    assert _eval(qtbot, view, "document.getElementById('selection-clear')") in (None, "")
 
 
-def test_the_bar_covers_the_header_so_the_table_never_moves(qtbot, page):
-    """The bar takes the header row's place instead of pushing the table
-    down, so clicking an order leaves every row where it was."""
+def test_the_table_does_not_move_when_the_bar_appears(qtbot, page):
+    """The bar sits under the table: the rows stay where they were."""
     view, _ = page
-    before = int(_eval(qtbot, view, "state.visible"))
     top = _eval(qtbot, view, "document.getElementById('rows').getBoundingClientRect().top")
     _select(qtbot, view, ["10443"])
-    assert int(_eval(qtbot, view, "state.visible")) == before
     assert _eval(qtbot, view, "document.getElementById('rows').getBoundingClientRect().top") == top
-
-
-def test_the_bar_is_exactly_the_header_row_it_covers(qtbot, page):
-    """One CSS height serves both, so the bar can never leave a sliver of the
-    column names showing or spill onto the first row."""
-    view, _ = page
-    _select(qtbot, view, ["10443"])
-    bar = _json(
-        qtbot, view, "document.getElementById('selection-bar').getBoundingClientRect()"
-    )
-    head = _json(
-        qtbot, view, "document.getElementById('header').getBoundingClientRect()"
-    )
-    assert (bar["top"], bar["height"]) == (head["top"], head["height"])
 
 
 def test_mounting_the_bar_does_not_move_focus(qtbot, page):
@@ -172,38 +168,38 @@ def test_mounting_the_bar_does_not_move_focus(qtbot, page):
     assert _eval(qtbot, view, "document.activeElement.id") == "search"
 
 
-def test_more_lists_its_eight_items_in_order(qtbot, page):
+def test_the_tag_menu_lists_add_then_remove(qtbot, page):
     view, _ = page
     _select(qtbot, view, ["10443", "10444", "10445"])
-    _eval(qtbot, view, "document.getElementById('selection-more').click(); true")
-    labels = _json(
-        qtbot,
-        view,
-        "[...document.querySelectorAll('#selection-menu .menu-item')]"
-        ".map(b => b.firstChild.textContent.trim())",
-    )
-    assert labels == [
+    assert _menu_labels(qtbot, view, "selection-tag") == [
         "Add a tag to 3 orders",
         "Remove a tag from 3 orders",
-        "Copy 3 order numbers",
-        "Export these 3 orders to Excel",
-        "Export these 3 orders to CSV",
-        "Remove a SKU from these 3 orders",
-        "Remove whole orders containing a SKU",
-        "Exclude these 3 orders from the run",
     ]
 
 
-def test_separators_fence_off_the_exports_and_the_destructive_items(qtbot, page):
+def test_the_export_menu_lists_two_formats_then_copy_after_a_separator(qtbot, page):
     view, _ = page
-    _select(qtbot, view, ["10443"])
-    _eval(qtbot, view, "document.getElementById('selection-more').click(); true")
+    _select(qtbot, view, ["10443", "10444", "10445"])
+    assert _menu_labels(qtbot, view, "selection-export") == [
+        "Export these 3 orders to Excel",
+        "Export these 3 orders to CSV",
+        "Copy 3 order numbers",
+    ]
     assert (
-        _eval(
-            qtbot,
-            view,
-            "document.querySelectorAll('#selection-menu .menu-separator').length",
-        )
+        _eval(qtbot, view, "document.querySelectorAll('#selection-menu .menu-separator').length")
+        == 1
+    )
+
+
+def test_the_remove_menu_lists_the_two_sku_verbs_as_danger(qtbot, page):
+    view, _ = page
+    _select(qtbot, view, ["10443", "10444", "10445"])
+    assert _menu_labels(qtbot, view, "selection-remove") == [
+        "Remove a SKU from these 3 orders",
+        "Remove whole orders containing a SKU",
+    ]
+    assert (
+        _eval(qtbot, view, "document.querySelectorAll('#selection-menu .menu-item.danger').length")
         == 2
     )
 
@@ -211,7 +207,7 @@ def test_separators_fence_off_the_exports_and_the_destructive_items(qtbot, page)
 def test_remove_a_tag_is_disabled_when_nothing_carries_one(qtbot, page):
     view, _ = page
     _select(qtbot, view, ["10445"])  # no order in this fixture carries a tag
-    _eval(qtbot, view, "document.getElementById('selection-more').click(); true")
+    _eval(qtbot, view, "document.getElementById('selection-tag').click(); true")
     assert (
         _eval(qtbot, view, "document.getElementById('more-remove-tag').disabled")
         is True
@@ -228,7 +224,7 @@ def test_copy_sends_the_order_numbers_one_per_line(qtbot, page):
 
     view, _ = page
     _select(qtbot, view, ["10443", "10444"])
-    _eval(qtbot, view, "document.getElementById('selection-more').click(); true")
+    _eval(qtbot, view, "document.getElementById('selection-export').click(); true")
     _eval(qtbot, view, "document.getElementById('more-copy').click(); true")
     assert QGuiApplication.clipboard().text() == "10443\n10444"
 
@@ -253,7 +249,7 @@ def test_ctrl_c_copies_without_opening_the_menu(qtbot, page):
 def test_export_items_send_their_format(qtbot, page):
     view, bridge = page
     _select(qtbot, view, ["10443"])
-    _eval(qtbot, view, "document.getElementById('selection-more').click(); true")
+    _eval(qtbot, view, "document.getElementById('selection-export').click(); true")
     with qtbot.waitSignal(bridge.bulkExportRequested, timeout=3000) as blocker:
         _eval(qtbot, view, "document.getElementById('more-export-csv').click(); true")
     assert list(blocker.args) == [["10443"], "csv"]
@@ -268,12 +264,12 @@ def _escape(qtbot, view):
     )
 
 
-def test_escape_closes_the_more_menu_and_keeps_the_selection(qtbot, page):
+def test_escape_closes_the_menu_and_keeps_the_selection(qtbot, page):
     """Spec section 10: Escape closes the innermost thing -- popover, then
     menu, then the selection. With the menu open it is the menu's turn."""
     view, _ = page
     _select(qtbot, view, ["10443"])
-    _eval(qtbot, view, "document.getElementById('selection-more').click(); true")
+    _eval(qtbot, view, "document.getElementById('selection-tag').click(); true")
     assert (
         _eval(qtbot, view, "document.getElementById('selection-menu').hidden") is False
     )
@@ -284,7 +280,7 @@ def test_escape_closes_the_more_menu_and_keeps_the_selection(qtbot, page):
         _eval(qtbot, view, "document.getElementById('selection-menu').hidden") is True
     )
     assert _eval(qtbot, view, "state.selected.size") == 1
-    assert _eval(qtbot, view, "document.activeElement.id") == "selection-more"
+    assert _eval(qtbot, view, "document.activeElement.id") == "selection-tag"
 
 
 def test_escape_with_nothing_open_still_clears_the_selection(qtbot, page):
@@ -308,7 +304,7 @@ def test_escape_closes_the_menu_before_it_clears_the_selection(qtbot, page):
     and leave the selection alone, then clear it on a second press."""
     view, _ = page
     _select(qtbot, view, ["10443"])
-    _eval(qtbot, view, "document.getElementById('selection-more').click(); true")
+    _eval(qtbot, view, "document.getElementById('selection-tag').click(); true")
 
     def escape_on_table():
         _eval(
@@ -328,20 +324,20 @@ def test_escape_closes_the_menu_before_it_clears_the_selection(qtbot, page):
     assert _eval(qtbot, view, "state.selected.size") == 0
 
 
-def test_opening_more_closes_the_filter_menu(qtbot, page):
-    """Both hang off a .menu-anchor, so the filter menu's outside-click guard
-    used to treat a click on More as a click on itself."""
+def test_opening_a_bar_menu_closes_the_filter_menu(qtbot, page):
+    """A filter menu and a bar menu are separate; a click on the bar's Tag
+    button must not leave the filter menu open behind it."""
     view, _ = page
     _select(qtbot, view, ["10443"])
-    _eval(qtbot, view, "document.getElementById('add-filter').click(); true")
+    _eval(qtbot, view, "document.getElementById('filter-tag').click(); true")
     assert _eval(qtbot, view, "document.getElementById('filter-menu').hidden") is False
 
     _eval(
         qtbot,
         view,
-        "document.getElementById('selection-more').dispatchEvent("
+        "document.getElementById('selection-tag').dispatchEvent("
         "new MouseEvent('mousedown', {bubbles: true}));"
-        "document.getElementById('selection-more').click(); true",
+        "document.getElementById('selection-tag').click(); true",
     )
 
     assert _eval(qtbot, view, "document.getElementById('filter-menu').hidden") is True
@@ -364,9 +360,10 @@ def test_ctrl_c_with_nothing_checked_copies_the_cursors_order(qtbot, page):
     assert QGuiApplication.clipboard().text() == "10444"
 
 
-def test_the_bar_has_no_exclude_button_of_its_own(qtbot, page):
+def test_the_bar_exclude_button_opens_the_exclude_popover_directly(qtbot, page):
     view, _ = page
     _select(qtbot, view, ["10443"])
-    assert _eval(qtbot, view, "document.getElementById('selection-exclude')") in (None, "")
-    labels = _json(qtbot, view, "moreItems().map(i => i.label || '')")
-    assert "Exclude this order from the run" in labels
+    _eval(qtbot, view, "document.getElementById('selection-exclude').click(); true")
+    assert _eval(qtbot, view, "document.getElementById('bulk-popover') !== null") is True
+    assert _text(qtbot, view, "#bulk-title") == "Exclude this order from the run"
+    assert _eval(qtbot, view, "document.getElementById('more-exclude')") in (None, "")

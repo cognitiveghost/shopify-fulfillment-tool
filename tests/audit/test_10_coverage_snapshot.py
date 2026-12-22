@@ -140,16 +140,32 @@ def toasts(monkeypatch):
     return seen
 
 
-def test_audit_10_4_an_edit_withdraws_the_out_of_date_list_once(main_window, toasts):
+@pytest.fixture
+def notices(main_window, monkeypatch):
+    """What the Results page is told: a withdrawn list shares the edit's notice."""
+    seen = []
+    monkeypatch.setattr(
+        type(main_window.results_bridge).__mro__[1], "raise_toast",
+        lambda _b, text, undoable=False: seen.append(text),
+    )
+    return seen
+
+
+def _warned(notices):
+    message = main_window_module.out_of_date_message(["ALL"], [])
+    return sum(message in text for text in notices)
+
+
+def test_audit_10_4_an_edit_withdraws_the_out_of_date_list_once(main_window, toasts, notices):
     path = _with_list(main_window)
-    toasts.clear()  # opening the session toasted
+    notices.clear()  # opening the session toasted
     main_window.actions_handler.bulk_change_status(["#1001"], False)
     assert main_window.write_queue.flush(timeout=10)
     assert not (Path(path) / "packing_lists" / "ALL.json").exists()
     assert (Path(path) / "packing_lists" / "withdrawn" / "ALL.json").exists()
-    assert toasts == [main_window_module.out_of_date_message(["ALL"], [])]
+    assert _warned(notices) == 1
     main_window.actions_handler.bulk_change_status(["#1002"], False)
-    assert toasts == [main_window_module.out_of_date_message(["ALL"], [])]  # once, not per edit
+    assert _warned(notices) == 1  # once, not per edit
 
 
 def test_audit_10_4_a_list_that_could_not_be_withdrawn_is_reported(main_window, toasts, qtbot, monkeypatch):
@@ -159,8 +175,7 @@ def test_audit_10_4_a_list_that_could_not_be_withdrawn_is_reported(main_window, 
     main_window.actions_handler.bulk_change_status(["#1001"], False)
     assert main_window.write_queue.flush(timeout=10)
     assert (Path(path) / "packing_lists" / "ALL.json").exists()
-    qtbot.waitUntil(lambda: len(toasts) == 2, timeout=5000)
-    assert toasts[1] == main_window_module.withdraw_failed_message("ALL")
+    qtbot.waitUntil(lambda: toasts == [main_window_module.withdraw_failed_message("ALL")], timeout=5000)
 
 
 def test_audit_10_4_a_second_withdrawal_queued_behind_the_first_is_kept(main_window, toasts):
@@ -197,11 +212,10 @@ def test_a_tag_edit_withdraws_nothing(main_window, toasts):
 
 def test_a_started_list_stays_and_is_named(main_window, toasts):
     path = _with_list(main_window, started=True)
-    toasts.clear()
     main_window.actions_handler.bulk_change_status(["#1001"], False)
     assert main_window.write_queue.flush(timeout=10)
     assert (Path(path) / "packing_lists" / "ALL.json").exists()
-    assert toasts == [main_window_module.out_of_date_message([], ["ALL"])]
+    assert main_window.error_banner.what_to_do() == main_window_module.out_of_date_message([], ["ALL"])
 
 
 def test_a_session_without_fingerprints_withdraws_nothing(main_window, toasts):

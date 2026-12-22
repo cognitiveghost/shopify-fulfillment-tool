@@ -15,7 +15,7 @@ section 4). Add a member there before adding it here. Phase 2 added
 The theme and the toast are PageBridge's (gui/web_page.py), shared with every other page's bridge.
 """
 
-from PySide6.QtCore import Property, Signal, Slot
+from PySide6.QtCore import Property, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
@@ -55,13 +55,31 @@ def normalize_column_settings(raw) -> dict:
     }
 
 
+def normalize_views(raw) -> list[dict]:
+    """A client's stored filter views, made safe to hand to the page."""
+    views = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict) or not str(item.get("name") or "").strip():
+            continue
+        status = item.get("status")
+        view = {
+            "name": str(item["name"]).strip(),
+            "status": status if status in ("fulfillable", "blocked") else "",
+        }
+        for key in ("courier", "tag", "flag"):
+            value = item.get(key)
+            view[key] = [str(v) for v in value] if isinstance(value, list) else []
+        views.append(view)
+    return views
+
+
 def checks_view(self_check: dict) -> dict:
     """The Results page's one line about the last run's self-check, and its details."""
     words = {
         sc.LINES_MISMATCH: _("Lines in the result do not match the orders file, by order"),
         sc.NEGATIVE_STOCK_LEFT: _("Stock left is below zero, by SKU"),
         sc.OVER_ALLOCATED: _("More units given out than the stock file has, by SKU"),
-        sc.UNCOVERED_ORDER: _("Marked Fulfillable without stock for every line, by order"),
+        sc.UNCOVERED_ORDER: _("Marked Ready without stock for every line, by order"),
         sc.NOT_CHECKED: _("The self-check could not run. Send the log to support."),
         sc.BLANK_STOCK: _("Stock cell blank or not a number, read as 0, by SKU"),
         sc.NEGATIVE_STOCK: _("Stock below zero in the stock file, by SKU"),
@@ -122,6 +140,13 @@ class ResultsBridge(PageBridge):
     tagRemovalRequested = Signal(str, str)
     columnSettingsChanged = Signal(dict)
     undoAvailableChanged = Signal()
+    viewsChanged = Signal()
+    catalogChanged = Signal()
+    # Python-facing: the side panel's Add product box and the saved views.
+    catalogRequested = Signal()
+    productAddRequested = Signal(str, str, int)
+    viewSaveRequested = Signal(dict)
+    viewDeleteRequested = Signal(str)
     # Python-facing (Bundle 14): the selection bar's verbs. Named bulk* so
     # nothing collides with Bundle 13's singular pane signals.
     bulkStatusRequested = Signal(list, bool)
@@ -145,6 +170,29 @@ class ResultsBridge(PageBridge):
         self._tag_categories: dict = {}
         self._undo_available = False
         self._session_epoch = 0
+        self._views: list = []
+        self._catalog: list = []
+        self._note = ""
+
+    def attach_note(self, note: str, show) -> None:
+        """Add `note` to the next notice raised before control returns to Qt.
+
+        The page shows one notice at a time, and an edit raises its own after
+        saving: a warning from the save would be replaced at once. With no
+        notice to join, `show` gets the note on its own.
+        """
+        self._note = f"{self._note} {note}".strip()
+
+        def alone():
+            note, self._note = self._note, ""
+            if note:
+                show(note)
+
+        QTimer.singleShot(0, self, alone)
+
+    def raise_toast(self, message: str, undoable: bool = False) -> None:
+        note, self._note = self._note, ""
+        super().raise_toast(f"{message} {note}".strip(), undoable)
 
     # --- out: Python -> JS -------------------------------------------------
 
@@ -186,7 +234,36 @@ class ResultsBridge(PageBridge):
     # Goes up when a different session opens: the page forgets its view state.
     sessionEpoch = Property(int, _get_session_epoch, notify=sessionEpochChanged)
 
+    def _get_views(self) -> list:
+        return self._views
+
+    views = Property("QVariantList", _get_views, notify=viewsChanged)
+
+    def _get_catalog(self) -> list:
+        return self._catalog
+
+    # The stock file's products, read when the Add product box opens.
+    catalog = Property("QVariantList", _get_catalog, notify=catalogChanged)
+
     # --- in: JS -> Python --------------------------------------------------
+
+    @Slot()
+    def requestCatalog(self) -> None:
+        self.catalogRequested.emit()
+
+    @Slot(str, str, int)
+    def addProduct(self, order_number, sku, quantity) -> None:
+        self.productAddRequested.emit(str(order_number), str(sku), int(quantity))
+
+    @Slot("QVariantMap")
+    def saveView(self, view) -> None:
+        clean = normalize_views([dict(view or {})])
+        if clean:
+            self.viewSaveRequested.emit(clean[0])
+
+    @Slot(str)
+    def deleteView(self, name) -> None:
+        self.viewDeleteRequested.emit(str(name))
 
     @Slot("QVariantList")
     def setSelection(self, order_numbers) -> None:
@@ -351,6 +428,14 @@ class ResultsBridge(PageBridge):
             "extras": self._columns["extras"],
         }
         self.columnsChanged.emit()
+
+    def set_views(self, views) -> None:
+        self._views = normalize_views(views)
+        self.viewsChanged.emit()
+
+    def set_catalog(self, catalog: list) -> None:
+        self._catalog = list(catalog)
+        self.catalogChanged.emit()
 
     def set_tag_categories(self, categories: dict) -> None:
         self._tag_categories = dict(categories or {})

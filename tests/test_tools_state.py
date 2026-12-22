@@ -351,7 +351,7 @@ def test_one_card_running_does_not_lock_the_other():
 
 def test_barcode_ready():
     card = make_state()["barcode"]
-    assert card["list"] == {"name": "DHL", "meta": "120 Fulfillable", "placeholder": ""}
+    assert card["list"] == {"name": "DHL", "meta": "120 Ready", "placeholder": ""}
     assert card["lists"] == [
         {"name": "DHL", "meta": "120", "checked": True},
         {"name": "DPD", "meta": "48", "checked": False},
@@ -401,7 +401,7 @@ def _dhl(**over):
             "danger",
             False,
         ),
-        ({"lists": _dhl(count=0)}, "No Fulfillable orders in this list.", "", False),
+        ({"lists": _dhl(count=0)}, "No Ready orders in this list.", "", False),
         (
             {"result": {"list": "DHL", "labels": 118, "failed": 2}},
             "118 labels written, 2 order numbers couldn't be encoded. Details are in Logs.",

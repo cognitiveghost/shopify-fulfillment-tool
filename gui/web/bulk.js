@@ -26,18 +26,23 @@ function theseOrders(n) {
 function renderSelectionBar() {
   const n = state.selected.size;
   els.selectionBar.hidden = n === 0;
+  els.results.classList.toggle("selecting", n > 0);
   if (n === 0) {
     closeSelectionMenu();
     closeBulkPopover();
     return;
   }
   if (bulkKeys && bulkKeys.join("\n") !== selectedKeys().join("\n")) closeBulkPopover();
-  els.selectionCount.textContent = t("{n} selected", { n: NUMBER.format(n) });
+  els.selectionCount.textContent = tn("{n} selected", "{n} selected", n, { n: NUMBER.format(n) });
   const markable = markableKeys().length;
-  els.selectionMark.textContent = t("Mark {n} fulfillable", { n: NUMBER.format(markable || n) });
+  els.selectionMark.textContent = tn("Mark {n} ready", "Mark {n} ready", markable || n, { n: NUMBER.format(markable || n) });
   els.selectionMark.disabled = markable === 0;
   els.selectionHold.textContent = n === 1 ? t("Hold this") : t("Hold these {n}", { n: NUMBER.format(n) });
 }
+
+// The button whose menu or popover is up: where they open and focus returns.
+let bulkOpener = null;
+const MENU_BUTTONS = "#selection-tag, #selection-export, #selection-remove";
 
 function bindSelectionBar() {
   els.selectionMark.addEventListener("click", () => {
@@ -46,15 +51,23 @@ function bindSelectionBar() {
   els.selectionHold.addEventListener("click", () => {
     state.bridge.setStatus(selectedKeys(), false);
   });
-  els.selectionMore.addEventListener("click", () => {
-    if (els.selectionMenu.hidden) openSelectionMenu();
-    else closeSelectionMenu();
+  for (const button of [els.selectionTag, els.selectionExport, els.selectionRemove]) {
+    button.insertAdjacentHTML("beforeend", svg(CHEVRON_DOWN, "glyph"));
+    button.addEventListener("click", () => {
+      if (!els.selectionMenu.hidden && bulkOpener === button) closeSelectionMenu();
+      else openSelectionMenu(button);
+    });
+  }
+  els.selectionExclude.addEventListener("click", () => {
+    bulkOpener = els.selectionExclude;
+    closeSelectionMenu();
+    openExcludePopover();
   });
+  els.selectionClear.addEventListener("click", () => selectAll(false));
   document.addEventListener("mousedown", (e) => {
-    if (!e.target.closest("#selection-menu, #selection-more")) closeSelectionMenu();
-    if (!e.target.closest("#bulk-popover, #selection-menu, #selection-more")) closeBulkPopover();
+    if (!e.target.closest("#selection-menu, " + MENU_BUTTONS)) closeSelectionMenu();
+    if (!e.target.closest("#bulk-popover, #selection-menu, #selection-exclude, " + MENU_BUTTONS)) closeBulkPopover();
   });
-  els.selectionMore.insertAdjacentHTML("beforeend", svg(CHEVRON_DOWN, "glyph"));
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && (state.selected.size || state.cursorKey !== null)) {
       const t = document.activeElement;
@@ -74,7 +87,7 @@ function bindSelectionBar() {
       else if (!els.selectionMenu.hidden) closeSelectionMenu();
       else return;
       e.stopPropagation();
-      els.selectionMore.focus();
+      if (bulkOpener) bulkOpener.focus();
     },
     { capture: true }
   );
@@ -86,44 +99,50 @@ function selectionTags() {
   return [...seen].sort();
 }
 
-function moreItems() {
+function menuItems(which) {
   const n = state.selected.size;
   const orders = orderCount(n);
-  const tagged = selectionTags().length > 0;
+  if (which === "tag") {
+    const tagged = selectionTags().length > 0;
+    return [
+      { id: "more-add-tag", label: t("Add a tag to {orders}", { orders }), run: () => openTagPopover("add") },
+      {
+        id: "more-remove-tag",
+        label: t("Remove a tag from {orders}", { orders }),
+        disabled: !tagged,
+        title: tagged
+          ? ""
+          : n === 1
+            ? t("This order doesn't carry a tag")
+            : t("None of these {orders} carry a tag", { orders }),
+        run: () => openTagPopover("remove"),
+      },
+    ];
+  }
+  if (which === "export") {
+    return [
+      {
+        id: "more-export-xlsx",
+        label: t("Export {orders} to Excel", { orders: theseOrders(n) }),
+        run: () => exportSelectionAs("xlsx"),
+      },
+      {
+        id: "more-export-csv",
+        label: t("Export {orders} to CSV", { orders: theseOrders(n) }),
+        run: () => exportSelectionAs("csv"),
+      },
+      { separator: true },
+      {
+        id: "more-copy",
+        label: tn("Copy {n} order number", "Copy {n} order numbers", n, { n: NUMBER.format(n) }),
+        hint: "Ctrl+C",
+        run: copySelection,
+      },
+    ];
+  }
   return [
-    { id: "more-add-tag", label: t("Add a tag to {orders}", { orders }), run: () => openTagPopover("add") },
-    {
-      id: "more-remove-tag",
-      label: t("Remove a tag from {orders}", { orders }),
-      disabled: !tagged,
-      title: tagged
-        ? ""
-        : n === 1
-          ? t("This order doesn't carry a tag")
-          : t("None of these {orders} carry a tag", { orders }),
-      run: () => openTagPopover("remove"),
-    },
-    {
-      id: "more-copy",
-      label: tn("Copy {n} order number", "Copy {n} order numbers", n, { n: NUMBER.format(n) }),
-      hint: "Ctrl+C",
-      run: copySelection,
-    },
-    { separator: true },
-    {
-      id: "more-export-xlsx",
-      label: t("Export {orders} to Excel", { orders: theseOrders(n) }),
-      run: () => exportSelectionAs("xlsx"),
-    },
-    {
-      id: "more-export-csv",
-      label: t("Export {orders} to CSV", { orders: theseOrders(n) }),
-      run: () => exportSelectionAs("csv"),
-    },
-    { separator: true },
     { id: "more-remove-sku", label: t("Remove a SKU from {orders}", { orders: theseOrders(n) }), danger: true, run: () => openSkuPopover("line") },
     { id: "more-remove-orders", label: t("Remove whole orders containing a SKU"), danger: true, run: () => openSkuPopover("order") },
-    { id: "more-exclude", label: t("Exclude {orders} from the run", { orders: theseOrders(n) }), danger: true, run: openExcludePopover },
   ];
 }
 
@@ -138,9 +157,9 @@ function exportSelectionAs(fmt) {
   state.bridge.exportSelection(selectedKeys(), fmt);
 }
 
-function renderSelectionMenu() {
+function renderSelectionMenu(which) {
   els.selectionMenu.textContent = "";
-  for (const item of moreItems()) {
+  for (const item of menuItems(which)) {
     if (item.separator) {
       els.selectionMenu.appendChild(el("div", "menu-separator"));
       continue;
@@ -162,10 +181,14 @@ function renderSelectionMenu() {
   }
 }
 
-function openSelectionMenu() {
-  renderSelectionMenu();
+function openSelectionMenu(opener) {
+  closeSelectionMenu();
+  closeBulkPopover();
+  bulkOpener = opener;
+  renderSelectionMenu(opener.dataset.menu);
+  els.selectionMenu.style.left = opener.offsetLeft + "px";
   els.selectionMenu.hidden = false;
-  els.selectionMore.setAttribute("aria-expanded", "true");
+  opener.setAttribute("aria-expanded", "true");
   const first = els.selectionMenu.querySelector(".menu-item:not(:disabled)");
   if (first) first.focus();
 }
@@ -173,7 +196,7 @@ function openSelectionMenu() {
 function closeSelectionMenu() {
   if (!els.selectionMenu) return;
   els.selectionMenu.hidden = true;
-  els.selectionMore.setAttribute("aria-expanded", "false");
+  for (const b of document.querySelectorAll(MENU_BUTTONS)) b.setAttribute("aria-expanded", "false");
 }
 
 function tagRows(categories, exclude) {
@@ -187,9 +210,9 @@ function tagRows(categories, exclude) {
   return rows;
 }
 
-// `badge` is {total, counts} or null for the pane, which wants no counts. A
-// row with no label is drawn without a group header -- remove-a-tag lists
-// tags you can already see, so a category does not help you find one.
+// `badge` is {total, counts}. A row with no label is drawn without a group
+// header -- remove-a-tag lists tags you can already see, so a category does
+// not help you find one.
 function renderTagList(host, rows, badge, onPick) {
   for (const row of rows) {
     if (row.label) host.appendChild(el("div", "menu-group", row.label));
@@ -212,6 +235,67 @@ function renderTagList(host, rows, badge, onPick) {
       host.appendChild(button);
     }
   }
+}
+
+// The one tag picker, for one order (the pane) or many (the selection bar):
+// find a tag or create it, grouped by category, with how many orders of the
+// session carry each. opts: inputId, on(tag), onPick(tag, row), onCreate(name).
+function renderTagPicker(host, opts) {
+  const categories = (state.bridge && state.bridge.tagCategories) || {};
+  const counts = new Map(filterItems("tag").map((i) => [i.value, i.count]));
+  const rows = tagRows(categories, null);
+  const known = new Set(rows.flatMap((r) => r.tags));
+  const loose = [...counts.keys()].filter((tag) => !known.has(tag));
+  if (loose.length) rows.push({ id: "other", label: t("Other"), tags: loose });
+  const all = [...known, ...loose];
+
+  const input = el("input", "field new-tag");
+  input.id = opts.inputId;
+  input.placeholder = t("Find or create a tag");
+  input.setAttribute("aria-label", t("Find or create a tag"));
+  input.autocomplete = "off";
+  const list = el("div", "picker-list");
+  const draw = () => {
+    const query = input.value.trim();
+    const needle = query.toLowerCase();
+    list.textContent = "";
+    for (const row of rows) {
+      const tags = row.tags.filter((tag) => tag.toLowerCase().includes(needle));
+      if (!tags.length) continue;
+      list.append(el("div", "menu-group", row.label));
+      for (const tag of tags) {
+        const button = el("button", "menu-item bulk-row");
+        button.type = "button";
+        button.dataset.tag = tag;
+        button.setAttribute("aria-checked", String(Boolean(opts.on(tag))));
+        button.innerHTML = svg(CHECK, "check");
+        button.append(document.createTextNode(tag),
+          el("span", "bulk-count", orderCount(counts.get(tag) || 0)));
+        button.addEventListener("click", () => opts.onPick(tag, button));
+        list.append(button);
+      }
+    }
+    if (query && !all.some((tag) => tag.toLowerCase() === needle)) {
+      const create = el("button", "menu-item picker-create", t("Create “{tag}”", { tag: query.toUpperCase() }));
+      create.type = "button";
+      create.addEventListener("click", () => opts.onCreate(query));
+      list.append(create);
+    }
+  };
+  input.addEventListener("input", () => {
+    draw();
+    if (opts.onType) opts.onType();
+  });
+  input.addEventListener("keydown", (e) => {
+    const query = input.value.trim();
+    if (e.key !== "Enter" || !query) return;
+    e.preventDefault();
+    const same = all.find((tag) => tag.toLowerCase() === query.toLowerCase());
+    if (same) list.querySelector('[data-tag="' + CSS.escape(same) + '"]').click();
+    else opts.onCreate(query);
+  });
+  draw();
+  host.append(input, list, el("p", "picker-note", t("New names are saved in capitals")));
 }
 
 function tagCounts(tags) {
@@ -251,7 +335,7 @@ function openBulkPopover(opts) {
   box.setAttribute("aria-label", opts.title);
   // opts.title, opts.prompt and the verb's text are already in the PC's language.
   // Never taller than the table under the bar, so the foot stays on screen.
-  box.style.maxHeight = Math.max(200, els.tableArea.clientHeight - HEADER_PX - 12) + "px";
+  box.style.maxHeight = Math.max(200, els.tableArea.clientHeight - 12) + "px";
 
   const title = el("div", "bulk-title", opts.title);
   title.id = "bulk-title";
@@ -285,6 +369,12 @@ function openBulkPopover(opts) {
 
   const pick = (value, row) => {
     bulkPicked = value;
+    if (value === null && opts.fill) {
+      for (const other of list.querySelectorAll(".bulk-row")) other.classList.remove("picked");
+      verb.textContent = opts.prompt || "";
+      verb.disabled = true;
+      return;
+    }
     if (row) {
       for (const other of list.querySelectorAll(".bulk-row")) other.classList.remove("picked");
       row.classList.add("picked");
@@ -313,8 +403,9 @@ function openBulkPopover(opts) {
     opts.onCommit(value, keys);
   });
 
-  // Under More, which opened it (the anchor is the popover's positioned parent).
-  els.selectionMore.parentElement.appendChild(box);
+  // Above the button that opened it; the bar is its positioned parent.
+  if (bulkOpener) box.style.left = Math.min(bulkOpener.offsetLeft, els.selectionBar.clientWidth - 392) + "px";
+  els.selectionBar.appendChild(box);
   if (!opts.fill) pick(null, null); // nothing to choose: say what will change at once
   const first = list.querySelector(".bulk-row");
   (first || cancel).focus();
@@ -331,35 +422,29 @@ function renderBulkChanges(host, lines) {
 function openTagPopover(mode) {
   const n = state.selected.size;
   const orders = orderCount(n);
-  const categories = (state.bridge && state.bridge.tagCategories) || {};
   const present = new Set(selectionTags());
   const add = mode === "add";
-  // Section 5.2: the remove list is ungrouped, so its one row carries no label.
-  const rows = add ? tagRows(categories, null) : [{ id: "on", label: "", tags: [...present] }];
-  const known = new Set();
-  for (const row of rows) for (const tag of row.tags) known.add(tag);
-  const badge = { total: n, counts: tagCounts(known) };
+  const badge = { total: n, counts: tagCounts(add ? new Set(filterItems("tag").map((i) => i.value)) : present) };
 
   openBulkPopover({
     title: add ? t("Add a tag to {orders}", { orders }) : t("Remove a tag from {orders}", { orders }),
     danger: false,
     prompt: t("Pick a tag"),
     fill: (host, onPick) => {
-      renderTagList(host, rows, badge, onPick);
-      if (!add) return;
-      host.appendChild(el("div", "menu-group", t("NEW")));
-      const input = el("input", "field new-tag");
-      input.id = "bulk-new-tag";
-      input.placeholder = t("New tag");
-      input.setAttribute("aria-label", t("New tag"));
-      input.addEventListener("keydown", (e) => {
-        const tag = input.value.trim();
-        if (e.key !== "Enter" || !tag) return;
-        const keys = bulkKeys;
-        closeBulkPopover();
-        state.bridge.addTag(keys, tag);
+      // Section 5.2: the remove list is ungrouped, so its one row carries no label.
+      if (!add) return renderTagList(host, [{ id: "on", label: "", tags: [...present] }], badge, onPick);
+      renderTagPicker(host, {
+        inputId: "bulk-new-tag",
+        on: (tag) => (badge.counts.get(tag) || 0) === n,
+        onPick,
+        // A pick that has scrolled out of the search must not stay armed.
+        onType: () => onPick(null),
+        onCreate: (tag) => {
+          const keys = bulkKeys;
+          closeBulkPopover();
+          state.bridge.addTag(keys, tag);
+        },
       });
-      host.appendChild(input);
     },
     verb: (tag) => {
       const on = badge.counts.get(tag) || 0;
@@ -436,7 +521,7 @@ function skuRemovalChanges(sku) {
       { n: NUMBER.format(units), sku }));
   }
   if (blocked.length) {
-    out.push(tn("{orders} stays Blocked until marked fulfillable", "{orders} stay Blocked until marked fulfillable",
+    out.push(tn("{orders} stays Blocked until marked ready", "{orders} stay Blocked until marked ready",
       blocked.length, { orders: orderList(blocked) }));
   }
   out.push(exportLine(emptied.filter(isFulfillable).length));
@@ -451,8 +536,8 @@ function orderRemovalChanges(hit, sku) {
     hit.length, { orders: orderList(hit) })];
   if (units) {
     out.push(tn(
-      "{n} unit goes back to stock. Other orders do not get them until you mark them fulfillable or run the analysis again",
-      "{n} units go back to stock. Other orders do not get them until you mark them fulfillable or run the analysis again",
+      "{n} unit goes back to stock. Other orders do not get them until you mark them ready or run the analysis again",
+      "{n} units go back to stock. Other orders do not get them until you mark them ready or run the analysis again",
       units, { n: NUMBER.format(units) }));
   }
   out.push(exportLine(ready.length));
@@ -540,7 +625,8 @@ function raiseToast(text, undoable) {
   updateToastUndo();
   els.toast.hidden = false;
   if (toastTimer !== null) clearTimeout(toastTimer);
-  toastTimer = setTimeout(dismissToast, TOAST_MS);
+  // A notice carrying a warning is longer, and needs longer to be read.
+  toastTimer = setTimeout(dismissToast, Math.max(TOAST_MS, text.length * 60));
 }
 
 // QWebChannel can deliver toastRaised before a same-tick undoAvailable

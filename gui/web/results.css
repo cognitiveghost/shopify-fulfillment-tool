@@ -7,27 +7,22 @@
    two are one height, stated once. */
 :root {
   --table-head-height: 36px;
-  --kpi-value-size: 20pt; /* off the type scale on purpose: the mockup's KPI numeral */
 }
 
-/* --- page: KPI card, filter bar, split card, 12 apart -------------------- */
+/* --- page: check line, filter bar, chips, split card, selection bar ------- */
 
-/* The KPI row is fixed so the table's height never depends on a font. */
 #results {
   position: relative;
   height: 100%;
-  padding: 16px 24px 20px;
-  display: grid;
-  grid-template-rows: 88px auto minmax(0, 1fr);
-  row-gap: var(--spacing-md);
-  container-type: inline-size;
+  padding: 12px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
 }
+#results > .split { flex: 1 1 0; }
 
-/* --- KPI strip: one card, cells divided by hairlines --------------------- */
-
-/* The self-check line takes a row of its own only when there is one. */
-#results.has-checks { grid-template-rows: 88px auto auto minmax(0, 1fr); }
-.checks { display: block; padding: 6px 12px; border-radius: var(--kit-radius); }
+/* The run's self-check: one quiet line, opening its list. */
+.checks { flex: none; display: block; padding: 4px 12px; border-radius: var(--kit-radius); }
 .checks.success { background: var(--status-success-bg); border-color: var(--status-success); }
 .checks > summary { cursor: pointer; font-weight: 700; }
 .checks.success > summary { color: var(--status-success); }
@@ -35,64 +30,6 @@
 .checks > ul { margin: 6px 0 2px; padding-left: 18px; max-height: 160px; overflow: auto; }
 .checks > summary:only-child { list-style: none; cursor: default; }
 .checks[hidden] { display: none; }
-
-.kpis {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr)) 196px;
-  overflow: hidden;
-}
-
-.kpi {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 2px;
-  min-width: 0;
-  padding: 0 16px;
-  overflow: hidden;
-}
-.kpi + .kpi { border-left: 1px solid var(--border-subtle); }
-
-.kpi-label, .kpi-sub {
-  line-height: 1.3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: var(--type-caption-size);
-  color: var(--text-secondary);
-}
-.kpi-label { display: flex; align-items: center; gap: 6px; font-weight: 700; }
-
-.kpi-dot { flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; }
-.kpi-dot.success { background: var(--status-success-dot); }
-.kpi-dot.danger { background: var(--status-danger-dot); }
-
-.kpi-value { font-size: var(--kpi-value-size); font-weight: 700; line-height: 1.1; }
-
-/* The value cell while no price column is mapped: a hint, not a number. */
-.kpi-hint {
-  flex-direction: row;
-  align-items: flex-start;
-  justify-content: flex-start;
-  gap: 8px;
-  padding: 12px 14px;
-  font-size: var(--type-caption-size);
-  color: var(--text-secondary);
-}
-.kpi-hint > .glyph { margin-top: 2px; }
-.kpi-hint-body { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
-/* The KPI row is 88px; a long translation is cut to two lines (the title holds the rest) so the link stays visible. */
-.kpi-hint-body > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.kpi-hint .btn.link { color: var(--text); }
-
-.kpi-wide { display: none; }
-
-/* The one container query. #results is the container; 1496px of content is
-   a 1544px page once the 24px padding is off both sides. */
-@container (min-width: 1496px) {
-  .kpis.has-wide { grid-template-columns: repeat(5, minmax(0, 1fr)) 196px; }
-  .kpis.has-wide .kpi-wide { display: flex; }
-}
 
 /* --- filter bar ---------------------------------------------------------- */
 
@@ -104,7 +41,24 @@
   min-width: 0;
 }
 
-.search { flex: 0 0 260px; }
+.search { flex: 1 1 150px; min-width: 150px; max-width: 260px; }
+.filterbar .spacer { flex-basis: 0; }
+.filterbar .btn.active { border-color: var(--selection-border); background: var(--selection-bg); }
+.filterbar .segment { white-space: nowrap; }
+.filterbar .segment:disabled { cursor: default; }
+
+.chiprow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); min-width: 0; }
+.chiprow[hidden] { display: none; }
+.chiprow .chip-filter { height: var(--kit-control-compact); box-shadow: none;
+  background: var(--selection-bg); border-color: var(--selection-border); }
+
+.views-menu { min-width: 220px; max-width: 320px; }
+.view-row { display: flex; align-items: center; gap: var(--spacing-xs); }
+.view-apply { flex: 1; min-width: 0; }
+.menu-note { padding: 6px 10px; color: var(--text-secondary); white-space: normal; }
+.save-popover { left: auto; right: 0; flex-direction: row; gap: var(--spacing-sm); padding: 8px; width: 260px; }
+.save-popover[hidden] { display: none; }
+.save-popover .field { flex: 1; min-width: 0; }
 
 .search-mode {
   display: flex;
@@ -178,36 +132,42 @@
 .slot { border-left: 1px solid var(--border-subtle); }
 .cell.filler { padding: 0; }
 
-/* --- selection bar (Bundle 14) ------------------------------------------- */
+/* --- selection bar: under the table while orders are checked -------------- */
 
-/* Covers the header row instead of sitting above it: the column names give
-   way to the actions while a selection is up, and the rows never move. The
-   left edge is measureColumns' job -- it clears the select-all box. */
 .selection-bar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: var(--z-bar); /* over the sticky .header */
+  position: relative;
+  flex: none;
   display: flex;
   align-items: center;
   gap: 6px;
-  height: var(--table-head-height);
-  padding: 0 8px;
-  background: var(--surface-raised);
-  border-bottom: 1px solid var(--border-subtle);
+  padding: 8px 10px;
+  border: 1px solid var(--selection-border);
+  border-radius: var(--kit-radius);
+  background: var(--surface);
 }
+.selection-bar[hidden] { display: none; }
+.selection-bar .btn { white-space: nowrap; }
 .selection-count { margin-right: 6px; font-weight: 700; white-space: nowrap; }
+.selection-bar > .menu { top: auto; bottom: calc(100% + 4px); }
+
+/* Bottom left, over the rows: on the right it covered the side panel's Hold and
+   Exclude, and a click aimed at Undo landed on them as it faded. */
+#results .toast { left: 24px; right: auto; }
+/* The toast sits above the bar rather than on it. */
+#results.selecting .toast { bottom: 76px; }
 
 /* --- bulk popover: one surface carries a whole bulk action --------------- */
 
-/* Opens under More. bulk.js caps its height to the table area, so the foot
-   and its verb are always on screen. */
-.bulk-popover { width: 384px; }
+/* Opens above the bar. bulk.js caps its height to the table area, so its
+   title and verb are always on screen. */
+.bulk-popover { width: 384px; top: auto; bottom: calc(100% + 4px); }
 .bulk-title { padding: 12px 14px 6px; font-size: var(--type-label-size); font-weight: 700; }
 .bulk-body { flex: 1; min-height: 0; overflow-y: auto; }
-.bulk-list { max-height: 180px; overflow-y: auto; padding: 0 6px; }
+.bulk-list { max-height: 320px; overflow-y: auto; padding: 0 6px; }
 .bulk-list .menu-group { position: sticky; top: 0; background: var(--surface-overlay); }
+.picker-list { display: flex; flex-direction: column; }
+.picker-note { margin: 4px 10px; font-size: var(--type-caption-size); color: var(--text-secondary); }
+.bulk-row[aria-checked="false"] .check { visibility: hidden; }
 .bulk-list .field { display: block; width: calc(100% - 8px); margin: 4px; }
 .bulk-row.picked { background: var(--selection-bg); }
 .bulk-count { margin-left: auto; padding-left: var(--spacing-md); color: var(--text-secondary); }
@@ -340,6 +300,10 @@
 .num { text-align: right; }
 .cell.mono { font-family: var(--font-family-mono); }
 .cell.col-order { font-weight: 700; }
+.cell.col-missing { color: var(--text-secondary); }
+.tag { display: inline-block; margin-right: 4px; padding: 0 6px; line-height: 18px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
+  background: var(--surface-raised); font-size: var(--type-caption-size); }
 .cell.missing { color: var(--text-disabled); }
 
 /* Pinned when the table scrolls sideways. No z-index, so what the row draws
@@ -412,8 +376,33 @@
 .verdict-text { margin: 6px 0 0; }
 .verdict-source { margin: var(--spacing-xs) 0 0; font-size: var(--type-caption-size); color: var(--text-secondary); }
 
-.pane-meta { font-size: var(--type-caption-size); color: var(--text-secondary); }
-.pane-codes { display: flex; flex-wrap: wrap; gap: var(--spacing-xs); }
+.pane-meta { display: flex; align-items: center; gap: var(--spacing-sm);
+  font-size: var(--type-caption-size); color: var(--text-secondary); }
+.pane-who { flex: 1; min-width: 0; }
+.pane-nav { display: flex; align-items: center; white-space: nowrap; }
+.pane-body > .btn { align-self: flex-start; flex: none; }
+
+/* --- Add product, inside the pane ---------------------------------------- */
+
+.add-box { flex: none; display: flex; flex-direction: column; gap: var(--spacing-sm); padding: 10px;
+  border: 1px solid var(--selection-border); border-radius: var(--kit-radius); }
+.add-head, .add-qty { display: flex; align-items: center; gap: 6px; }
+.add-hits { display: flex; flex-direction: column; border: 1px solid var(--border-subtle);
+  border-radius: var(--kit-radius); }
+.add-hits:empty { display: none; }
+.add-hit { display: flex; align-items: baseline; gap: var(--spacing-sm); padding: 6px 10px; border: 0;
+  background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.add-hit + .add-hit { border-top: 1px solid var(--border-subtle); }
+.add-hit:hover { background: var(--hover); }
+.add-hit.picked { background: var(--selection-bg); }
+.add-hit:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.add-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--text-secondary); }
+.add-left, .add-label, .add-note { font-size: var(--type-caption-size); color: var(--text-secondary); }
+.add-left { white-space: nowrap; }
+.add-left.short, .add-note.short { color: var(--status-danger); }
+.add-note { margin: 6px 0 0; }
+.add-qty-input { width: 56px; text-align: center; }
 
 .pane-lines { display: flex; flex-direction: column; gap: 6px; }
 .pane-numbers { font-size: var(--type-caption-size); font-weight: 700; color: var(--text-secondary); }
@@ -445,9 +434,6 @@
   color: var(--text-secondary);
 }
 
-/* "Mark fulfillable", "Exclude order" and a position like "↑ ↓  25 / 40"
-   just fit 339px in Inter. Beyond that the position wraps to a second row
-   rather than clip. */
 .pane-actions {
   flex: none;
   display: flex;
@@ -459,7 +445,7 @@
 }
 .pane-actions .btn.compact { padding: 0 8px; }
 .pane-position {
-  margin-left: auto;
+  padding: 0 4px;
   font-family: var(--font-family-mono);
   font-size: var(--type-caption-size);
   color: var(--text-secondary);
@@ -467,7 +453,7 @@
 }
 
 /* Menus open upward inside the pane, which clips anything outside it. */
-.pane-menu { top: auto; max-height: 240px; }
+.pane-menu { top: auto; max-height: 300px; overflow-y: auto; }
 .pane-menu .field { display: block; width: calc(100% - 8px); margin: 4px; }
 
 .pane-empty {
@@ -557,3 +543,14 @@
 
 .columns-foot { display: flex; align-items: center; gap: var(--spacing-sm); }
 .columns-hide-empty { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+/* 1366 wide, where Bulgarian words run longer: the filter bar stays one line. */
+@media (max-width: 1420px) {
+  .filterbar { gap: 6px; }
+  .filterbar .btn, .filterbar .segment { padding-left: 8px; padding-right: 8px; }
+  .filterbar .btn.icon { padding: 0; }
+  .search { flex-basis: 96px; min-width: 96px; }
+  .columns-count { display: none; }
+  /* Windows draws Bulgarian wider still: Columns keeps its icon and tooltip. */
+  :lang(bg) .columns-label { display: none; }
+}

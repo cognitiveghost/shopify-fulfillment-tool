@@ -371,7 +371,7 @@ def test_the_packing_list_select_shows_the_list_and_its_count(qtbot, page):
     view, bridge = page
     _show(qtbot, view, bridge, make_state())
     assert _text(qtbot, view, f"{_key('barcode-list')} .select-value") == "DHL"
-    assert _text(qtbot, view, f"{_key('barcode-list')} .select-meta") == "120 Fulfillable"
+    assert _text(qtbot, view, f"{_key('barcode-list')} .select-meta") == "120 Ready"
     assert _attr(qtbot, view, _key("barcode-list"), "aria-expanded") == "false"
     assert _count(qtbot, view, f"{BAR} .menu") == 0
     # Barcode's folder is read-only: no Change… on this card.

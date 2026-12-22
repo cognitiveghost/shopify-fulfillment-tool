@@ -114,7 +114,7 @@ def test_AUDIT_09_O3_bulk_mark_fulfillable_on_an_unlisted_sku_is_not_silent(unli
 
     assert mw.analysis_results_df["Order_Fulfillment_Status"].tolist() == ["Fulfillable"]
     assert [c.args[0] for c in mw.results_bridge.raise_toast.call_args_list] == [
-        "1 order marked fulfillable · not in the stock file: X"]
+        "1 order marked ready · not in the stock file: X"]
 
 
 def test_force_fulfilling_an_unlisted_sku_from_the_pane_names_it(unlisted_sku_order):
@@ -122,7 +122,7 @@ def test_force_fulfilling_an_unlisted_sku_from_the_pane_names_it(unlisted_sku_or
     mw.analysis_results_df = unlisted_sku_order.copy()
     ActionsHandler(mw).toggle_fulfillment_status_for_order("#1")
     assert mw.results_bridge.raise_toast.call_args.args[0] == (
-        "Order #1 marked fulfillable · not in the stock file: X")
+        "Order #1 marked ready · not in the stock file: X")
 
 
 def test_a_listed_sku_short_of_stock_is_refused(unlisted_sku_order):

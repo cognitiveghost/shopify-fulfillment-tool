@@ -55,6 +55,10 @@ LINE_LEVEL_COLUMNS = (
     "Stock_Alert",
     "System_note",
     "Lot_Details",
+    # Set decoding's bookkeeping, and add product's: never an order attribute.
+    "Original_SKU",
+    "Original_Quantity",
+    "Is_Set_Component",
 )
 
 # The allocation's own reason strings (analysis.py, legacy and FIFO paths).

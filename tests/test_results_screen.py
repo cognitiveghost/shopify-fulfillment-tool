@@ -116,7 +116,7 @@ def test_set_ui_busy_drives_the_pages_export(main_window, lines_df):
     assert main_window.results_bridge.exportEnabled is False
 
 
-def test_the_screen_menu_holds_what_left_the_bar_then_add_product_and_undo(main_window):
+def test_the_screen_menu_holds_what_left_the_bar_then_undo(main_window):
     actions = main_window.results_menu.actions()
     assert [a.text() for a in actions[:3]] == [
         "Run analysis again",
@@ -124,7 +124,7 @@ def test_the_screen_menu_holds_what_left_the_bar_then_add_product_and_undo(main_
         "Copy summary",
     ]
     assert actions[3].isSeparator()
-    assert actions[4:] == [main_window.add_product_button_tab2, main_window.undo_button]
+    assert actions[4:] == [main_window.undo_button]
 
 
 def test_the_bar_draws_the_chip_and_the_age_on_results_only(main_window):
@@ -282,6 +282,12 @@ class _Profiles:
         self.client = config
         self.saved += 1
         return True
+
+    def modify_client_config(self, client_id, apply):
+        config = self.load_client_config(client_id)
+        apply(config)
+        self.save_client_config(client_id, config)
+        return config
 
     def load_shopify_config(self, client_id):
         return {"tag_categories": {}}

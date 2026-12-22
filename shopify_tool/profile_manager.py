@@ -1281,6 +1281,51 @@ class ProfileManager:
         logger.info(f"Client config saved for CLIENT_{client_id}")
         return True
 
+    def modify_client_config(self, client_id: str, apply) -> dict:
+        """Change client_config.json: read it fresh, apply, save, under one lock.
+
+        Every writer of the file goes through here, so one PC's change never
+        overwrites another's. `apply(config)` changes the dict in place, or
+        returns the one to save.
+
+        Raises:
+            ProfileManagerError: If the client is missing or unreadable, the
+                lock is not free, or the file can't be written. Nothing is
+                changed then.
+        """
+        client_dir = self.clients_dir / f"CLIENT_{client_id.upper()}"
+        try:
+            with (
+                open(client_dir / "client_config.json.lock", "a+") as handle,
+                locked_file(handle, timeout=INVENTORY_LOCK_TIMEOUT),
+            ):
+                self._config_cache.pop(f"{self.base_path}::client_{client_id.upper()}", None)
+                config = self.load_client_config(client_id)
+                if config is None:
+                    raise ProfileManagerError(f"Client profile not found: CLIENT_{client_id}")
+                changed = apply(config)
+                config = config if changed is None else changed
+                self.save_client_config(client_id, config)
+                return config
+        except (FileLockError, OSError) as e:
+            raise ProfileManagerError(f"CLIENT_{client_id} settings weren't saved: {e}") from e
+
+    def update_results_view(self, client_id: str, name: str, view: dict | None) -> list:
+        """Save one of a client's Results filter views, or delete it (view=None).
+
+        Returns the stored list. Raises as modify_client_config does.
+        """
+
+        def apply(config):
+            ui = config.setdefault("ui_settings", {})
+            views = [v for v in ui.get("results_views") or [] if v.get("name") != name]
+            if view is not None:
+                views.append(view)
+                views.sort(key=lambda v: str(v.get("name")).casefold())
+            ui["results_views"] = views
+
+        return self.modify_client_config(client_id, apply)["ui_settings"]["results_views"]
+
     def update_ui_settings(self, client_id: str, ui_settings: dict[str, Any]) -> bool:
         """Update client UI settings with partial updates support.
 
@@ -1302,27 +1347,12 @@ class ProfileManager:
         Example:
             pm.update_ui_settings("M", {"is_pinned": True})
         """
-        # Load current config
-        config = self.load_client_config(client_id)
-        if config is None:
-            raise ProfileManagerError(f"Client profile not found: CLIENT_{client_id}")
+        def apply(config):
+            ui = config.setdefault("ui_settings", self._get_default_ui_settings())
+            ui.update(ui_settings)
 
-        # Ensure ui_settings section exists
-        if "ui_settings" not in config:
-            config["ui_settings"] = {
-                "is_pinned": False,
-                "group_id": None,
-                "custom_color": "#4CAF50",
-                "custom_badges": [],
-                "display_order": 0,
-            }
-
-        # Merge updates (partial update)
-        for key, value in ui_settings.items():
-            config["ui_settings"][key] = value
-
-        # Save
-        return self.save_client_config(client_id, config)
+        self.modify_client_config(client_id, apply)
+        return True
 
     def update_client_profile(
         self,
@@ -1348,18 +1378,15 @@ class ProfileManager:
         Raises:
             ProfileManagerError: If the client doesn't exist or the save fails
         """
-        config = self.load_client_config(client_id)
-        if config is None:
-            raise ProfileManagerError(f"Client profile not found: CLIENT_{client_id}")
+        def apply(config):
+            if name is not None:
+                config["client_name"] = name
+            if ui_settings:
+                config.setdefault("ui_settings", self._get_default_ui_settings())
+                config["ui_settings"].update(ui_settings)
 
-        if name is not None:
-            config["client_name"] = name
-
-        if ui_settings:
-            config.setdefault("ui_settings", self._get_default_ui_settings())
-            config["ui_settings"].update(ui_settings)
-
-        return self.save_client_config(client_id, config)
+        self.modify_client_config(client_id, apply)
+        return True
 
     def get_ui_settings(self, client_id: str) -> dict[str, Any]:
         """Get client UI settings.
@@ -1508,20 +1535,17 @@ class ProfileManager:
         Returns:
             bool: True if updated successfully
         """
-        config = self.load_client_config(client_id)
-        if config is None:
+        if self.load_client_config(client_id) is None:
             logger.warning(f"Cannot update last_accessed: CLIENT_{client_id} not found")
             return False
 
-        # Ensure metadata section exists
-        if "metadata" not in config:
-            config["metadata"] = {}
+        def apply(config):
+            config.setdefault("metadata", {})["last_accessed"] = (
+                datetime.now().astimezone().isoformat()
+            )
 
-        # Update timestamp
-        config["metadata"]["last_accessed"] = datetime.now().astimezone().isoformat()
-
-        # Save
-        return self.save_client_config(client_id, config)
+        self.modify_client_config(client_id, apply)
+        return True
 
     def get_client_config_extended(self, client_id: str) -> dict[str, Any]:
         """Load client config with ui_settings and metadata merged.

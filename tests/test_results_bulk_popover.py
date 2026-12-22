@@ -78,13 +78,13 @@ def _json(qtbot, view, expr):
 
 def _open_add_tag(qtbot, view, orders):
     _select(qtbot, view, orders)
-    _eval(qtbot, view, "document.getElementById('selection-more').click(); true")
+    _eval(qtbot, view, "document.getElementById('selection-tag').click(); true")
     _eval(qtbot, view, "document.getElementById('more-add-tag').click(); true")
 
 
 def _open_remove_tag(qtbot, view, orders):
     _select(qtbot, view, orders)
-    _eval(qtbot, view, "document.getElementById('selection-more').click(); true")
+    _eval(qtbot, view, "document.getElementById('selection-tag').click(); true")
     _eval(qtbot, view, "document.getElementById('more-remove-tag').click(); true")
 
 
@@ -95,6 +95,7 @@ def test_the_title_carries_the_count(qtbot, page):
 
 
 def test_the_list_is_grouped_by_tag_category(qtbot, page):
+    """Every category is listed, not only the tags the selected orders lack."""
     view, _ = page
     _open_add_tag(qtbot, view, ["10444"])
     groups = _json(
@@ -102,25 +103,29 @@ def test_the_list_is_grouped_by_tag_category(qtbot, page):
         view,
         "[...document.querySelectorAll('#bulk-list .menu-group')].map(g => g.textContent)",
     )
-    assert groups == ["Handling", "Priority", "NEW"]
+    assert groups == ["Handling", "Priority"]
 
 
-def test_a_tag_already_on_some_orders_shows_its_count(qtbot, page):
+def test_the_add_list_counts_the_session_orders_each_tag_is_on(qtbot, page):
+    """The picker's counts are for the whole session. FRAGILE is on one order;
+    a tag no order carries reads as zero. Aria-checked is for the selection:
+    FRAGILE is not on all three selected orders, so it is not checked."""
     view, _ = page
     _open_add_tag(qtbot, view, ["10443", "10444", "10445"])
-    assert _text(qtbot, view, "[data-tag='FRAGILE'] .bulk-count") == "on 1 of 3"
+    assert _text(qtbot, view, "[data-tag='FRAGILE'] .bulk-count") == "1 order"
+    assert _text(qtbot, view, "[data-tag='URGENT'] .bulk-count") == "0 orders"
+    assert (
+        _eval(qtbot, view, "document.querySelector(\"[data-tag='FRAGILE']\").getAttribute('aria-checked')")
+        == "false"
+    )
 
 
-def test_a_tag_on_no_selected_order_shows_no_count(qtbot, page):
+def test_a_tag_already_on_every_selected_order_is_checked(qtbot, page):
     view, _ = page
     _open_add_tag(qtbot, view, ["10443"])
     assert (
-        _eval(
-            qtbot,
-            view,
-            "document.querySelectorAll(\"[data-tag='URGENT'] .bulk-count\").length",
-        )
-        == 0
+        _eval(qtbot, view, "document.querySelector(\"[data-tag='FRAGILE']\").getAttribute('aria-checked')")
+        == "true"
     )
 
 
@@ -163,10 +168,16 @@ def test_removing_sends_the_orders_and_the_tag(qtbot, page):
     assert list(blocker.args) == [["10443"], "FRAGILE"]
 
 
-def test_a_new_tag_commits_on_enter(qtbot, page):
+def test_a_typed_tag_is_sent_as_typed_for_python_to_capitalise(qtbot, page):
+    """The page sends what was typed; ActionsHandler._tag_name owns the capitals."""
     view, bridge = page
     _open_add_tag(qtbot, view, ["10444"])
-    _eval(qtbot, view, "document.getElementById('bulk-new-tag').value = 'FRAG'; true")
+    _eval(qtbot, view, "document.getElementById('bulk-new-tag').value = 'frag'; true")
+    _eval(
+        qtbot,
+        view,
+        "document.getElementById('bulk-new-tag').dispatchEvent(new Event('input', {bubbles: true})); true",
+    )
     with qtbot.waitSignal(bridge.bulkTagAddRequested, timeout=3000) as blocker:
         _eval(
             qtbot,
@@ -174,7 +185,7 @@ def test_a_new_tag_commits_on_enter(qtbot, page):
             "document.getElementById('bulk-new-tag').dispatchEvent("
             "new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); true",
         )
-    assert list(blocker.args) == [["10444"], "FRAG"]
+    assert list(blocker.args) == [["10444"], "frag"]
 
 
 def test_escape_closes_the_popover_and_keeps_the_selection(qtbot, page):
@@ -212,22 +223,36 @@ def test_the_arrows_walk_the_rows(qtbot, page):
     assert _eval(qtbot, view, "document.activeElement.dataset.tag") == "FRAGILE-GLASS"
 
 
-def test_the_pane_tag_menu_still_groups_and_excludes_own_tags(qtbot, page):
-    """The pane's menu now shares the builder; it must not have changed."""
+def test_the_pane_tag_menu_lists_every_category_and_marks_own_tags(qtbot, page):
     view, _ = page
     _eval(qtbot, view, "state.cursorKey = '10443'; render(); true")
     _eval(qtbot, view, "document.getElementById('pane-add-tag').click(); true")
-    labels = _json(
+    groups = _json(
         qtbot,
         view,
-        "[...document.querySelectorAll('.pane-menu .menu-item')].map(b => b.textContent.trim())",
+        "[...document.querySelectorAll('.pane-menu .menu-group')].map(g => g.textContent)",
     )
-    assert "FRAGILE" not in labels  # #10443 already carries it
+    assert groups == ["Handling", "Priority"]
+    assert (
+        _eval(qtbot, view, "document.querySelector('.pane-menu [data-tag=\"FRAGILE\"]').getAttribute('aria-checked')")
+        == "true"
+    )
+
+
+def test_clicking_own_tag_in_the_pane_removes_it(qtbot, page):
+    view, bridge = page
+    _eval(qtbot, view, "state.cursorKey = '10443'; render(); true")
+    _eval(qtbot, view, "document.getElementById('pane-add-tag').click(); true")
+    with qtbot.waitSignal(bridge.tagRemovalRequested, timeout=3000) as blocker:
+        _eval(qtbot, view, "document.querySelector('.pane-menu [data-tag=\"FRAGILE\"]').click(); true")
+    assert list(blocker.args) == ["10443", "FRAGILE"]
 
 
 def _open_sku(qtbot, view, orders, item):
+    """Open the Remove SKU menu over `orders` and choose `item` ("more-remove-sku"
+    or "more-remove-orders")."""
     _select(qtbot, view, orders)
-    _eval(qtbot, view, "document.getElementById('selection-more').click(); true")
+    _eval(qtbot, view, "document.getElementById('selection-remove').click(); true")
     _eval(qtbot, view, f"document.getElementById('{item}').click(); true")
 
 
@@ -292,7 +317,7 @@ def test_removing_orders_with_a_sku_says_what_will_change(qtbot, page):
         "10443, 10445 leave the session: results, export and labels",
         (
             "3 units go back to stock. Other orders do not get them until you mark"
-            " them fulfillable or run the analysis again"
+            " them ready or run the analysis again"
         ),
         "Export goes from 3 to 1 order",
     ]
@@ -302,15 +327,14 @@ def test_removing_orders_with_a_sku_says_what_will_change(qtbot, page):
 def test_excluding_orders_needs_no_pick_and_says_what_will_change(qtbot, page):
     view, bridge = page
     _select(qtbot, view, ["10444"])
-    _eval(qtbot, view, "document.getElementById('selection-more').click(); true")
-    _eval(qtbot, view, "document.getElementById('more-exclude').click(); true")
+    _eval(qtbot, view, "document.getElementById('selection-exclude').click(); true")
     assert _text(qtbot, view, "#bulk-title") == "Exclude this order from the run"
     assert _eval(qtbot, view, "document.getElementById('bulk-list').hidden") is True
     assert _changes(qtbot, view) == [
         "10444 leaves the session: results, export and labels",
         (
             "1 unit goes back to stock. Other orders do not get them until you mark"
-            " them fulfillable or run the analysis again"
+            " them ready or run the analysis again"
         ),
         "Export goes from 3 to 2 orders",
     ]
@@ -355,7 +379,7 @@ def test_a_blocked_order_is_told_it_stays_blocked(qtbot, page):
     _pick(qtbot, view, "X-1")
     assert _changes(qtbot, view) == [
         "1 X-1 line removed from B1",
-        "B1 stays Blocked until marked fulfillable",
+        "B1 stays Blocked until marked ready",
         "Export stays at 1 order",
     ]
 
@@ -372,8 +396,7 @@ def test_fifty_orders_are_named_three_and_counted(qtbot, page):
         view,
         "state.selected = new Set(state.records.map(r => r.key)); render(); true",
     )
-    _eval(qtbot, view, "document.getElementById('selection-more').click(); true")
-    _eval(qtbot, view, "document.getElementById('more-exclude').click(); true")
+    _eval(qtbot, view, "document.getElementById('selection-exclude').click(); true")
     assert _changes(qtbot, view)[0] == (
         "O01, O02, O03 and 47 more leave the session: results, export and labels"
     )
@@ -402,29 +425,26 @@ def test_thirty_skus_scroll_and_the_verb_stays_on_screen(qtbot, page):
     assert fits == [True, True]
 
 
-def _open_exclude(qtbot, view, orders):
-    _select(qtbot, view, orders)
-    _eval(qtbot, view, "document.getElementById('selection-more').click(); true")
-    _eval(qtbot, view, "document.getElementById('more-exclude').click(); true")
-
-
-def test_the_popover_opens_under_more(qtbot, page):
+def test_the_popover_opens_above_the_bar(qtbot, page):
+    """The bar sits under the table, so the popover opens upward from it."""
     view, _ = page
-    _open_exclude(qtbot, view, ["10444"])
-    edges = _json(
+    _select(qtbot, view, ["10444"])
+    _eval(qtbot, view, "document.getElementById('selection-exclude').click(); true")
+    above = _json(
         qtbot,
         view,
-        "['bulk-popover', 'selection-more'].map("
-        "id => document.getElementById(id).getBoundingClientRect().left)",
+        "document.getElementById('bulk-popover').getBoundingClientRect().bottom"
+        " <= document.getElementById('selection-bar').getBoundingClientRect().top",
     )
-    assert edges[0] == edges[1]
+    assert above is True
 
 
 def test_a_changed_selection_closes_the_popover(qtbot, page):
     """The popover is the only confirmation a removal gets, so it must never
     say one order and then act on every order shown (Ctrl+A from the table)."""
     view, _ = page
-    _open_exclude(qtbot, view, ["10444"])
+    _select(qtbot, view, ["10444"])
+    _eval(qtbot, view, "document.getElementById('selection-exclude').click(); true")
     assert _eval(qtbot, view, "document.querySelectorAll('#bulk-popover').length") == 1
     _eval(qtbot, view, "selectAll(true); true")
     assert _eval(qtbot, view, "document.querySelectorAll('#bulk-popover').length") == 0
@@ -433,7 +453,8 @@ def test_a_changed_selection_closes_the_popover(qtbot, page):
 def test_an_orders_push_closes_the_popover(qtbot, page):
     """An undo or a tag re-pushes the session: the lines it showed may be stale."""
     view, bridge = page
-    _open_exclude(qtbot, view, ["10444"])
+    _select(qtbot, view, ["10444"])
+    _eval(qtbot, view, "document.getElementById('selection-exclude').click(); true")
     bridge.set_orders(popover_orders())
     _until_js(qtbot, view, "document.querySelectorAll('#bulk-popover').length === 0")
     assert _eval(qtbot, view, "state.selected.size") == 1
@@ -467,19 +488,30 @@ def test_a_search_row_appears_only_above_ten_skus(qtbot, page):
     assert _eval(qtbot, view, "document.querySelectorAll('#bulk-search').length") == 0
 
 
-def test_bulk_menu_reads_naturally_for_one_order(qtbot, page):
+def test_bulk_menus_read_naturally_for_one_order(qtbot, page):
     view, _ = page
     _select(qtbot, view, ["10444"])
-    labels = _json(qtbot, view, "moreItems().map(i => i.label)")
-    assert "Remove a SKU from this order" in labels
-    assert "Export this order to Excel" in labels
-    assert "Export this order to CSV" in labels
-    assert not any(label and "these 1" in label for label in labels)
-    # Tooltips are copy too -- "None of these 1 order carry a tag" is the same
-    # defect one attribute over.
-    titles = _json(qtbot, view, "moreItems().map(i => i.title || '')")
-    assert not any("these 1" in title for title in titles)
-    assert "This order doesn't carry a tag" in titles
+    _eval(qtbot, view, "document.getElementById('selection-export').click(); true")
+    exports = _json(
+        qtbot,
+        view,
+        "[...document.querySelectorAll('#selection-menu .menu-item')].map(b => b.firstChild.textContent.trim())",
+    )
+    assert "Export this order to Excel" in exports
+    assert "Export this order to CSV" in exports
+
+    _eval(qtbot, view, "document.getElementById('selection-remove').click(); true")
+    removes = _json(
+        qtbot,
+        view,
+        "[...document.querySelectorAll('#selection-menu .menu-item')].map(b => b.firstChild.textContent.trim())",
+    )
+    assert "Remove a SKU from this order" in removes
+
+    _eval(qtbot, view, "document.getElementById('selection-tag').click(); true")
+    title = _eval(qtbot, view, "document.getElementById('more-remove-tag').title")
+    assert title == "This order doesn't carry a tag"
+    assert "these 1" not in title
 
 
 def test_the_sku_popover_title_reads_naturally_for_one_order(qtbot, page):
@@ -488,13 +520,25 @@ def test_the_sku_popover_title_reads_naturally_for_one_order(qtbot, page):
     assert _text(qtbot, view, "#bulk-title") == "Remove a SKU from this order"
 
 
-def test_bulk_menu_still_pluralises_for_many(qtbot, page):
+def test_bulk_menus_still_pluralise_for_many(qtbot, page):
     view, _ = page
     _select(qtbot, view, ["10443", "10444", "10445"])
-    labels = _json(qtbot, view, "moreItems().map(i => i.label)")
-    assert "Remove a SKU from these 3 orders" in labels
-    assert "Export these 3 orders to Excel" in labels
-    assert "Export these 3 orders to CSV" in labels
+    _eval(qtbot, view, "document.getElementById('selection-export').click(); true")
+    exports = _json(
+        qtbot,
+        view,
+        "[...document.querySelectorAll('#selection-menu .menu-item')].map(b => b.firstChild.textContent.trim())",
+    )
+    assert "Export these 3 orders to Excel" in exports
+    assert "Export these 3 orders to CSV" in exports
+
+    _eval(qtbot, view, "document.getElementById('selection-remove').click(); true")
+    removes = _json(
+        qtbot,
+        view,
+        "[...document.querySelectorAll('#selection-menu .menu-item')].map(b => b.firstChild.textContent.trim())",
+    )
+    assert "Remove a SKU from these 3 orders" in removes
 
 
 def test_the_remove_tag_list_is_ungrouped(qtbot, page):

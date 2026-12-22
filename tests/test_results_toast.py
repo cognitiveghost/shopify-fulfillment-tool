@@ -2,6 +2,7 @@
 
 import time
 
+import pandas as pd
 import pytest
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from test_results_bridge import _eval, _rgb, _until_js
@@ -120,3 +121,22 @@ def test_the_toast_sits_on_the_inverse_plane(qtbot, page):
     assert _eval(
         qtbot, view, "getComputedStyle(document.getElementById('toast')).backgroundColor"
     ) == _rgb(LIGHT_THEME.surface_inverse)
+
+
+def test_the_toast_never_covers_the_side_panels_actions(qtbot, page):
+    view, bridge = page
+    bridge.set_orders(pd.DataFrame([{
+        "Order_Number": "1001", "Order_Fulfillment_Status": "Fulfillable",
+        "SKU": "AAA", "Quantity": 1, "System_note": "",
+    }]), checks={"failed": [], "warnings": []})
+    _until_js(qtbot, view, "document.querySelector('#rows .row .col-order') !== null")
+    _eval(qtbot, view, "document.querySelector('#rows .row .col-order').click(); true")
+    _until_js(qtbot, view, "document.querySelector('.pane-actions') !== null")
+    bridge.set_undo_available(True)
+    bridge.raise_toast("FRAGILE added to 28 orders", undoable=True)
+    _until_js(qtbot, view, "!document.getElementById('toast').hidden")
+    assert _eval(
+        qtbot, view,
+        "document.getElementById('toast').getBoundingClientRect().right"
+        " < document.querySelector('.pane-actions').getBoundingClientRect().left",
+    ) is True

@@ -174,7 +174,7 @@ function renderBar(loading, visible) {
   }
   els.selCheck.checked = n === visible.length;
   els.selCheck.indeterminate = n < visible.length;
-  els.selCount.textContent = t("{n} selected", { n });
+  els.selCount.textContent = tn("{n} selected", "{n} selected", n, { n });
   els.selOpen.hidden = n !== 1;
   els.selExport.hidden = n < 2;
 }

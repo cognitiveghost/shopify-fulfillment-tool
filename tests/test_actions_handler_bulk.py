@@ -101,7 +101,7 @@ def test_bulk_change_status_toasts_with_undo(handler, mw):
     mw.analysis_results_df["Order_Fulfillment_Status"] = "Not Fulfillable"  # Mark needs something to change
     handler.bulk_change_status(["10443", "10444"], True)
     mw.results_bridge.raise_toast.assert_called_once_with(
-        "2 orders marked fulfillable", undoable=True
+        "2 orders marked ready", undoable=True
     )
 
 
@@ -293,7 +293,7 @@ def test_bulk_mark_fulfillable_skips_what_stock_left_cannot_cover():
     assert _status(out, "#2") == {"Not Fulfillable"} and _status(out, "#3") == {"Not Fulfillable"}
     assert _final_stock(out, "A") == 1
     mw.results_bridge.raise_toast.assert_called_with(
-        "1 order marked fulfillable · 2 skipped: not enough stock", undoable=True
+        "1 order marked ready · 2 skipped: not enough stock", undoable=True
     )
 
 
@@ -304,7 +304,7 @@ def test_bulk_mark_fulfillable_with_nothing_covered_records_no_undo():
     ActionsHandler(mw).bulk_change_status(["#2"], True)
     assert len(mw.undo_manager.operations) == before
     mw.results_bridge.raise_toast.assert_called_with(
-        "No orders marked fulfillable: not enough stock for 1 order", undoable=False
+        "No orders marked ready: not enough stock for 1 order", undoable=False
     )
 
 

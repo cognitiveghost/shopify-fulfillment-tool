@@ -20,13 +20,13 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 from gui.actions_handler import ActionsHandler
 from gui.client_settings_dialog import ArchivedClientsDialog
-from gui.components import ConfirmDialog, show_error, toast
+from gui.components import ConfirmDialog, ErrorBanner, show_error, toast
 from gui.components.commandbar import BarState
 from gui.file_handler import FileHandler
 from gui.log_buffer import ACTIVITY, EXECUTION
 from gui.log_entry import LogEntry
 from gui.log_handler import QtLogHandler
-from gui.results_bridge import normalize_column_settings
+from gui.results_bridge import normalize_column_settings, normalize_views
 from gui.selection_helper import SelectionHelper
 from gui.session_write_queue import (
     ANALYSIS_STATS,
@@ -356,8 +356,6 @@ class MainWindow(QMainWindow):
                 # Disable report buttons until new analysis
                 if hasattr(self, "results_bridge"):
                     self.ui_manager.set_export_enabled(False)
-                if hasattr(self, "add_product_button_tab2"):
-                    self.add_product_button_tab2.setEnabled(False)
 
                 self.log_activity("Client", f"Switched to CLIENT_{client_id}")
             else:
@@ -658,9 +656,10 @@ class MainWindow(QMainWindow):
         t1 = time.perf_counter()
         shopify_config = self.profile_manager.load_shopify_config(client_id)
         client_config = self.profile_manager.load_client_config(client_id) or {}
-        column_settings = normalize_column_settings(
-            (client_config.get("ui_settings") or {}).get("results_columns")
-        )
+        ui = client_config.get("ui_settings") or {}
+        column_settings = normalize_column_settings(ui.get("results_columns"))
+        # By client: a slow read for the last one must not show under this one.
+        self._client_views = {**getattr(self, "_client_views", {}), client_id: normalize_views(ui.get("results_views"))}
         t2 = time.perf_counter()
         timings = {"flush_ms": round((t1 - t0) * 1000), "read_ms": round((t2 - t1) * 1000)}
         return shopify_config, column_settings, timings
@@ -918,6 +917,7 @@ class MainWindow(QMainWindow):
             # No reset here: on_client_changed already reset the session state.
             self.load_client_config(client_id, reset=False)
             self.results_bridge.set_column_settings(column_settings)
+            self.results_bridge.set_views(getattr(self, "_client_views", {}).get(client_id, []))
 
             # Update session browser to show this client's sessions
             self.session_browser.set_client(client_id, auto_refresh=False)
@@ -1005,9 +1005,37 @@ class MainWindow(QMainWindow):
         QThreadPool.globalInstance().start(worker)
 
     def _write_results_columns(self, client_id: str, settings: dict):
-        config = self.profile_manager.load_client_config(client_id) or {}
-        config.setdefault("ui_settings", {})["results_columns"] = settings
-        self.profile_manager.save_client_config(client_id, config)
+        def apply(config):
+            config.setdefault("ui_settings", {})["results_columns"] = settings
+
+        # Raises on an unreadable file rather than saving an empty one over it.
+        self.profile_manager.modify_client_config(client_id, apply)
+
+    def change_results_view(self, name: str, view: dict | None):
+        """Save or delete one of the client's filter views, off the UI thread."""
+        client_id = self.current_client_id
+        if not client_id:
+            return
+        worker = Worker(
+            lambda: (client_id, self.profile_manager.update_results_view(client_id, name, view))
+        )
+        worker.signals.result.connect(self._show_saved_views)
+
+        def failed(error):
+            logger.warning(f"The view wasn't saved: {error[1]}")
+            self.results_bridge.raise_toast(
+                _("The view wasn't saved. Check the connection to the server and try again."),
+                undoable=False,
+            )
+
+        worker.signals.error.connect(failed)
+        self._views_save_worker = worker  # see _client_load_worker for why
+        QThreadPool.globalInstance().start(worker)
+
+    def _show_saved_views(self, result):
+        client_id, views = result
+        if client_id == self.current_client_id:
+            self.results_bridge.set_views(views)
 
     def push_tag_categories(self):
         """The profile's tag vocabulary, for the pane's "+ Tag" menu."""
@@ -1056,7 +1084,10 @@ class MainWindow(QMainWindow):
             logger.debug("No active session - skipping save_session_state")
             return
 
-        if self.analysis_results_df is None or self.analysis_results_df.empty:
+        # No rows is a result too: every order excluded (memory, history and the
+        # packing lists follow it). No columns is no analysis at all.
+        df = self.analysis_results_df
+        if df is None or "Order_Number" not in df.columns:
             logger.debug("No analysis data to save - skipping save_session_state")
             return
 
@@ -1077,6 +1108,7 @@ class MainWindow(QMainWindow):
             return
         except Exception:
             logger.exception("Failed to save session state")
+            self._unsaved_change = str(self.session_path)
             show_error(
                 self,
                 _("Your last change wasn't saved"),
@@ -1084,6 +1116,13 @@ class MainWindow(QMainWindow):
                   "everything on screen. Details are in Logs."),
             )
             return
+
+        # The whole frame is on disk now, so it holds the change that failed.
+        if getattr(self, "_unsaved_change", None) == str(self.session_path):
+            self._unsaved_change = None
+            banner = ErrorBanner.for_window(self)
+            if banner is not None and banner.headline() == _("Your last change wasn't saved"):
+                banner.dismiss()
 
         # One snapshot for every job: they run later, on the queue's thread,
         # and never read the window.
@@ -1173,7 +1212,22 @@ class MainWindow(QMainWindow):
             submit_or_run(getattr(self, "write_queue", None), session_path, kind, withdraw)
             if hasattr(self, "session_browser"):
                 self.session_browser.mark_dirty()
-        toast(self, out_of_date_message(unstarted, started), role="info")
+        if started:
+            self._warn_lists_being_packed(started)
+        if unstarted:
+            # Beside the edit's own notice, which keeps its Undo.
+            self.results_bridge.attach_note(
+                out_of_date_message(unstarted, []), lambda text: toast(self, text, role="info")
+            )
+
+    def _warn_lists_being_packed(self, names: list[str]) -> None:
+        """Stays until dismissed: someone is packing the old contents now."""
+        banner = ErrorBanner.for_window(self)
+        headline = _("Check with the packer")
+        if banner is None or banner.isHidden() or banner.headline() != headline:
+            self._lists_being_packed = set()
+        self._lists_being_packed |= set(names)
+        show_error(self, headline, out_of_date_message([], sorted(self._lists_being_packed)))
 
     def _on_session_write_failed(self, session_path: str, kind: str) -> None:
         """A background write failed (logged by the queue). On the GUI thread."""
@@ -1215,6 +1269,7 @@ class MainWindow(QMainWindow):
         # Before the read: a write landing between the two makes the next
         # save refuse needlessly, never overwrite (ADR 0011).
         self._state_stamp = session_state.state_stamp(session_path)
+        self._unsaved_change = None
 
         # Priority 1: Try loading from current_state.pkl
         pickle_error = None
@@ -1334,6 +1389,7 @@ class MainWindow(QMainWindow):
         self.analysis_stats = None
         self.lot_table = None
         self._state_stamp = None
+        self._unsaved_change = None
         self._list_fingerprints = {}
         self.orders_file_path = None
         self.stock_file_path = None
@@ -1410,6 +1466,7 @@ class MainWindow(QMainWindow):
             if session_info:
                 self._restore_session_inputs(session_path)
                 self._state_stamp = scratch._state_stamp
+                self._unsaved_change = None
 
                 if loaded:
                     self.analysis_results_df = scratch.analysis_results_df
