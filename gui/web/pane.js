@@ -324,6 +324,9 @@ function paneAdd(o) {
   });
   input.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
+    // Focus moves to a button below: the same press must not click it too.
+    e.preventDefault();
+    if (e.repeat) return;
     if (state.add.sku) return submitAdd();
     const first = document.getElementById("add-hits").querySelector(".add-hit");
     if (first) first.click();
@@ -394,6 +397,8 @@ function renderAddFoot(host = document.getElementById("add-foot")) {
   input.addEventListener("change", () => set(Number(input.value)));
   input.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
+    e.preventDefault();
+    if (e.repeat) return;
     add.qty = Math.min(9999, Math.max(1, Math.trunc(Number(input.value)) || 1));
     submitAdd();
   });
@@ -549,6 +554,7 @@ function openQtyMenu(anchor, order, index, sku, current) {
   input.setAttribute("aria-label", t("Quantity"));
   input.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
+    e.preventDefault();
     const n = input.value.trim() === "" ? NaN : Number(input.value);
     closePaneMenus();
     if (Number.isInteger(n) && n >= 1 && n !== own && state.bridge) {

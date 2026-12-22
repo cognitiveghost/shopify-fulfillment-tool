@@ -1281,11 +1281,16 @@ class ActionsHandler(QObject):
             "stock_csv_delimiter"
         )
 
+        # SKUs as text, as the analysis reads them: "0042" is not "42".
+        mappings = self.mw.active_profile_config.get("column_mappings", {})
+        sku_dtype = {"SKU": str, **core._get_sku_dtype_dict(mappings, "stock")}
+
         # Load raw stock file
         stock_df = pd.read_csv(
             self.mw.stock_file_path,
             delimiter=resolve_delimiter(self.mw.stock_file_path, setting, "stock"),
             encoding="utf-8-sig",
+            dtype=sku_dtype,
         )
         self.log.info(f"Loaded stock data: {len(stock_df)} rows")
 
@@ -1354,10 +1359,12 @@ class ActionsHandler(QObject):
                 sku = row.get("SKU")
                 stock_qty = row.get("Stock", 0)
                 if pd.notna(sku) and pd.notna(stock_qty):
+                    # One row per lot: a SKU's stock is their sum.
+                    key = str(sku).strip()
                     try:
-                        live_stock[str(sku).strip()] = int(stock_qty)
+                        live_stock[key] = live_stock.get(key, 0) + int(stock_qty)
                     except (ValueError, TypeError):
-                        live_stock[str(sku).strip()] = 0
+                        live_stock.setdefault(key, 0)
             self.log.info(
                 f"Loaded base stock for {len(live_stock)} SKUs from stock file"
             )
@@ -1528,6 +1535,9 @@ class ActionsHandler(QObject):
                 "sku": str(sku),
                 "position": len(self.mw.analysis_results_df) - 1,
                 "added_at": added_at,
+                "status_after": str(
+                    self.mw.analysis_results_df["Order_Fulfillment_Status"].iloc[-1]
+                ),
             },
             rows_before,
         )

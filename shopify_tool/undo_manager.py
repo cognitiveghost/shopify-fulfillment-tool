@@ -20,6 +20,7 @@ from typing import Any, ClassVar
 import pandas as pd
 
 from shared.atomic_write import atomic_write_json
+from shopify_tool import stock_ledger
 from shopify_tool.stock_ledger import with_stock_left
 
 LEGACY_HISTORY_FILE = "operations_history.json"
@@ -492,10 +493,21 @@ class UndoManager:
             or row.get("Source") != "Manual"
         ):
             return False
+        order = str(params["order_number"]).strip()
+        ids = df["Order_Number"].astype(str).str.strip()
+        now = df.loc[ids == order, "Order_Fulfillment_Status"]
+        # Changed since the add (a hold, a mark, another PC): that choice stands.
+        untouched = (now == params.get("status_after")).all()
         self.main_window.analysis_results_df = df.drop(df.index[position]).reset_index(drop=True)
-        if not self._restore_statuses_by_position(affected_rows_before):
-            self.main_window.analysis_results_df = df
-            return False
+        if untouched:
+            held = self.main_window.analysis_results_df.copy()
+            if not self._restore_statuses_by_position(affected_rows_before):
+                self.main_window.analysis_results_df = df
+                return False
+            # Another order may have taken the stock since: never oversell.
+            restored = self.main_window.analysis_results_df
+            if stock_ledger.is_fulfillable(restored, order) and stock_ledger.shortfall(restored, order):
+                self.main_window.analysis_results_df = held
         self._forget_manual_addition(params.get("added_at"))
         return True
 

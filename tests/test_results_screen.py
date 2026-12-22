@@ -283,6 +283,12 @@ class _Profiles:
         self.saved += 1
         return True
 
+    def modify_client_config(self, client_id, apply):
+        config = self.load_client_config(client_id)
+        apply(config)
+        self.save_client_config(client_id, config)
+        return config
+
     def load_shopify_config(self, client_id):
         return {"tag_categories": {}}
 

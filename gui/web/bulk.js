@@ -282,10 +282,14 @@ function renderTagPicker(host, opts) {
       list.append(create);
     }
   };
-  input.addEventListener("input", draw);
+  input.addEventListener("input", () => {
+    draw();
+    if (opts.onType) opts.onType();
+  });
   input.addEventListener("keydown", (e) => {
     const query = input.value.trim();
     if (e.key !== "Enter" || !query) return;
+    e.preventDefault();
     const same = all.find((tag) => tag.toLowerCase() === query.toLowerCase());
     if (same) list.querySelector('[data-tag="' + CSS.escape(same) + '"]').click();
     else opts.onCreate(query);
@@ -365,6 +369,12 @@ function openBulkPopover(opts) {
 
   const pick = (value, row) => {
     bulkPicked = value;
+    if (value === null && opts.fill) {
+      for (const other of list.querySelectorAll(".bulk-row")) other.classList.remove("picked");
+      verb.textContent = opts.prompt || "";
+      verb.disabled = true;
+      return;
+    }
     if (row) {
       for (const other of list.querySelectorAll(".bulk-row")) other.classList.remove("picked");
       row.classList.add("picked");
@@ -427,6 +437,8 @@ function openTagPopover(mode) {
         inputId: "bulk-new-tag",
         on: (tag) => (badge.counts.get(tag) || 0) === n,
         onPick,
+        // A pick that has scrolled out of the search must not stay armed.
+        onType: () => onPick(null),
         onCreate: (tag) => {
           const keys = bulkKeys;
           closeBulkPopover();

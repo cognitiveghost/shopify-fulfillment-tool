@@ -457,11 +457,10 @@ class SiteBrowserWindow(QWidget):
         if not dialog.exec() or self._released:
             return
         try:
-            latest = self.profile_manager.load_client_config(self.client_id)
-            if latest is None:
-                raise RuntimeError("client config unreadable")
-            updated = client_sites.with_site_links(latest, dialog.links())
-            self.profile_manager.save_client_config(self.client_id, updated)
+            links = dialog.links()
+            updated = self.profile_manager.modify_client_config(
+                self.client_id, lambda config: client_sites.with_site_links(config, links)
+            )
         except Exception:
             logger.exception("Saving site addresses for CLIENT_%s", self.client_id)
             show_error(

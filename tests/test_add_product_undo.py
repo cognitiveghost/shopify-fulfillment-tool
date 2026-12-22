@@ -48,7 +48,8 @@ def session(tmp_path):
     manager.record_operation(
         "add_product",
         "Added 9x C to order #1",
-        {"order_number": "#1", "sku": "C", "position": 3, "added_at": "t1"},
+        {"order_number": "#1", "sku": "C", "position": 3, "added_at": "t1",
+         "status_after": "Not Fulfillable"},
         before[before["Order_Number"] == "#1"],
     )
     return window, tmp_path
@@ -87,3 +88,38 @@ def test_a_typed_tag_is_capitals_unless_the_name_exists(typed, stored):
         )
     )
     assert ActionsHandler._tag_name(handler, typed) == stored
+
+
+def test_undo_keeps_a_status_changed_after_the_add(session):
+    window, _ = session
+    df = window.analysis_results_df
+    df.loc[df["Order_Number"] == "#1", "Order_Fulfillment_Status"] = "Fulfillable"
+    manager = UndoManager(window)
+    ok, message = manager.undo()
+    assert ok, message
+    assert set(window.analysis_results_df["Order_Fulfillment_Status"]) == {"Fulfillable"}
+
+
+def test_undo_never_oversells_stock_taken_since_the_add(session):
+    window, _ = session
+    df = window.analysis_results_df
+    df.loc[df["SKU"] == "A", "Stock"] = 1  # only #2's line can be covered now
+    manager = UndoManager(window)
+    ok, message = manager.undo()
+    assert ok, message
+    rows = window.analysis_results_df
+    assert set(rows.loc[rows["Order_Number"] == "#1", "Order_Fulfillment_Status"]) == {
+        "Not Fulfillable"
+    }
+
+
+def test_a_column_save_on_an_unreadable_config_writes_nothing(tmp_path):
+    from shopify_tool.profile_manager import ProfileManager, ProfileManagerError
+
+    manager = ProfileManager(base_path=str(tmp_path))
+    manager.create_client_profile("M", "M Cosmetics")
+    path = manager.clients_dir / "CLIENT_M" / "client_config.json"
+    path.write_text("{not json", encoding="utf-8")
+    with pytest.raises(ProfileManagerError):
+        manager.modify_client_config("M", lambda config: None)
+    assert path.read_text(encoding="utf-8") == "{not json"
