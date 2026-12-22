@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from shared.atomic_write import atomic_write_json
+from shopify_tool.session_lifecycle import last_activity
 
 logger = logging.getLogger("ShopifyToolLogger")
 
@@ -91,6 +92,13 @@ def session_input_path(session_path, kind: str, info: dict | None = None) -> Pat
         name = info[key]
     path = session / "input" / name
     return path if path.is_file() else None
+
+
+def _written_since_listing(info: dict, listed: dict | None) -> bool:
+    """Whether the session file shows later activity than the listing did."""
+    now_at = last_activity(info)
+    listed_at = last_activity(listed) if listed else None
+    return now_at is not None and listed_at is not None and now_at > listed_at
 
 
 class SessionManagerError(Exception):
@@ -433,6 +441,20 @@ class SessionManager:
             return None
         return [e for e in entries if isinstance(e, dict)]
 
+    def recorded_orders_hashes(self, client_id: str, except_session: str = "") -> set[str]:
+        """The orders file hashes this client's other sessions recorded.
+
+        One read of the session index and no locks: the Setup page asks this on
+        the UI thread. A stale or missing index costs a warning, nothing else.
+        """
+        entries = self._read_index(self.sessions_root / f"CLIENT_{client_id.upper()}") or []
+        return {
+            digest
+            for entry in entries
+            if entry.get("session_name") != except_session
+            for digest in entry.get("orders_hashes") or ()
+        }
+
     def _listing(self, client_sessions_dir: Path) -> dict[str, float]:
         """{folder name: st_mtime} for every session folder, from one listing.
 
@@ -677,6 +699,11 @@ class SessionManager:
 
         client_sessions_dir = self.sessions_root / f"CLIENT_{client_id.upper()}"
         applied = {}
+        # What the caller decided from: the index, as listing the client left it.
+        listed = {
+            e.get("session_name"): e
+            for e in self._read_index(client_sessions_dir) or []
+        }
 
         for session_name, status in updates.items():
             if status not in self.VALID_STATUSES:
@@ -688,6 +715,13 @@ class SessionManager:
                     session_info = self.get_session_info(str(session_path_obj))
                     if not session_info:
                         logger.warning(f"Skipping missing session: {session_path_obj}")
+                        continue
+                    # An archive was decided from the listing; the session may
+                    # have been worked on since (Packing Tool writes this file).
+                    if status == "archived" and _written_since_listing(
+                        session_info, listed.get(session_name)
+                    ):
+                        logger.info(f"Not archiving {session_name}: written to since it was listed")
                         continue
                     session_info["status"] = status
                     session_info["status_updated_at"] = datetime.now().astimezone().isoformat()
@@ -966,43 +1000,6 @@ class SessionManager:
         """
         return self.get_barcodes_dir(session_path) / packing_list_name
 
-
-    def delete_session(self, session_path: str) -> bool:
-        """Delete a session directory.
-
-        WARNING: This permanently deletes all session data.
-
-        Args:
-            session_path (str): Full path to session directory
-
-        Returns:
-            bool: True if deleted successfully
-
-        Raises:
-            SessionManagerError: If deletion fails
-        """
-        session_path_obj = Path(session_path).resolve()
-
-        try:
-            session_path_obj.relative_to(self.sessions_root.resolve())
-        except ValueError:
-            raise SessionManagerError(
-                f"Refusing to delete path outside sessions root: {session_path}"
-            )
-
-        if not session_path_obj.exists():
-            logger.warning(f"Session not found for deletion: {session_path}")
-            return False
-
-        try:
-            import shutil
-            shutil.rmtree(session_path_obj)
-            logger.info(f"Session deleted: {session_path}")
-            return True
-
-        except Exception as e:
-            logger.exception("Failed to delete session")
-            raise SessionManagerError(f"Failed to delete session: {e}")
 
     def calculate_session_statistics(self, session_path: str) -> dict:
         """Calculate session statistics by scanning session directory.

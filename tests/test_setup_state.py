@@ -9,8 +9,11 @@ from gui.setup_state import (
     MemoryFacts,
     RunFacts,
     SessionFacts,
+    finding_line,
+    finding_problem,
     setup_state,
 )
+from shopify_tool import preflight
 
 NOW = datetime(2026, 9, 30, 15, 0).astimezone()
 OPENED = datetime(2026, 9, 30, 14, 2).astimezone()
@@ -405,3 +408,71 @@ def test_empty_memory_does_not_cover_a_missing_stock_file():
     state = make_state(memory=empty, stock=FileSlot("stock"))
     assert state["run"]["enabled"] is False
     assert state["files"]["stock"]["badge"] == "Missing"
+
+
+# --- the export check ----------------------------------------------------------
+
+
+def _warned():
+    slot = loaded("orders")
+    slot.set_warnings(
+        [preflight.Finding(preflight.WARNING, preflight.BAD_QUANTITY, 7, (3, 4, 5, 6, 9))]
+    )
+    return slot
+
+
+def test_warnings_hold_the_run_until_continue_anyway():
+    slot = _warned()
+    state = make_state(orders=slot)
+    card = state["files"]["orders"]
+    assert card["warnings"] == [
+        "Lines with a quantity that is not a number: 7 (rows 3, 4, 5, 6, 9, …)"
+    ]
+    assert card["needs_ack"] is True
+    assert state["run"]["enabled"] is False
+    assert "Continue anyway" in state["summary"]["reason"]
+
+    slot.acknowledge()
+    state = make_state(orders=slot)
+    assert state["files"]["orders"]["needs_ack"] is False
+    assert state["files"]["orders"]["warnings"]  # still on screen
+    assert state["run"]["enabled"] is True
+
+
+def test_a_new_file_forgets_the_last_files_answer():
+    slot = _warned()
+    slot.acknowledge()
+    slot.set_loaded("/d/other.csv", rows=1, keys=1)
+    assert slot.findings == [] and slot.acknowledged is False
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        preflight.EMPTY_FILE,
+        preflight.DUPLICATE_COLUMNS,
+        preflight.NO_ORDER_NUMBERS,
+        preflight.LOOKS_LIKE_STOCK,
+    ],
+)
+def test_every_error_has_its_own_plain_words(code):
+    title, text, _page = finding_problem(preflight.Finding(preflight.ERROR, code, columns=("Name",)))
+    assert title and text
+    assert "_" not in title + text
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        preflight.BAD_QUANTITY,
+        preflight.NON_POSITIVE_QUANTITY,
+        preflight.EMPTY_ORDER_NUMBER,
+        preflight.ALREADY_LOADED,
+        preflight.STALE_EXPORT,
+        preflight.NO_USABLE_LINES,
+        preflight.DUPLICATE_LINES,
+    ],
+)
+def test_every_warning_has_its_own_plain_words(code):
+    line = finding_line(preflight.Finding(preflight.WARNING, code, 2, (2, 3)))
+    assert line and "_" not in line

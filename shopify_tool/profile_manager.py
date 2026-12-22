@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 from shared.atomic_write import atomic_write_json
+from shared.file_lock import FileLockError, locked_file
 from shared.logger import setup_logging
 from shared.server_connection import resolve_server_path, test_path_reachable
 from shopify_tool.profile_migrations import (
@@ -48,6 +49,8 @@ logger = logging.getLogger("ShopifyToolLogger")
 class ProfileManagerError(Exception):
     """Base exception for ProfileManager errors."""
 
+
+INVENTORY_LOCK_TIMEOUT = 10.0  # seconds a PC waits for another's memory write
 
 class NetworkError(ProfileManagerError):
     """Raised when file server is not accessible."""
@@ -537,12 +540,10 @@ class ProfileManager:
             }
 
             config_path = client_dir / "client_config.json"
-            with open(config_path, "w", encoding="utf-8") as f:
-                json.dump(client_config, f, indent=2)
+            atomic_write_json(config_path, client_config, indent=2)
 
             shopify_config_path = client_dir / "shopify_config.json"
-            with open(shopify_config_path, "w", encoding="utf-8") as f:
-                json.dump(shopify_config, f, indent=2)
+            atomic_write_json(shopify_config_path, shopify_config, indent=2)
 
             # Create session directory
             session_client_dir = self.sessions_dir / f"CLIENT_{client_id}"
@@ -900,13 +901,37 @@ class ProfileManager:
 
     # --- Set/Bundle Management Methods ---
 
+    @contextlib.contextmanager
+    def _inventory_file_lock(self, client_id: str):
+        """One PC at a time between reading and writing a client's memory.
+
+        A sidecar file, because the config itself is replaced by rename.
+
+        Raises:
+            ProfileManagerError: If the lock is not free within
+                INVENTORY_LOCK_TIMEOUT. The
+                memory on disk is left as it was.
+        """
+        client_dir = self.clients_dir / f"CLIENT_{client_id.upper()}"
+        try:
+            with (
+                open(client_dir / "shopify_config.json.lock", "a+") as handle,
+                locked_file(handle, timeout=INVENTORY_LOCK_TIMEOUT),
+            ):
+                yield
+        except (FileLockError, OSError) as e:
+            raise ProfileManagerError(
+                f"Inventory memory was not updated for CLIENT_{client_id}; the previous "
+                f"memory is kept: {e}"
+            ) from e
+
     def save_inventory_memory(
         self,
         client_id: str,
         stock_dict: dict,
-        config: dict | None = None,
         names_dict: dict | None = None,
         session: str | None = None,
+        only_if_session: str | None = None,
     ) -> bool:
         """Persist final stock snapshot to shopify_config inventory_memory section.
 
@@ -920,6 +945,9 @@ class ProfileManager:
         Args:
             session: Name of the session whose state this snapshot is. Only
                 that session may later rewrite memory from its edits.
+            only_if_session: Write only while memory still belongs to this
+                session. Checked under the lock, so another PC's run between
+                the caller's own check and this write is not overwritten.
             names_dict: Optional {sku: warehouse_display_name}. When omitted,
                 the previously-saved names are left untouched (so a caller
                 that only has quantities on hand doesn't wipe out names saved
@@ -932,15 +960,21 @@ class ProfileManager:
             )
             return False
 
-        # ponytail: read-modify-write; ceiling is concurrent PC writes can still clobber
-        # enabled between load and save. Upgrade: hold file lock across load+save.
-        # Pass config to skip the extra disk read when the caller already holds it.
-        # Under the write lock: this runs on the session write queue's thread, and
-        # a Settings or Setup-page save landing between its load and its save
-        # would otherwise be reverted by it (AUDIT-07-H2).
-        with self._config_write_lock:
+        # The file lock holds off another PC's memory write between this load and
+        # its save; the thread lock holds off this PC's Settings and Setup-page
+        # saves (AUDIT-07-H2). The file is read again inside both locks.
+        with self._inventory_file_lock(client_id), self._config_write_lock:
+            self._config_cache.pop(f"{self.base_path}::shopify_{client_id.upper()}", None)
+            config = self.load_shopify_config(client_id)
             if config is None:
-                config = self.load_shopify_config(client_id) or {}
+                raise ProfileManagerError(f"Shopify config not found: CLIENT_{client_id}")
+            owner = (config.get("inventory_memory") or {}).get("session")
+            if only_if_session is not None and owner != only_if_session:
+                logger.info(
+                    f"Inventory memory now belongs to {owner!r}; not rewriting it "
+                    f"from {only_if_session}"
+                )
+                return False
             # Use update() so enabled (and any future keys) come from the freshly loaded config
             config.setdefault("inventory_memory", {})
             from .csv_utils import normalize_sku

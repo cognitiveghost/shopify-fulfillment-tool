@@ -241,7 +241,7 @@ def test_the_age_is_short_and_its_title_carries_the_stamp():
 
 
 def test_the_age_warns_before_the_auto_archive():
-    r = row(status="completed", lists=1, done=1, age=26 * D)
+    r = row(status="completed", lists=1, done=1, age=26 * D, idle=26 * D)
     assert r["age"] == "26 d"
     assert r["age_warn"] is True
     assert r["age_title"].endswith(" · Archives in 4 d")

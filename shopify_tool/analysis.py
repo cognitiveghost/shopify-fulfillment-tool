@@ -381,6 +381,8 @@ def _clean_and_prepare_data(
             # Lines above the first order number stay visible as one blocked
             # order instead of vanishing in a groupby (AUDIT-01-9).
             logger.warning(f"{int(orphans.sum())} order lines have no order number")
+            # An all-numeric column is a float one here, and takes no text.
+            orders_df["Order_Number"] = orders_df["Order_Number"].astype(object)
             orders_df.loc[orphans, "Order_Number"] = NO_ORDER_NUMBER
 
     # Shopify writes order-level fields on an order's first line only. Fill

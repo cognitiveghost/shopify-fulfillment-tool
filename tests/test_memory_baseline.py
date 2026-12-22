@@ -39,7 +39,7 @@ class MemoryProfile:
     def get_client_directory(self, _cid):
         return self.client_dir
 
-    def save_inventory_memory(self, _cid, stock_dict, config=None, names_dict=None, session=None):
+    def save_inventory_memory(self, _cid, stock_dict, config=None, names_dict=None, session=None, only_if_session=None):
         self.memory["skus"] = dict(stock_dict)
         self.memory["session"] = session
         return True
