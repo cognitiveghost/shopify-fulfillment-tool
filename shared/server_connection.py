@@ -209,6 +209,8 @@ class ConnectionSettingsDialog(QDialog):
 
         buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
         set_button_role(buttons.button(QDialogButtonBox.Save), "primary")
+        buttons.button(QDialogButtonBox.Save).setText(_("Save"))
+        buttons.button(QDialogButtonBox.Cancel).setText(_("Cancel"))
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
