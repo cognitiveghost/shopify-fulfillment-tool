@@ -74,7 +74,7 @@ def test_warning_names_duplicates_and_missing():
 def test_warning_caps_long_lists():
     result = {"duplicate_refs": [], "missing_refs": [str(i) for i in range(1, 9)]}
     assert reference_run_warning(result) == (
-        "Check before printing: no page for REF 1, 2, 3, 4, 5 (+3 more).")
+        "Check before printing: no page for REF 1, 2, 3, 4, 5 and 3 more.")
 
 
 def test_no_warning_for_a_clean_run():
