@@ -77,3 +77,30 @@ def test_require_text_keeps_the_verb_off_until_the_exact_text_is_typed(qapp):
     assert dialog.verb_button.isEnabled()  # stripped
     dialog.confirm_input.setText("XY")
     assert not dialog.verb_button.isEnabled()
+
+
+def test_cancel_is_in_the_chosen_language(qtbot):
+    from shared import i18n
+
+    i18n.set_language("bg", [i18n.SHARED_LOCALES / "bg.json"])
+    try:
+        dialog = ConfirmDialog(None, title="t", body="b", verb="Изтрий")
+        qtbot.addWidget(dialog)
+        assert dialog.cancel_button.text() == "Отказ"
+    finally:
+        i18n.set_language("en", [])
+
+
+def test_qt_own_buttons_follow_the_language(qtbot):
+    from shared import i18n
+
+    i18n.set_language("bg", [i18n.SHARED_LOCALES / "bg.json"])
+    try:
+        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        qtbot.addWidget(box)
+        assert box.button(QDialogButtonBox.StandardButton.Close).text().replace("&", "") != "Close"
+    finally:
+        i18n.set_language("en", [])
+    english = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+    qtbot.addWidget(english)
+    assert english.button(QDialogButtonBox.StandardButton.Close).text().replace("&", "") == "Close"

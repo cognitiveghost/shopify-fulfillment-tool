@@ -59,11 +59,11 @@ class LanguageSegment(QFrame):
 
 
 def switch_language(window: QWidget, settings: QSettings, code: str) -> bool:
-    settings.setValue("language", code)
     if not update_flow.ask(window, title=_("Restart to switch language?"),
                            body=_("The new language applies after a restart."),
                            verb=_("Restart now")):
-        return False
+        return False  # Cancel cancels: the next start keeps the old language
+    settings.setValue("language", code)
     on_quit(relaunch_argv())
     if not window.close():  # vetoed: a later, ordinary close must not restart
         cancel()

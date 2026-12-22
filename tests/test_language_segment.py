@@ -51,14 +51,14 @@ def test_switch_saves_and_restarts_on_accept(qtbot, settings, monkeypatch):
     relaunch._reset()
 
 
-def test_switch_cancel_keeps_the_choice_for_next_start(qtbot, settings, monkeypatch):
+def test_switch_cancel_changes_nothing(qtbot, settings, monkeypatch):
     relaunch._reset()
     window = QWidget()
     qtbot.addWidget(window)
     window.show()
     monkeypatch.setattr(update_flow, "ask", lambda w, **kw: False)
     assert switch_language(window, settings, "bg") is False
-    assert settings.value("language") == "bg"
+    assert settings.value("language") is None
     assert relaunch.pending() is None
     assert window.isVisible()
 

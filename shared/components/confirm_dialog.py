@@ -59,6 +59,8 @@ class ConfirmDialog(QDialog):
         self.cancel_button = self.buttons.addButton(
             QDialogButtonBox.StandardButton.Cancel
         )
+        # Qt's own button texts stay English: no Qt translator is installed.
+        self.cancel_button.setText(_("Cancel"))
         self.verb_button = QPushButton(verb, self)
         self.buttons.addButton(self.verb_button, QDialogButtonBox.ButtonRole.AcceptRole)
         apply_dialog_button_roles(self.buttons)
