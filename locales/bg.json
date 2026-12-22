@@ -186,7 +186,7 @@
   "Choose courier": "Избери куриер",
   "Choose file…": "Избери файл…",
   "Choose folder…": "Избери папка…",
-  "Choose the Speedy label PDFs.": "Избери PDF файловете с етикети на Speedy.",
+  "Choose the courier label PDFs.": "Избери PDF файловете с етикети на куриера.",
   "Choose the labels PDF and mapping CSV.": "Избери PDF с етикетите и CSV със съпоставянето.",
   "Choose the labels PDF.": "Избери PDF с етикетите.",
   "Choose the mapping CSV.": "Избери CSV със съпоставянето.",
@@ -357,7 +357,7 @@
   "Fix rule {number}": "Поправете правило {number}",
   "Fix rule “{name}”": "Поправете правило “{name}”",
   "Fix set “{sku}”": "Поправете комплект “{sku}”",
-  "Fix the Speedy label PDFs to process.": "Поправи PDF файловете с етикети на Speedy, за да ги обработиш.",
+  "Fix the courier label PDFs to process.": "Поправи PDF файловете с етикети на куриера, за да ги обработиш.",
   "Fix the data before this ships": "Поправете данните, преди да се изпрати",
   "Fix the labels PDF to process.": "Поправи PDF с етикетите, за да го обработиш.",
   "Fix the mapping CSV to process.": "Поправи CSV със съпоставянето, за да го обработиш.",
@@ -827,7 +827,7 @@
   "Select every order shown": "Избери всички показани поръчки",
   "Select every session shown": "Избери всички показани сесии",
   "Select order {number}": "Избери поръчка {number}",
-  "Select the Speedy label PDFs": "Изберете PDF файловете с етикети на Speedy",
+  "Select the courier label PDFs": "Изберете PDF файловете с етикети на куриера",
   "Select the labels PDF": "Изберете PDF с етикетите",
   "Select the mapping CSV": "Изберете CSV със съпоставянето",
   "Select the output folder": "Изберете папка за резултатите",
@@ -1217,9 +1217,9 @@
     "{count} страница",
     "{count} страници"
   ],
-  "{count} page has no реф1 and was left as it was: {pages}.": [
-    "{count} страница няма реф1 и е оставена без промяна: {pages}.",
-    "{count} страници нямат реф1 и са оставени без промяна: {pages}."
+  "{count} page has no clear reference and was left as it was: {pages}.": [
+    "{count} страница няма ясен референтен номер и е оставена без промяна: {pages}.",
+    "{count} страници нямат ясен референтен номер и са оставени без промяна: {pages}."
   ],
   "{count} row": [
     "{count} ред",

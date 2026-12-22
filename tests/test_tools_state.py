@@ -254,8 +254,8 @@ def test_speedy_reasons():
     def speedy(**over):
         return make_state(reference=reference(mode="speedy", csv=None, **over))["reference"]
 
-    assert speedy(pdf=None)["reason"] == "Choose the Speedy label PDFs."
-    assert speedy(pdf=BAD_PDF)["reason"] == "Fix the Speedy label PDFs to process."
+    assert speedy(pdf=None)["reason"] == "Choose the courier label PDFs."
+    assert speedy(pdf=BAD_PDF)["reason"] == "Fix the courier label PDFs to process."
     assert speedy(pdf=BAD_PDF)["tone"] == "danger"
     assert speedy()["reason"] == "120 pages."
     assert speedy(result=SPEEDY_RESULT)["reason"] == "3 labels stamped."
@@ -263,7 +263,7 @@ def test_speedy_reasons():
 
 def test_speedy_warning_lists_no_ref_and_duplicate_pages():
     res = {**SPEEDY_RESULT, "no_ref": [("a.pdf", 2)], "duplicates": [("b.pdf", 1), ("b.pdf", 2)]}
-    assert speedy_run_warning(res) == ("1 page has no реф1 and was left as it was: a.pdf p.2. "
+    assert speedy_run_warning(res) == ("1 page has no clear reference and was left as it was: a.pdf p.2. "
                                        "2 duplicate labels skipped: b.pdf p.1, b.pdf p.2.")
     assert make_state(reference=reference(mode="speedy", csv=None, result=res))["reference"]["tone"] == "warning"
     assert speedy_run_warning(SPEEDY_RESULT) is None

@@ -388,7 +388,7 @@ def _stamp_reference(out: pikepdf.Pdf, page: pikepdf.Page, ref: str) -> bool:
     except Exception:
         del out.pages[-1]
         raise
-    return _strip_dots(ref, width)[0] >= 2
+    return reference_fits(ref, width)
 
 
 def load_csv_mapping(csv_path: str) -> dict:
@@ -801,6 +801,11 @@ def _strip_dots(ref: str, page_width: float) -> tuple[int, bool]:
         return dots, False
     # The margins are the quiet zone here.
     return module_dots(modules, avail), True
+
+
+def reference_fits(ref: str, page_width: float) -> bool:
+    """Whether a strip of this width has room for the reference's bars."""
+    return _strip_dots(ref, page_width)[0] >= 2
 
 
 def create_reference_overlay(reference_number: str, page_width: float, page_height: float) -> BytesIO:

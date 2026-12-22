@@ -1,10 +1,14 @@
 """
-Speedy label processing for the Reference tool.
+Courier label processing for the Reference tool: Speedy, DHL and FedEx.
 
 Ports the owner's standalone script, docs/reference/speedy_ref_barcode.py (pymupdf), to pypdf and reportlab.
-Reads `реф1` and the parcel/waybill lines from the text layer, squeezes each Speedy label vertically (X stays at 100%
-so the tracking barcode still scans) and adds a Code128 REF strip. Geometry and patterns: spec §4.1 and §4.2 in
+Reads the reference (Speedy `реф1`, DHL and FedEx `REF:`) and the Speedy parcel/waybill lines from the text layer,
+squeezes each label vertically (X stays at 100% so the tracking barcode still scans) and adds a Code128 REF strip.
+A page whose reference is missing or unclear is copied unchanged and reported: a guessed one would put the wrong
+label on a parcel. Geometry and Speedy patterns: spec §4.1 and §4.2 in
 docs/superpowers/specs/2026-12-16-speedy-reference-labels-design.md.
+
+DHL and FedEx write no shipments rows. The DHL rules come from public descriptions, not from a real DHL label.
 """
 
 import logging
@@ -24,17 +28,49 @@ from shopify_tool.pdf_processor import (
     InvalidPDFError,
     check_strips,
     create_reference_overlay,
+    reference_fits,
     write_new_pdf,
 )
 
 logger = logging.getLogger(__name__)
 
-REF_RE = re.compile(r"реф\s*1\s*:\s*(#?[0-9]+)", re.IGNORECASE)
+# A reference: ASCII letters and digits (Code128 takes nothing else), joined by - . _ /
+_TOKEN = r"#?[A-Za-z0-9]+(?:[-._/][A-Za-z0-9]+)*"
+_SPACE = r"[^\S\n]*"  # never onto the next line: that is the next field
+# Speedy: `реф2:` may follow on the same line. A reference of digits may also sit on the line below.
+REF_RE = re.compile(
+    rf"реф\s*1\s*:(?:{_SPACE}({_TOKEN})(?![^\s,;])|\s*(#?[0-9]+))", re.IGNORECASE
+)
+# DHL and FedEx. The value must end the line or be followed by a phone number in brackets or another field:
+# "REF: ORDER 10234" is unclear and is not cut down to its first word.
+FIELD_REF_RE = re.compile(
+    rf"\bREF(?:{_SPACE}CODE)?{_SPACE}:{_SPACE}({_TOKEN})"
+    rf"(?={_SPACE}(?:$|\()|[^\S\n]+[A-Za-z]+:)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_PHONE_RE = re.compile(r"\d{3}[-.]\d{3}[-.]\d{4}")
+# What says a page is a FedEx or DHL label, so a "Ref:" on any other paper is not stamped.
+COURIER_RE = re.compile(r"TRK#|ORIGIN ID:|ACTWGT:|FEDEX|DHL|EXPRESS WORLDWIDE|WAYBILL", re.IGNORECASE)
 PARCEL_RE = re.compile(r"^(\d+ - \d{3} \d \d{3} \d{3} \d{3} \d - [\d ]+?)\s*$", re.MULTILINE)
 WAYBILL_RE = re.compile(r"([0-9]+)\s*от\s*([0-9]+)\s*на\s*([0-9](?: ?[0-9]){10})(?![0-9])")
 
 def normalise_ref(raw: str) -> str:
-    return raw if raw.startswith("#") else "#" + raw
+    """"123" reads as the order "#123". A reference that starts with a letter is printed as it is."""
+    return "#" + raw if raw[0].isdigit() else raw
+
+
+def find_reference(text: str) -> str | None:
+    """The label's reference, or None when there is none or it is unclear."""
+    speedy = REF_RE.search(text)
+    if speedy:
+        found = {speedy.group(1) or speedy.group(2)}
+    elif COURIER_RE.search(text):
+        found = {value for value in FIELD_REF_RE.findall(text) if not _PHONE_RE.fullmatch(value)}
+    else:
+        return None
+    # A digit is required: a word alone is a label's own text, not an order.
+    refs = {normalise_ref(value) for value in found if any(c.isdigit() for c in value)}
+    return refs.pop() if len(refs) == 1 else None
 
 
 def process_speedy_labels(
@@ -42,7 +78,7 @@ def process_speedy_labels(
     output_dir: str,
     progress_callback=None,
 ) -> dict:
-    """Squeeze each Speedy label that has a реф1 and add the REF strip, in pick order. Spec §4.3, §4.4."""
+    """Squeeze each label that has a reference and add the REF strip, in pick order. Spec §4.3, §4.4."""
     started = perf_counter()
     sources = []
     for p in pdf_paths:
@@ -54,6 +90,7 @@ def process_speedy_labels(
     total = sum(len(pages) for _, pages in sources)
     strip = STRIP_MM * MM
     ref_pages: dict[int, str] = {}
+    too_long: set[str] = set()
     writer = PdfWriter()
     seen_parcels: set[str] = set()
     shipments: dict[tuple[str, str], int] = {}
@@ -74,19 +111,19 @@ def process_speedy_labels(
             if parcel:
                 if parcel.group(1) in seen_parcels:
                     duplicates.append((name, page_no))
-                    logger.warning(f"Speedy duplicate parcel skipped: {name} page {page_no}")
+                    logger.warning(f"Duplicate parcel skipped: {name} page {page_no}")
                     continue
                 seen_parcels.add(parcel.group(1))
 
-            ref_match = REF_RE.search(text)
-            if not ref_match:
+            ref = find_reference(text)
+            if ref is None:
                 writer.add_page(page)
                 no_ref.append((name, page_no))
-                logger.warning(f"Speedy page without реф1 copied unchanged: {name} page {page_no}")
+                logger.warning(f"Label page without a clear reference copied unchanged: {name} page {page_no}")
                 continue
 
-            ref = normalise_ref(ref_match.group(1))
-            if page.rotation:  # Speedy labels are unrotated; pypdf warns when rotating a page outside a writer
+            if page.rotation:  # FedEx pages can be rotated; pypdf only turns a page that is in a writer
+                page = PdfWriter().add_page(page)
                 page.transfer_rotation_to_content()
             box = page.trimbox
             x0, y0, w, h = float(box.left), float(box.bottom), float(box.width), float(box.height)
@@ -94,7 +131,10 @@ def process_speedy_labels(
             out_page = writer.add_blank_page(w, h)
             out_page.merge_transformed_page(page, squeeze)
             out_page.merge_page(PdfReader(create_reference_overlay(ref, w, h)).pages[0])
-            ref_pages[len(writer.pages) - 1] = ref
+            if reference_fits(ref, w):
+                ref_pages[len(writer.pages) - 1] = ref
+            else:
+                too_long.add(ref)  # text only, so there is nothing to read back
             stamped += 1
 
             waybill = WAYBILL_RE.search(text)
@@ -110,7 +150,7 @@ def process_speedy_labels(
     if progress_callback:
         progress_callback(total, total, SAVING)
     stamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
-    out_path = write_new_pdf(out_dir / f"speedy_{stamp}_processed.pdf", made.getvalue())
+    out_path = write_new_pdf(out_dir / f"courier_{stamp}_processed.pdf", made.getvalue())
 
     return {
         "mode": "speedy",
@@ -123,5 +163,6 @@ def process_speedy_labels(
         "shipments": [(ref, waybill, parcels) for (ref, waybill), parcels in shipments.items()],
         "unreadable": sorted({ref_pages[i] for i in failed or []}),
         "unchecked": failed is None,
+        "too_long": sorted(too_long),
         "processing_time": perf_counter() - started,
     }
