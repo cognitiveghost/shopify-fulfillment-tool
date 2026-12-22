@@ -22,19 +22,17 @@ from shopify_tool.pdf_processor import (
 from shopify_tool.speedy_labels import (
     MM,
     PARCEL_RE,
-    REF_RE,
     WAYBILL_RE,
     find_reference,
-    normalise_ref,
     process_speedy_labels,
 )
 
 
 def test_ref_is_read_with_cyrillic_label_and_hash_added():
-    assert REF_RE.search("реф1: #110114056   реф2: Крем").group(1) == "#110114056"
-    assert normalise_ref(REF_RE.search("РЕФ 1 :123").group(1)) == "#123"
-    assert REF_RE.search("ref1: #123") is None
-    assert REF_RE.search("реф1: #١٢٣") is None  # Code128 cannot encode non-ASCII digits
+    assert find_reference("реф1: #110114056   реф2: Крем") == "#110114056"
+    assert find_reference("РЕФ 1 :123") == "#123"
+    assert find_reference("ref1: #123") is None
+    assert find_reference("реф1: #١٢٣") is None  # Code128 cannot encode non-ASCII digits
 
 
 def test_waybill_is_eleven_digits_grouped_or_not():
@@ -47,7 +45,7 @@ def test_waybill_is_eleven_digits_grouped_or_not():
 def test_synthetic_page_text_matches_all_three_patterns(speedy_pdf, tmp_path):
     path = speedy_pdf(tmp_path / "a.pdf", [{"n": 1, "m": 2}])
     text = pypdf.PdfReader(path).pages[0].extract_text()
-    assert REF_RE.search(text) and WAYBILL_RE.search(text) and PARCEL_RE.search(text)
+    assert find_reference(text) and WAYBILL_RE.search(text) and PARCEL_RE.search(text)
 
 
 def test_module_dots_is_whole_dots_and_at_most_4():
@@ -243,7 +241,12 @@ def test_every_stamped_ref_is_read_back(speedy_pdf, tmp_path):
     [
         ("реф1: #110114056   реф2: Крем", "#110114056"),
         ("реф1: AB12-7   реф2: Крем", "AB12-7"),
-        ("реф1:\n#123", "#123"),
+        ("реф1:\n#123", None),  # the next line is not the reference
+        ("реф1:\n1 от 1 на 6 300 000 000 5", None),
+        ("реф1:    реф2: Крем", None),
+        ("реф1: 10 234   реф2: Крем", None),
+        ("реф1: 10234, 10235", None),
+        ("реф1: 10234реф2: Крем", "#10234"),
         ("реф1:\nAB12", None),  # the next line is not the reference
         ("реф1: #ORDER 10234", None),
         ("реф1: EU2 10234   реф2: Крем", None),  # two parts: not cut to the first
@@ -251,7 +254,7 @@ def test_every_stamped_ref_is_read_back(speedy_pdf, tmp_path):
         ("реф1: 10234-В", None),
         ("реф1: 10234–5", None),
         ("реф1: 10234.", "#10234"),
-        ("реф1: 10234 Крем", "#10234"),  # as read before
+        ("реф1: 10234 Крем", None),
         ("TRK#\nACTWGT:\nREF: 10234\nREF: ORDER 10235", None),
         ("TRK#\nACTWGT:\nREF: 10234 (10235)", None),
         ("TRK#\nACTWGT:\nREF: (214) 555-1234", None),
@@ -309,3 +312,9 @@ def test_a_reference_too_long_for_bars_is_named(tmp_path):
     src = _field_pdf(tmp_path / "d.pdf", ["EXPRESS WORLDWIDE", "WAYBILL 00 0000 0000", f"Ref: {ref}"])
     out = process_speedy_labels([src], str(tmp_path / "out"))
     assert (out["stamped"], out["too_long"], out["unreadable"]) == (1, [ref], [])
+
+
+def test_an_empty_speedy_ref_stamps_and_ships_nothing(speedy_pdf, tmp_path):
+    src = speedy_pdf(tmp_path / "a.pdf", [{"ref": " "}])
+    out = process_speedy_labels([src], str(tmp_path / "out"))
+    assert (out["stamped"], out["no_ref"], out["shipments"]) == (0, [("a.pdf", 1)], [])

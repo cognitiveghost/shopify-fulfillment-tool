@@ -37,12 +37,8 @@ logger = logging.getLogger(__name__)
 # A reference: ASCII letters and digits (Code128 takes nothing else), joined by - . _ /
 _TOKEN = r"#?[A-Za-z0-9]+(?:[-._/][A-Za-z0-9]+)*"
 _SPACE = r"[^\S\n]*"  # never onto the next line: that is the next field
-# Speedy. Digits alone may be followed by anything after a space, or sit on the line below. A reference with
-# letters or separators must end the line or be followed by `реф2:`, so it is never cut short.
-REF_RE = re.compile(
-    rf"реф\s*1\s*:(?:{_SPACE}({_TOKEN})(?={_SPACE}(?:$|реф))|\s*(#?[0-9]+)(?=[,;.]?(?:\s|$)|реф))",
-    re.IGNORECASE | re.MULTILINE,
-)
+# Speedy: all there is between `реф1:` and `реф2:` or the end of the line, never the next line.
+REF_RE = re.compile(r"реф\s*1\s*:([^\n]*?)(?=реф\s*2|$)", re.IGNORECASE | re.MULTILINE)
 # DHL and FedEx: the rest of the line after `REF:`. _field_value takes off what is not the reference.
 # The field starts its line or follows a phone number: "Tax Ref:" is another field.
 FIELD_REF_RE = re.compile(
@@ -87,15 +83,15 @@ def _is_reference(value: str) -> bool:
 
 def find_reference(text: str) -> str | None:
     """The label's reference, or None when there is none or it is unclear."""
-    speedy = REF_RE.search(text)
+    speedy = REF_RE.findall(text)
     if speedy:
-        found = {speedy.group(1) or speedy.group(2)}
+        found = {value.strip().rstrip(",;.") for value in speedy}
     elif _is_courier_label(text):
         found = {value for value in map(_field_value, FIELD_REF_RE.findall(text)) if value}
-        # One REF: that can't be read makes the whole label unclear.
-        if not all(_is_reference(value) for value in found):
-            return None
     else:
+        return None
+    # One reference that can't be read makes the whole label unclear.
+    if not all(_is_reference(value) for value in found):
         return None
     refs = {normalise_ref(value) for value in found if _is_reference(value)}
     return refs.pop() if len(refs) == 1 else None
