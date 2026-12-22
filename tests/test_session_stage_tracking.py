@@ -39,3 +39,14 @@ def test_only_fully_packed_open_sessions_are_read(tmp_path):
     assert packed["tracked_orders"] == {"1"}
     assert "tracked_orders" not in packing
     assert "tracked_orders" not in closed
+
+
+def test_a_cancelled_load_stops_reading(tmp_path):
+    entry = {
+        "session_path": str(tmp_path),
+        "status": "active",
+        "statistics": {"packing_lists": ["a"]},
+        "packing_progress": {"a": {"status": "completed"}},
+    }
+    _read_tracking([entry], stop=lambda: True)
+    assert "tracked_orders" not in entry

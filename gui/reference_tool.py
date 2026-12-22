@@ -123,6 +123,7 @@ class ReferenceTool(QObject):
     """The Reference labels tool: picks, one run at a time, and Print."""
 
     changed = Signal()
+    shipments_written = Signal()  # Browse may now show Shipped
     toast = Signal(str, str)  # text, the folder to offer ("" for none)
     _progress = Signal(int, int, str)  # from the worker thread
 
@@ -351,6 +352,8 @@ class ReferenceTool(QObject):
         if self._started_in == self._generation:
             self._result = result
             self._output = output
+        if result.get("shipments"):
+            self.shipments_written.emit()
         speedy = result.get("mode") == "speedy"
         if speedy:
             logger.info(f"Speedy label processing complete: {result['stamped']} stamped")

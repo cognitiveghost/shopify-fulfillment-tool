@@ -155,6 +155,7 @@ def test_a_new_load_cleans_up_the_one_in_flight(browser, monkeypatch):
             self.client_id = client_id
             self.finished_with_data = Mock()
             self.error_occurred = Mock()
+            self.cancel = Mock()
             self.cleanup = Mock()
 
         def start(self):
@@ -167,6 +168,7 @@ def test_a_new_load_cleans_up_the_one_in_flight(browser, monkeypatch):
     first = browser.worker
     browser.refresh_sessions()
 
+    first.cancel.assert_called_once()
     first.cleanup.assert_called_once()
     assert browser.worker is not first
     assert started == ["ACME", "ACME"]

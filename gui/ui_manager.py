@@ -916,6 +916,7 @@ class UIManager:
         from gui.tools_widget import ToolsWidget
 
         self.mw.tools_widget = ToolsWidget(self.mw)
+        self.mw.tools_widget.reference.shipments_written.connect(lambda: self.mw.session_browser.mark_dirty())
         return self.mw.tools_widget
 
     def _refresh_icons(self):

@@ -180,3 +180,21 @@ def test_completed_sessions_do_not_count(main_window, asked, qtbot):
 
     assert calls == []
     assert _session_count(main_window) == 2
+
+
+def test_a_packed_session_waiting_to_be_closed_is_not_warned_about(main_window, asked, qtbot):
+    calls, _answer = asked
+    packed = main_window.session_manager.create_session("acme")
+    main_window.session_manager.update_session_info(
+        packed,
+        {
+            "statistics": {"packing_lists": ["a"]},
+            "packing_progress": {"a": {"status": "completed"}},
+        },
+    )
+
+    main_window.actions_handler.create_new_session()
+    wait_session_jobs(qtbot, main_window)
+
+    assert calls == []
+    assert _session_count(main_window) == 2

@@ -52,9 +52,11 @@ def _what(entries: list[dict]) -> str:
     return _("{count} sessions", count=len(entries))
 
 
-def _read_tracking(sessions) -> None:
+def _read_tracking(sessions, stop=lambda: False) -> None:
     """Give each fully packed session the orders its shipments.csv tracks."""
     for entry in sessions:
+        if stop():
+            return
         if entry.get("session_path") and stored_status(entry) == "active" and is_fully_packed(entry):
             entry["tracked_orders"] = tracked_order_keys(entry["session_path"])
 
@@ -96,7 +98,7 @@ class SessionLoaderWorker(BackgroundWorker):
                 return
 
             sessions = self._sync_statuses(sessions)
-            _read_tracking(sessions)
+            _read_tracking(sessions, stop=lambda: self._is_cancelled)
 
             self.finished_with_data.emit(sessions)
             logger.debug(f"Loaded {len(sessions)} sessions for CLIENT_{self.client_id}")
@@ -251,6 +253,7 @@ class SessionBrowserWidget(QWidget):
 
         # Clean up the previous worker FIRST (critical to prevent crashes).
         if self.worker is not None:
+            self.worker.cancel()
             self.worker.cleanup()
             self.worker = None
         # Every status: the tabs filter in the page.
@@ -467,6 +470,7 @@ class SessionBrowserWidget(QWidget):
         """
         if self.worker is not None:
             logger.debug("Cleaning up session browser worker on widget close")
+            self.worker.cancel()
             self.worker.cleanup()
             self.worker = None
         super().closeEvent(event)
