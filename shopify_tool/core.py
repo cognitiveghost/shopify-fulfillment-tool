@@ -3,7 +3,7 @@ import json
 import logging
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from functools import reduce
 from pathlib import Path
@@ -15,7 +15,7 @@ import pandas as pd
 from shared.atomic_write import atomic_write_json
 from shared.i18n import N_
 
-from . import analysis, fulfillment_history, preflight, session_state
+from . import analysis, fulfillment_history, preflight, self_check, session_state
 from .csv_utils import AUTO_DELIMITER, normalize_sku, resolve_delimiter
 from .packed_orders import load_session_signals, union_history_with_packed
 from .rules import RuleEngine
@@ -1543,6 +1543,26 @@ class AnalysisResult:
     summary_present_df: pd.DataFrame
     stats: dict
     analysis_data: dict
+    checks: list = field(default_factory=list)  # self-checks the result failed
+    warnings: list = field(default_factory=list)  # data the run quietly fixed or ignored
+
+
+def _self_check(orders_df, stock_df, final_df, config) -> tuple[list, list]:
+    """The result's self-check and the run's data warnings. Never fails a run:
+    a check that breaks is itself reported as not done."""
+    try:
+        failed = self_check.check_result(orders_df, final_df, config)
+    except Exception:
+        logger.exception("The result self-check could not run")
+        failed = [{"code": self_check.NOT_CHECKED, "count": 0, "examples": []}]
+    try:
+        warnings = self_check.data_warnings(stock_df, config)
+    except Exception:
+        logger.exception("The data warnings could not be collected")
+        warnings = []
+    if failed:
+        logger.error(f"Result self-check failed: {failed}")
+    return failed, warnings
 
 
 def analyse(orders_df, stock_df, config, *, history_df=None, current_session=None, now=None) -> AnalysisResult:
@@ -1559,7 +1579,17 @@ def analyse(orders_df, stock_df, config, *, history_df=None, current_session=Non
     final_df, summary_present_df, stats = _run_analysis_and_rules(
         orders_df, stock_df, history_df, config, current_session, today=now.date()
     )
-    return AnalysisResult(final_df, summary_present_df, stats, _create_analysis_data_for_packing(final_df, now))
+    checks, warnings = _self_check(orders_df, stock_df, final_df, config)
+    # Into analysis_stats.json with the rest of the run's numbers.
+    stats["self_check"] = {"failed": checks, "warnings": warnings}
+    return AnalysisResult(
+        final_df,
+        summary_present_df,
+        stats,
+        _create_analysis_data_for_packing(final_df, now),
+        checks=checks,
+        warnings=warnings,
+    )
 
 
 class AnalysisCancelled(Exception):

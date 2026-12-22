@@ -122,7 +122,9 @@ def stock_left(df, excluding=None) -> dict:
     drawing = _keys(rows).isin(fulfillable_orders(df))
     if excluding is not None:
         drawing &= _keys(rows) != _key(excluding)
-    qty = pd.to_numeric(rows["Quantity"], errors="coerce").fillna(0).where(drawing, 0)
+    # sum() skips a quantity that is not a number: such a line draws nothing
+    # (its order is never claimed, see _needs_by_order).
+    qty = pd.to_numeric(rows["Quantity"], errors="coerce").where(drawing, 0)
     left = (opening - qty.groupby(by_sku).sum())[listed]
     return {sku: float(v) for sku, v in left.items()}
 
@@ -130,15 +132,23 @@ def stock_left(df, excluding=None) -> dict:
 def _needs_by_order(df) -> dict:
     """{order key: {SKU: quantity}} for the SKU lines, in one pass."""
     rows = df[_sku_lines(df)]
-    qty = pd.to_numeric(rows["Quantity"], errors="coerce").fillna(0)
+    qty = pd.to_numeric(rows["Quantity"], errors="coerce")
+    groups = [_keys(rows), rows["SKU"]]
+    # A quantity that is not a number is no quantity, not zero: the need stays
+    # NaN, and _short never lets such a line be covered.
+    invalid = qty.isna().groupby(groups, sort=False).any()
     needs = {}
-    for (order, sku), q in qty.groupby([_keys(rows), rows["SKU"]], sort=False).sum().items():
-        needs.setdefault(order, {})[sku] = q
+    for (order, sku), q in qty.groupby(groups, sort=False).sum().items():
+        needs.setdefault(order, {})[sku] = float("nan") if invalid[(order, sku)] else q
     return needs
 
 
 def _short(needs: dict, left: dict) -> list:
-    return [sku for sku, need in needs.items() if sku in left and need > 0 and need > left[sku]]
+    return [
+        sku
+        for sku, need in needs.items()
+        if pd.isna(need) or (sku in left and need > 0 and need > left[sku])
+    ]
 
 
 def shortfall(df, order_number) -> list:
@@ -166,7 +176,7 @@ def claim_detail(df, order_numbers) -> tuple:
         short = _short(needs, left)
         if short:
             lacking[number] = [
-                (sku, float(needs[sku]), max(0.0, float(left[sku]))) for sku in short
+                (sku, float(needs[sku]), max(0.0, float(left.get(sku, 0.0)))) for sku in short
             ]
             continue
         for sku, need in needs.items():
