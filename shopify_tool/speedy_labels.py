@@ -44,13 +44,22 @@ REF_RE = re.compile(
     re.IGNORECASE | re.MULTILINE,
 )
 # DHL and FedEx: the rest of the line after `REF:`. _field_value takes off what is not the reference.
-FIELD_REF_RE = re.compile(rf"\bREF(?:{_SPACE}CODE)?{_SPACE}:([^\n]*)", re.IGNORECASE)
+# The field starts its line or follows a phone number: "Tax Ref:" is another field.
+FIELD_REF_RE = re.compile(
+    rf"(?:^|[\d)]){_SPACE}REF(?:{_SPACE}CODE)?{_SPACE}:([^\n]*)", re.IGNORECASE | re.MULTILINE
+)
 # What may share the line: the next field, then a phone number with its area code in brackets.
 _NEXT_FIELD_RE = re.compile(r"(?:^|\s)[A-Za-z]+:.*")
 _BRACKET_PHONE_RE = re.compile(r"\(\d{2,4}\)[\s\d.-]{5,}$")
 _PHONE_RE = re.compile(r"\d{3}[-.]\d{3}[-.]\d{4}")
-# What says a page is a FedEx or DHL label, so a "Ref:" on any other paper is not stamped.
-COURIER_RE = re.compile(r"TRK#|ORIGIN ID:|ACTWGT:|FEDEX|DHL|EXPRESS WORLDWIDE|WAYBILL", re.IGNORECASE)
+# What says a page is a FedEx or DHL label, so a "Ref:" on an invoice or a packing slip is not stamped.
+# A courier's name is not enough. FedEx prints at least two of its field names; DHL Express prints a (J)JD
+# piece number, or its product name beside the word WAYBILL.
+_FEDEX_MARKS = tuple(re.compile(mark, re.IGNORECASE) for mark in (r"TRK#", r"ORIGIN ID:", r"ACTWGT:"))
+_DHL_PIECE_RE = re.compile(r"\(J\)\s*J?JD", re.IGNORECASE)
+_DHL_PRODUCT_RE = re.compile(r"EXPRESS (?:WORLDWIDE|DOMESTIC|EASY|9:00|10:30|12:00)|ECONOMY SELECT", re.IGNORECASE)
+_WAYBILL_WORD_RE = re.compile(r"WAYBILL", re.IGNORECASE)
+_INVOICE_RE = re.compile(r"INVOICE|PACKING (?:LIST|SLIP)", re.IGNORECASE)
 PARCEL_RE = re.compile(r"^(\d+ - \d{3} \d \d{3} \d{3} \d{3} \d - [\d ]+?)\s*$", re.MULTILINE)
 WAYBILL_RE = re.compile(r"([0-9]+)\s*от\s*([0-9]+)\s*на\s*([0-9](?: ?[0-9]){10})(?![0-9])")
 
@@ -63,20 +72,32 @@ def _field_value(rest: str) -> str:
     return _BRACKET_PHONE_RE.sub("", _NEXT_FIELD_RE.sub("", rest.strip()).strip()).strip()
 
 
+def _is_courier_label(text: str) -> bool:
+    if sum(bool(mark.search(text)) for mark in _FEDEX_MARKS) >= 2 or _DHL_PIECE_RE.search(text):
+        return True
+    return bool(_DHL_PRODUCT_RE.search(text) and _WAYBILL_WORD_RE.search(text) and not _INVOICE_RE.search(text))
+
+
+def _is_reference(value: str) -> bool:
+    """A digit is required: a word alone is a label's own text, not an order."""
+    if not re.fullmatch(_TOKEN, value) or _PHONE_RE.fullmatch(value):
+        return False
+    return any(c.isdigit() for c in value)
+
+
 def find_reference(text: str) -> str | None:
     """The label's reference, or None when there is none or it is unclear."""
     speedy = REF_RE.search(text)
     if speedy:
         found = {speedy.group(1) or speedy.group(2)}
-    elif COURIER_RE.search(text):
+    elif _is_courier_label(text):
         found = {value for value in map(_field_value, FIELD_REF_RE.findall(text)) if value}
         # One REF: that can't be read makes the whole label unclear.
-        if any(not re.fullmatch(_TOKEN, value) or _PHONE_RE.fullmatch(value) for value in found):
+        if not all(_is_reference(value) for value in found):
             return None
     else:
         return None
-    # A digit is required: a word alone is a label's own text, not an order.
-    refs = {normalise_ref(value) for value in found if any(c.isdigit() for c in value)}
+    refs = {normalise_ref(value) for value in found if _is_reference(value)}
     return refs.pop() if len(refs) == 1 else None
 
 

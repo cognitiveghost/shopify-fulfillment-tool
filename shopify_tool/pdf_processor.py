@@ -27,7 +27,7 @@ from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas
 
 from shared.atomic_write import replace_with_retry
-from shared.i18n import _
+from shared.i18n import _, _n
 from shopify_tool.label_check import unreadable_pages
 from shopify_tool.label_printing import PDFIUM_LOCK, PRINT_DPI
 
@@ -726,9 +726,10 @@ def check_warning(result) -> list[str]:
     """What the read-back check found, one sentence each."""
     parts = []
     if result.get("too_long"):
-        parts.append(_(
+        parts.append(_n(
             "REF {refs} is too long for a barcode: only the text is printed.",
-            refs=_ref_list(result["too_long"]),
+            "REFs {refs} are too long for a barcode: only the text is printed.",
+            len(result["too_long"]), refs=_ref_list(result["too_long"]),
         ))
     if result.get("unreadable"):
         parts.append(_(

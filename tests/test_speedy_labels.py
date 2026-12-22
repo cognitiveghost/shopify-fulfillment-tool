@@ -252,24 +252,29 @@ def test_every_stamped_ref_is_read_back(speedy_pdf, tmp_path):
         ("реф1: 10234–5", None),
         ("реф1: 10234.", "#10234"),
         ("реф1: 10234 Крем", "#10234"),  # as read before
-        ("TRK#\nREF: 10234\nREF: ORDER 10235", None),
-        ("TRK#\nREF: 10234 (10235)", None),
-        ("TRK#\nREF: (214) 555-1234", None),
-        ("TRK#\nREF: 10234 INV: 5", "#10234"),
+        ("TRK#\nACTWGT:\nREF: 10234\nREF: ORDER 10235", None),
+        ("TRK#\nACTWGT:\nREF: 10234 (10235)", None),
+        ("TRK#\nACTWGT:\nREF: (214) 555-1234", None),
+        ("TRK#\nACTWGT:\nREF: 10234 INV: 5", "#10234"),
         ("реф1: AB12В", None),  # a Cyrillic letter: not cut short
-        ("TRK# 1234\nREF: 10234\nINV:", "#10234"),
-        ("ORIGIN ID:ARGA\nREF: ORD-10234 (214) 555-1234", "ORD-10234"),
-        ("FEDEX\n(214) 555-1234 REF: a12b", "a12b"),
-        ("DHL\nRef Code: AB12 PO: 7", "AB12"),
-        ("EXPRESS WORLDWIDE\nref: 10234", "#10234"),
-        ("TRK#\nREF: \nINV: 555", None),  # empty REF: INV is another field
-        ("TRK#\nREF: ORDER 10234", None),  # two words: unclear
-        ("TRK#\nREF: 214-555-1234", None),  # a phone number
-        ("TRK#\nREF: SAMPLE", None),  # no digit
-        ("TRK#\nREF: 11\nREF: 12", None),  # two different references
-        ("TRK#\nREF: 11\nREF: 11", "#11"),
-        ("TRK#\nXREF: 11", None),
+        ("TRK# 1234\nACTWGT: 1 KG\nREF: 10234\nINV:", "#10234"),
+        ("TRK#\nORIGIN ID:ARGA\nREF: ORD-10234 (214) 555-1234", "ORD-10234"),
+        ("TRK#\nORIGIN ID:\n(214) 555-1234 REF: a12b", "a12b"),
+        ("(J) JD01 4600\nRef Code: AB12 PO: 7", "AB12"),
+        ("EXPRESS WORLDWIDE\nWAYBILL 1\nref: 10234", "#10234"),
+        ("TRK#\nACTWGT:\nREF: \nINV: 555", None),  # empty REF: INV is another field
+        ("TRK#\nACTWGT:\nREF: ORDER 10234", None),  # two words: unclear
+        ("TRK#\nACTWGT:\nREF: 214-555-1234", None),  # a phone number
+        ("TRK#\nACTWGT:\nREF: SAMPLE", None),  # no digit
+        ("TRK#\nACTWGT:\nREF: 11\nREF: 12", None),  # two different references
+        ("TRK#\nACTWGT:\nREF: 11\nREF: 11", "#11"),
+        ("TRK#\nACTWGT:\nXREF: 11", None),
         ("Packing list\nREF: 10234", None),  # not a courier label
+        ("COMMERCIAL INVOICE\nCarrier: DHL\nRef: INV-2026-001", None),
+        ("INVOICE\nEXPRESS WORLDWIDE\nWaybill: 1\nRef: 5", None),
+        ("DHL FEDEX WAYBILL\nRef: 5", None),  # a courier's name is not a label
+        ("EXPRESS WORLDWIDE\nWAYBILL 1\nTax Ref: 12345", None),
+        ("TRK#\nACTWGT:\nREF: ORDER\nREF: 5", None),  # one unreadable REF
     ],
 )
 def test_find_reference(text, expected):
@@ -291,7 +296,7 @@ def _field_pdf(path, lines, rotation=0):
 
 @pytest.mark.parametrize("rotation", [0, 90])
 def test_a_fedex_label_is_stamped_and_reads_back(tmp_path, rotation):
-    src = _field_pdf(tmp_path / "f.pdf", ["TRK# 0000 0000 0000", "REF: ORD-10234", "INV:"], rotation)
+    src = _field_pdf(tmp_path / "f.pdf", ["TRK# 0000 0000 0000", "ACTWGT: 1 KG", "REF: ORD-10234", "INV:"], rotation)
     out = process_speedy_labels([src], str(tmp_path / "out"))
     assert (out["stamped"], out["no_ref"], out["unreadable"], out["too_long"]) == (1, [], [], [])
     assert out["shipments"] == []
@@ -301,6 +306,6 @@ def test_a_fedex_label_is_stamped_and_reads_back(tmp_path, rotation):
 
 def test_a_reference_too_long_for_bars_is_named(tmp_path):
     ref = "AB" * 17 + "1"
-    src = _field_pdf(tmp_path / "d.pdf", ["DHL EXPRESS WORLDWIDE", f"Ref: {ref}"])
+    src = _field_pdf(tmp_path / "d.pdf", ["EXPRESS WORLDWIDE", "WAYBILL 00 0000 0000", f"Ref: {ref}"])
     out = process_speedy_labels([src], str(tmp_path / "out"))
     assert (out["stamped"], out["too_long"], out["unreadable"]) == (1, [ref], [])

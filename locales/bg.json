@@ -699,7 +699,10 @@
   "Profile": "Профил",
   "Quantity": "Количество",
   "REF {refs} is on more than one page": "REF {refs} е на повече от една страница",
-  "REF {refs} is too long for a barcode: only the text is printed.": "REF {refs} е твърде дълъг за баркод: отпечатан е само текстът.",
+  "REF {refs} is too long for a barcode: only the text is printed.": [
+    "REF {refs} е твърде дълъг за баркод: отпечатан е само текстът.",
+    "REF {refs} са твърде дълги за баркод: отпечатан е само текстът."
+  ],
   "Range cannot be empty": "Интервалът не може да е празен",
   "Raw ZPL needs a printer. Choose the one the labels go to.": "Raw ZPL изисква принтер. Избери този, към който отиват етикетите.",
   "Read columns from CSV…": "Прочети колоните от CSV…",
