@@ -30,3 +30,11 @@ def test_no_code_compares_a_stored_status_with_the_screen_word():
         text = path.read_text(encoding="utf-8")
         assert 'FULFILLABLE = "Ready"' not in text, path
         assert 'Order_Fulfillment_Status"] == "Ready"' not in text, path
+
+
+def test_the_server_line_follows_the_share(tmp_path):
+    from gui.ui_manager import _reachable
+
+    assert not _reachable(tmp_path)
+    (tmp_path / "Clients").mkdir()
+    assert _reachable(tmp_path)

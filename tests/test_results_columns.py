@@ -47,17 +47,17 @@ def _width(qtbot, view, selector):
     )
 
 
-def test_the_pane_slot_leaves_the_table_920_wide_and_14_rows(qtbot, doc):
+def test_the_pane_slot_leaves_the_table_936_wide_and_18_rows(qtbot, doc):
     view, _ = doc
     assert (
         _eval(qtbot, view, "document.getElementById('table-area').dataset.slot")
         == "pane"
     )
-    assert _width(qtbot, view, ".table-wrap") == 920
+    assert _width(qtbot, view, ".table-wrap") == 936
     assert _width(qtbot, view, "#slot") == 340
     assert (
         _eval(qtbot, view, "document.getElementById('table').dataset.visibleRows")
-        == "14"
+        == "18"
     )
 
 
@@ -65,7 +65,7 @@ def test_the_columns_button_counts_shown_of_total(qtbot, doc):
     view, _ = doc
     assert (
         _eval(qtbot, view, "document.getElementById('columns-button').textContent")
-        == "Columns 9/18"
+        == "Columns 7/19"
     )
 
 
@@ -128,7 +128,7 @@ def test_the_manager_opens_over_the_page_and_the_pane_stays(qtbot, doc):
     mode of the slot."""
     view, _ = doc
     _open_columns(qtbot, view)
-    assert _width(qtbot, view, ".table-wrap") == 920
+    assert _width(qtbot, view, ".table-wrap") == 936
     assert (
         _eval(qtbot, view, "document.getElementById('table-area').dataset.slot")
         == "pane"
@@ -146,14 +146,14 @@ def test_the_manager_opens_over_the_page_and_the_pane_stays(qtbot, doc):
     assert _width(qtbot, view, "#columns-panel") == 280
     assert (
         _eval(qtbot, view, "document.getElementById('columns-count').textContent")
-        == "9 shown · 9 hidden"
+        == "7 shown · 12 hidden"
     )
 
 
 def test_every_registry_column_has_a_row_and_the_scroller_reaches_the_last(qtbot, doc):
     view, _ = doc
     _open_columns(qtbot, view)
-    assert _eval(qtbot, view, "document.querySelectorAll('.col-row').length") == 18
+    assert _eval(qtbot, view, "document.querySelectorAll('.col-row').length") == 19
     assert _eval(
         qtbot,
         view,
@@ -211,7 +211,8 @@ def test_alt_up_moves_a_column_before_the_previous_row(qtbot, doc):
         "new KeyboardEvent('keydown', {key: 'ArrowUp', altKey: true, bubbles: true, cancelable: true}))",
     )
     order = stored["order"]
-    assert order.index("age") == order.index("courier") - 1
+    # The default order puts Missing directly above Age, so Alt+Up moves Age above Missing.
+    assert order.index("age") == order.index("missing") - 1
 
 
 def test_a_drop_on_the_top_half_moves_the_column_before_that_row(qtbot, doc):

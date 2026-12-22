@@ -62,30 +62,28 @@ A session holds one day's orders for one client.
 
 Click **Results** in the sidebar. The table has one row for each order.
 
-- **Fulfillable** means the whole order can ship. **Blocked** means at least one SKU line is short, so the whole order waits.
-- The numbers at the top are **Orders**, **Fulfillable**, **Blocked**, **Labels** and **Value ready**. **Labels** is one courier label for each fulfillable order, split by courier.
+- **Ready** means the whole order can ship. **Blocked** means at least one SKU line is short, so the whole order waits. Excel files and Settings still call it **Fulfillable**.
+- The buttons **All**, **Ready** and **Blocked** show how many orders there are of each. Click one to see only those.
 - To find an order, type in the search box **Order, customer or SKU**.
-- To narrow the list, click **Add filter**. You can filter by **Status**, by **Flags**, by **Courier** or by **Tags**. The flags are **Repeat**, **Unknown SKU**, **Low stock** and **3 or more lines**.
+- To narrow the list, click **Courier**, **Tags** or **Flags** and tick as many as you need. The flags are **Repeat**, **Unknown SKU**, **Low stock** and **3 or more lines**. To keep the choice for later, click **Save as view**; find it again under **Views**.
 - To choose and order the columns, click **Columns**. **Status** and **Order** always stay first.
 - Click a row. The **Order detail** pane on the right says whether the order can ship and, if it cannot, why.
-- To hold a fulfillable order, click **Hold** in the detail pane. To mark a blocked order as fulfillable, click **Mark fulfillable**.
-- Tick the boxes at the start of several rows to act on those orders together.
+- To hold a ready order, click **Hold** in the detail pane. To mark a blocked order as ready, click **Mark ready**.
+- Tick the boxes at the start of several rows to act on those orders together. The buttons appear under the table.
 - To make packing lists and stock exports, click **Export**. See section 7.
 
-![The Results tab with eight fulfillable orders, the filter bar and the order detail pane](img/en/results.png)
+![The Results tab](img/en/results.png)
 
-> **Note:** A repeat order is marked, but it is never held. It stays fulfillable.
+> **Note:** A repeat order is marked, but it is never held. It stays ready.
 
 > **Note:** The verdict in the detail pane says who set the status. It reads either **Detected by the run, not set by a person.** or **Set by a person, not detected by the run.**
 
 To add a product to an order:
 
-1. Click ⋯ at the top of the Results tab, then click **Add Product to Order**.
-2. Type the order number in **Order Number:**.
-3. Type the SKU in **Product SKU:**. Change **Quantity:** if you need more than one.
-4. Click **Add Product**.
-
-![The Add Product to Order window with fields for the order number, SKU and quantity](img/en/add-product.png)
+1. Click the order, then click **+ Add product** in the detail pane.
+2. Type the SKU or the product name, and click the product in the list.
+3. Change **Quantity** if you need more than one.
+4. Click **Add**. To take it back, click **Undo**.
 
 #### Compare with the client's sites
 
@@ -179,7 +177,7 @@ The app shows **Another PC changed this session**. Someone on another PC saved t
 
 #### A SKU isn't in the stock file
 
-When you add a product with **Add Product to Order**, the app can show a message such as **SKU-123 isn't in the stock file. Press Add anyway to add it.** SKU-123 stands for the SKU you typed.
+When you add a product, the list can offer a SKU marked **Not in the stock file**. Adding it shows **SKU-123 isn't in the stock file. Press Add anyway to add it.** SKU-123 stands for the SKU you typed.
 
 1. Check the SKU for typing mistakes.
 2. If the SKU is right, click **Add anyway**.

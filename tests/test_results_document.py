@@ -79,9 +79,9 @@ def test_bg_page_draws_its_words_in_bulgarian(qtbot):
     _until_js(qtbot, view, "document.documentElement.dataset.bridge === 'ready'")
     bridge.set_orders(results_lines())
     _until_js(qtbot, view, "document.querySelectorAll('#rows .row').length > 0")
-    assert _text(qtbot, view, "[data-kpi='orders'] .kpi-label") == "Поръчки"
+    assert _text(qtbot, view, "[data-status='blocked']") == "Блокирани 31"
     assert _eval(qtbot, view, "document.getElementById('search').placeholder") == (
-        "Поръчка, клиент или SKU"
+        "Поръчка, купувач или SKU"
     )
 
 
@@ -92,14 +92,15 @@ def _resize(qtbot, view, width, height):
     )
 
 
-def _choose_filter(qtbot, view, label):
-    _eval(qtbot, view, "document.getElementById('add-filter').click(); true")
-    _eval(
-        qtbot,
-        view,
-        "Array.from(document.querySelectorAll('#filter-menu .menu-item'))"
-        f".find(function (b) {{ return b.textContent.trim() === {label!r}; }}).click(); true",
-    )
+def _choose_filter(qtbot, view, kind, value):
+    """Status is the segmented switch; courier, tag and flag tick in their menu."""
+    if kind == "status":
+        selector = f'#status-seg [data-status="{value}"]'
+        _eval(qtbot, view, f"document.querySelector({json.dumps(selector)}).click(); true")
+        return
+    _eval(qtbot, view, f"document.getElementById('filter-{kind}').click(); true")
+    selector = f'#filter-menu .menu-item[data-value="{value}"]'
+    _eval(qtbot, view, f"document.querySelector({json.dumps(selector)}).click(); true")
 
 
 def _count_is(qtbot, view, text):
@@ -147,38 +148,34 @@ def _key(qtbot, view, key, **modifiers):
 # --- 9.15: the numbers ------------------------------------------------------
 
 
-def test_14_whole_rows_at_1366(qtbot, doc):
-    """692 high: 36 of page padding, 88 of KPI, 32 of filter bar and two 12px
-    gaps leave a 512px card. Its edges leave 510, the header takes 36, and
-    474 holds 14 rows of 32."""
+def _whole_rows(qtbot, view):
+    """The table is as tall as the whole rows that fit under its header."""
+    rows = int(_eval(qtbot, view, "document.getElementById('table').dataset.visibleRows"))
+    area = _eval(qtbot, view, "document.getElementById('table-area').clientHeight")
+    assert rows == (area - 36) // 32
+    assert _eval(qtbot, view, "document.getElementById('scroller').clientHeight") == 36 + rows * 32
+    return rows
+
+
+def test_whole_rows_fill_the_table_at_1366(qtbot, doc):
     view, _ = doc
-    _until_js(
-        qtbot, view, "document.getElementById('table').dataset.visibleRows === '14'"
-    )
-    assert (
-        _eval(qtbot, view, "document.getElementById('scroller').clientHeight")
-        == 36 + 14 * 32
-    )
+    assert _whole_rows(qtbot, view) == 18
 
 
-def test_24_whole_rows_at_1920(qtbot, doc):
+def test_whole_rows_fill_the_table_at_1920(qtbot, doc):
     view, _ = doc
     _resize(qtbot, view, 1864, 1004)
-    _until_js(
-        qtbot, view, "document.getElementById('table').dataset.visibleRows === '24'"
-    )
+    _until_js(qtbot, view, "document.getElementById('table').dataset.visibleRows !== '18'")
+    assert _whole_rows(qtbot, view) > 18
 
 
 def test_only_a_window_of_rows_exists(qtbot, doc):
     view, _ = doc
-    assert (
-        _eval(qtbot, view, "document.querySelectorAll('#rows .row').length") <= 14 + 8
-    )
+    visible = int(_eval(qtbot, view, "document.getElementById('table').dataset.visibleRows"))
+    assert _eval(qtbot, view, "document.querySelectorAll('#rows .row').length") <= visible + 8
     _eval(qtbot, view, "document.getElementById('scroller').scrollTop = 32 * 150; true")
     _until_js(qtbot, view, "!!document.querySelector('#rows .row[data-index=\"150\"]')")
-    assert (
-        _eval(qtbot, view, "document.querySelectorAll('#rows .row').length") <= 14 + 8
-    )
+    assert _eval(qtbot, view, "document.querySelectorAll('#rows .row').length") <= visible + 8
 
 
 def test_the_header_is_36_tall_and_a_row_32(qtbot, doc):
@@ -232,7 +229,7 @@ def test_the_status_is_a_badge(qtbot, doc):
 def test_the_order_is_bold_mono_and_a_missing_value_is_quiet(qtbot, doc):
     view, _ = doc
     row = "#rows .row[data-order=\"#10004\"]"
-    for cell in ("order", "lines", "units", "value"):
+    for cell in ("order", "units"):
         assert (
             _eval(
                 qtbot,
@@ -255,6 +252,8 @@ def test_the_order_is_bold_mono_and_a_missing_value_is_quiet(qtbot, doc):
 
 def test_the_value_header_is_quiet_until_a_price_column_is_mapped(qtbot, doc):
     view, bridge = doc
+    bridge.set_column_settings({"visible": ["value"]})
+    _until_js(qtbot, view, "document.querySelector('#header .head.col-value') !== null")
     head = "document.querySelector('#header .head.col-value')"
     assert _eval(qtbot, view, f"{head}.classList.contains('unmapped')") is False
     bridge.set_orders(results_lines().drop(columns=["Total_Price"]))
@@ -294,12 +293,10 @@ def test_the_default_columns_in_order(qtbot, doc):
         "Status",
         "Order",
         "Customer",
-        "Lines",
         "Units",
-        "Value",
         "Courier",
-        "Age",
-        "Repeat",
+        "Tags",
+        "Missing",
     ]
 
 
@@ -308,32 +305,9 @@ def test_a_row_reads_as_the_order(qtbot, doc):
     row = '#rows .row[data-order="#10004"]'
     assert _text(qtbot, view, row + " .col-status") == "Blocked"
     assert _text(qtbot, view, row + " .col-customer") == "Customer 003"
-    assert _text(qtbot, view, row + " .col-lines") == "4"
     assert _text(qtbot, view, row + " .col-units") == "10"
-    assert _text(qtbot, view, row + " .col-value") == "13.00"
     # i=3 ships with no courier: a missing value is a dash, not an empty cell.
     assert _text(qtbot, view, row + " .col-courier") == "—"
-
-
-def test_the_kpis_count_the_session(qtbot, doc):
-    view, _ = doc
-    _until_js(
-        qtbot,
-        view,
-        "document.querySelector('[data-kpi=orders] .kpi-value').textContent === '312'",
-    )
-    assert _text(qtbot, view, "[data-kpi=fulfillable] .kpi-value") == "281"
-    assert _text(qtbot, view, "[data-kpi=blocked] .kpi-value") == "31"
-    assert _text(qtbot, view, "[data-kpi=labels] .kpi-value") == "281"
-    assert _text(qtbot, view, "[data-kpi=labels] .kpi-sub").startswith("DHL ")
-
-
-def test_the_sixth_card_only_on_a_wide_page(qtbot, doc):
-    view, _ = doc
-    display = "getComputedStyle(document.querySelector('[data-kpi=oldest]')).display"
-    assert _eval(qtbot, view, display) == "none"
-    _resize(qtbot, view, 1864, 1004)
-    _until_js(qtbot, view, f"{display} !== 'none'")
 
 
 def test_export_names_the_count_and_reaches_python(qtbot, doc):
@@ -341,7 +315,7 @@ def test_export_names_the_count_and_reaches_python(qtbot, doc):
     _until_js(
         qtbot,
         view,
-        "document.getElementById('export').textContent === 'Export 281 orders'",
+        "document.getElementById('export').textContent === 'Export 281'",
     )
     with qtbot.waitSignal(bridge.exportRequested, timeout=5000):
         _eval(qtbot, view, "document.getElementById('export').click(); true")
@@ -351,7 +325,6 @@ def test_nothing_analysed_shows_its_state(qtbot, doc):
     view, bridge = doc
     bridge.set_orders(pd.DataFrame())
     _until_js(qtbot, view, "!document.getElementById('results-empty').hidden")
-    assert _text(qtbot, view, "[data-kpi=orders] .kpi-value") == "—"
     assert _eval(qtbot, view, "document.getElementById('export').disabled") is True
 
 
@@ -385,12 +358,12 @@ def test_search_finds_an_order_by_a_lot_batch_or_either_expiry_form(qtbot, doc):
 
 def test_chips_and_across_groups_and_or_within_one(qtbot, doc):
     view, _ = doc
-    _choose_filter(qtbot, view, "Blocked")
+    _choose_filter(qtbot, view, "status", "blocked")
     _count_is(qtbot, view, "31 of 312 orders")
-    _choose_filter(qtbot, view, "Courier: DHL")  # no blocked order ships DHL
+    _choose_filter(qtbot, view, "courier", "DHL")  # no blocked order ships DHL
     _count_is(qtbot, view, "0 of 312 orders")
     _until_js(qtbot, view, "!document.getElementById('results-no-match').hidden")
-    _choose_filter(qtbot, view, "Courier: DPD")  # blocked AND (DHL OR DPD)
+    _choose_filter(qtbot, view, "courier", "DPD")  # blocked AND (DHL OR DPD)
     _count_is(qtbot, view, "15 of 312 orders")
     _eval(qtbot, view, "document.getElementById('clear-all').click(); true")
     _count_is(qtbot, view, "312 orders")
@@ -400,11 +373,12 @@ def test_a_filter_change_starts_the_list_at_the_top(qtbot, doc):
     view, _ = doc
     _eval(qtbot, view, "document.getElementById('scroller').scrollTop = 2000; true")
     _until_js(qtbot, view, "document.getElementById('scroller').scrollTop > 0")
-    _choose_filter(qtbot, view, "Blocked")
+    _choose_filter(qtbot, view, "status", "blocked")
     # No scroll event is awaited: the reset must come from the filter change itself.
     assert _eval(qtbot, view, "document.getElementById('scroller').scrollTop") == 0
     assert _eval(qtbot, view, "document.querySelector('#rows .row').style.top") == "0px"
     assert _shown_orders(qtbot, view).split(",")[0] == "#10004"
+    visible = int(_eval(qtbot, view, "document.getElementById('table').dataset.visibleRows"))
     drawn = _eval(
         qtbot,
         view,
@@ -412,14 +386,15 @@ def test_a_filter_change_starts_the_list_at_the_top(qtbot, doc):
         " return Array.from(document.querySelectorAll('#rows .row'))"
         ".filter(function (r) { return parseInt(r.style.top, 10) < n * 32; }).length; })()",
     )
-    assert drawn == min(14, 31)
+    assert drawn == min(visible, 31)
 
 
 def test_chips_wrap_instead_of_clipping(qtbot, doc):
     view, _ = doc
     _resize(qtbot, view, 900, 692)
-    for label in ("Blocked", "Courier: DHL", "Courier: DPD", "Courier: Packeta", "Tag: vip"):
-        _choose_filter(qtbot, view, label)
+    for value in ("DHL", "DPD", "Packeta"):
+        _choose_filter(qtbot, view, "courier", value)
+    _choose_filter(qtbot, view, "tag", "vip")
     rights = json.loads(
         _eval(
             qtbot,
@@ -428,7 +403,8 @@ def test_chips_wrap_instead_of_clipping(qtbot, doc):
             ".map(function (e) { return e.getBoundingClientRect().right; }))",
         )
     )
-    assert len(rights) == 5
+    # One chip per kind: Courier and Tag.
+    assert len(rights) == 2
     assert all(right <= 900 for right in rights)
     # The table shows exactly the whole rows the table area has room for.
     _until_js(
@@ -440,7 +416,7 @@ def test_chips_wrap_instead_of_clipping(qtbot, doc):
     )
 
 
-def test_the_filter_bar_reads_search_add_filter_then_chips(qtbot, doc):
+def test_the_filter_bar_reads_status_search_filters_views_then_columns_and_export(qtbot, doc):
     view, _ = doc
     order = json.loads(
         _eval(
@@ -450,17 +426,18 @@ def test_the_filter_bar_reads_search_add_filter_then_chips(qtbot, doc):
             ".map(function (e) { return e.id || e.className; }))",
         )
     )
-    assert order[:5] == ["input search", "search-mode", "filter-anchor", "chips", "clear-all"]
+    assert order[0] == "status-seg"
     assert order[-3:] == ["columns-anchor", "screen-menu", "export"]
+    assert _eval(qtbot, view, "document.getElementById('chiprow').previousElementSibling.id") == "filterbar"
 
 
 def test_a_chip_names_its_key_and_only_its_x_removes_it(qtbot, doc):
     view, _ = doc
-    _choose_filter(qtbot, view, "Courier: DPD")
+    _choose_filter(qtbot, view, "courier", "DPD")
     _until_js(
         qtbot, view, "document.querySelectorAll('#chips .chip-filter').length === 1"
     )
-    assert _text(qtbot, view, "#chips .chip-filter") == "Courier is DPD"
+    assert _text(qtbot, view, "#chips .chip-filter") == "Courier: DPD"
     _count_is(qtbot, view, "78 of 312 orders")
     _eval(qtbot, view, "document.querySelector('#chips .chip-value').click(); true")
     _count_is(qtbot, view, "78 of 312 orders")
@@ -474,8 +451,8 @@ def test_a_chip_names_its_key_and_only_its_x_removes_it(qtbot, doc):
 
 def test_no_match_says_what_is_filtering(qtbot, doc):
     view, _ = doc
-    _choose_filter(qtbot, view, "Blocked")
-    _choose_filter(qtbot, view, "Courier: DHL")  # no blocked order ships DHL
+    _choose_filter(qtbot, view, "status", "blocked")
+    _choose_filter(qtbot, view, "courier", "DHL")  # no blocked order ships DHL
     _until_js(qtbot, view, "!document.getElementById('results-no-match').hidden")
     assert _text(qtbot, view, "#no-match-text") == "Status is Blocked and Courier is DHL."
     _search(qtbot, view, "zzz")
@@ -486,7 +463,7 @@ def test_no_match_says_what_is_filtering(qtbot, doc):
         " === 'Status is Blocked and Courier is DHL and search is “zzz”.'",
     )
     # Within Courier the chips are alternatives, and the sentence says so.
-    _choose_filter(qtbot, view, "Courier: DPD")
+    _choose_filter(qtbot, view, "courier", "DPD")
     assert (
         _eval(qtbot, view, "filterSentence()")
         == "Status is Blocked and Courier is DHL or DPD and search is “zzz”."
@@ -496,16 +473,65 @@ def test_no_match_says_what_is_filtering(qtbot, doc):
     _count_is(qtbot, view, "312 orders")
 
 
+def test_the_filter_menu_ticks_several_values_and_stays_open(qtbot, doc):
+    view, _ = doc
+    _eval(qtbot, view, "document.getElementById('filter-courier').click(); true")
+    assert _text(qtbot, view, "#filter-menu [data-value='DHL'] .menu-hint") == "78"
+    _choose_filter(qtbot, view, "courier", "DHL")
+    _choose_filter(qtbot, view, "courier", "DPD")
+    assert _eval(qtbot, view, "document.getElementById('filter-menu').hidden") is False
+    assert _eval(qtbot, view, "document.querySelector('#filter-menu [data-value=\"DHL\"]').getAttribute('aria-checked')") == "true"
+    assert _text(qtbot, view, "#chips .chip-value") == "DHL, DPD"
+    _count_is(qtbot, view, "156 of 312 orders")
+
+
+def test_save_view_sends_the_filters_and_a_saved_view_applies_them(qtbot, doc):
+    view, bridge = doc
+    _choose_filter(qtbot, view, "status", "blocked")
+    _choose_filter(qtbot, view, "courier", "DPD")
+    _eval(qtbot, view, "document.getElementById('save-view').click(); true")
+    _eval(qtbot, view, "document.getElementById('view-name').value = 'Mine'; true")
+    with qtbot.waitSignal(bridge.viewSaveRequested, timeout=3000) as blocker:
+        _eval(qtbot, view, "document.getElementById('save-popover').requestSubmit(); true")
+    saved = blocker.args[0]
+    assert saved["name"] == "Mine"
+    assert saved["status"] == "blocked"
+    assert saved["courier"] == ["DPD"]
+
+    _eval(qtbot, view, "document.getElementById('clear-all').click(); true")
+    _count_is(qtbot, view, "312 orders")
+    bridge.set_views([{"name": "Blocked DPD", "status": "blocked", "courier": ["DPD"]}])
+    _eval(qtbot, view, "document.getElementById('views-button').click(); true")
+    _until_js(qtbot, view, "document.querySelectorAll('#views-menu .view-apply').length === 1")
+    _eval(qtbot, view, "document.querySelector('#views-menu .view-apply').click(); true")
+    _count_is(qtbot, view, "15 of 312 orders")
+
+
 def test_columns_and_export_keep_their_words_beside_a_glyph(qtbot, doc):
     view, _ = doc
-    assert _text(qtbot, view, "#columns-button") == "Columns 9/18"
+    assert _text(qtbot, view, "#columns-button") == "Columns 7/19"
     assert _eval(qtbot, view, "!!document.querySelector('#columns-button svg')") is True
     _until_js(
         qtbot,
         view,
-        "document.getElementById('export').textContent === 'Export 281 orders'",
+        "document.getElementById('export').textContent === 'Export 281'",
     )
     assert _eval(qtbot, view, "!!document.querySelector('#export svg')") is True
+
+
+def test_a_missing_order_says_which_sku_it_is_short_of(qtbot, doc):
+    """The Missing column names the SKU and the units it lacks."""
+    view, bridge = doc
+    bridge.set_orders(pd.DataFrame([{
+        "Order_Number": "M1", "Order_Fulfillment_Status": "Not Fulfillable",
+        "Shipping_Provider": "DHL", "Customer": "Mia", "SKU": "X-1", "Quantity": 2,
+        "Product_Name": "Mug", "Final_Stock": 0, "Total_Price": 10.0,
+        "Created_At": "2026-09-01 10:15:00 +0200", "Internal_Tags": "[]", "Has_SKU": True,
+        "System_note": "Cannot fulfill: X-1: Insufficient stock (need 2, have 0)",
+    }]))
+    _until_js(qtbot, view, "document.querySelectorAll('#rows .row').length === 1")
+    assert _text(qtbot, view, "#rows .row .col-missing") == "X-1 ×2"
+
 
 # --- selection and sort ------------------------------------------------------------
 
@@ -546,7 +572,7 @@ def test_a_hiding_filter_unchecks_the_order_and_empties_the_pane(qtbot, doc):
     _check(qtbot, view, "#10001")
     qtbot.waitUntil(lambda: bridge.selection() == ["#10001"])
     with qtbot.waitSignal(bridge.selectionChanged, timeout=5000) as blocker:
-        _choose_filter(qtbot, view, "Blocked")  # #10001 is fulfillable
+        _choose_filter(qtbot, view, "status", "blocked")  # #10001 is fulfillable
     assert blocker.args == [[]]
     assert _eval(qtbot, view, "state.cursorKey === null") is True
     assert _eval(qtbot, view, "document.querySelectorAll('#rows .row.cursor').length") == 0
@@ -576,7 +602,7 @@ def test_escape_clears_the_checked_orders_and_then_the_cursor(qtbot, doc):
 def test_the_header_box_checks_everything_or_clears(qtbot, doc):
     view, bridge = doc
     box = "document.querySelector('#header .col-select input')"
-    _choose_filter(qtbot, view, "Blocked")
+    _choose_filter(qtbot, view, "status", "blocked")
     _count_is(qtbot, view, "31 of 312 orders")
     _eval(qtbot, view, f"{box}.click(); true")
     qtbot.waitUntil(lambda: len(bridge.selection()) == 31)
@@ -681,7 +707,7 @@ def test_shift_selects_a_range_and_shift_arrow_can_shrink_it(qtbot, doc):
 
 def test_ctrl_a_selects_every_order_shown_and_escape_clears(qtbot, doc):
     view, bridge = doc
-    _choose_filter(qtbot, view, "Blocked")
+    _choose_filter(qtbot, view, "status", "blocked")
     _count_is(qtbot, view, "31 of 312 orders")
     _key(qtbot, view, "a", ctrlKey=True)
     qtbot.waitUntil(lambda: len(bridge.selection()) == 31)
@@ -698,7 +724,9 @@ def test_ctrl_f_focuses_the_search_field(qtbot, doc):
 
 
 def test_sorting_value_twice_is_descending(qtbot, doc):
-    view, _ = doc
+    view, bridge = doc
+    bridge.set_column_settings({"visible": ["value"]})
+    _until_js(qtbot, view, "document.querySelector('#header .head[data-sort=value]') !== null")
     head = "document.querySelector('#header .head[data-sort=value]')"
     _eval(qtbot, view, f"{head}.click(); {head}.click(); true")
     _until_js(
@@ -708,60 +736,19 @@ def test_sorting_value_twice_is_descending(qtbot, doc):
     )
 
 
-def test_the_kpi_strip_is_one_card(qtbot, doc):
-    view, _ = doc
-    assert (
-        _eval(qtbot, view, "document.getElementById('kpis').classList.contains('card')")
-        is True
-    )
-    # Cells, not cards: five of them at this width, the wide one hidden.
-    assert _eval(qtbot, view, "document.querySelectorAll('#kpis .kpi').length") == 6
-    assert _eval(qtbot, view, "document.querySelectorAll('#kpis .card').length") == 0
-    assert (
-        _eval(qtbot, view, "document.querySelectorAll('#kpis .kpi-dot').length") == 2
-    )
-
-
-def test_a_mapped_price_gives_the_value_ready_cell(qtbot, doc):
-    view, _ = doc
-    _until_js(
-        qtbot,
-        view,
-        "document.querySelector('[data-kpi=value] .kpi-label') !== null"
-        " && document.querySelector('[data-kpi=value] .kpi-sub').textContent !== ''",
-    )
-    assert _text(qtbot, view, "[data-kpi=value] .kpi-label") == "Value ready"
-    assert (
-        _text(qtbot, view, "[data-kpi=value] .kpi-sub")
-        == "across 281 fulfillable orders"
-    )
-    assert _eval(qtbot, view, "document.getElementById('map-columns') === null") is True
-
-
-def test_an_unmapped_price_gives_a_hint_that_opens_the_mapping(qtbot, doc):
-    view, bridge = doc
-    bridge.set_orders(results_lines().drop(columns=["Total_Price"]))
-    _until_js(qtbot, view, "document.getElementById('map-columns') !== null")
-    assert (
-        "Order value shows once a price column is mapped."
-        in _text(qtbot, view, "[data-kpi=value]")
-    )
-    assert _text(qtbot, view, "#map-columns") == "Map columns"
-    with qtbot.waitSignal(bridge.columnMappingRequested, timeout=5000):
-        _eval(qtbot, view, "document.getElementById('map-columns').click(); true")
-
-
 def test_the_lines_column_cells_are_not_boxed_like_the_panes_line_list(qtbot, doc):
     """The pane's `.lines` list and the table's Lines column share a word; the
     pane's border once leaked onto every cell of the column."""
-    view, _ = doc
+    view, bridge = doc
+    bridge.set_column_settings({"visible": ["lines"]})
+    _until_js(qtbot, view, "document.querySelector('#rows .row .cell.col-lines') !== null")
     cell = "document.querySelector('#rows .row .cell.col-lines')"
     assert _eval(qtbot, view, f"getComputedStyle({cell}).borderTopWidth") == "0px"
 
 
-def test_the_pane_footer_fits_its_longest_verb_and_a_three_digit_position(qtbot, doc):
-    """A blocked order's verb is "Mark fulfillable", the longest; it shares
-    339px with Exclude order and "↑ ↓  250 / 312" in Inter."""
+def test_the_pane_actions_fit_the_longest_verb_at_339px(qtbot, doc):
+    """A blocked order's verb is "Mark ready", the longest verb; it shares the
+    pane's 339px footer with Exclude order. The position sits in the meta line."""
     view, _ = doc
     _eval(
         qtbot,
@@ -770,9 +757,9 @@ def test_the_pane_footer_fits_its_longest_verb_and_a_three_digit_position(qtbot,
         " render(); true",
     )
     _until_js(qtbot, view, "!!document.querySelector('#pane .pane-actions')")
-    assert _text(qtbot, view, "#pane-status-verb") == "Mark fulfillable"
+    assert _text(qtbot, view, "#pane-status-verb") == "Mark ready"
     position = _text(qtbot, view, "#pane .pane-position")
-    assert position.endswith(" / 312") and len(position.split("/")[0].split()[-1]) == 3
+    assert position.endswith(" of 312") and len(position.split(" of ")[0]) == 3
     fits = _eval(
         qtbot,
         view,

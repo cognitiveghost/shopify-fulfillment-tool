@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import ClassVar
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, QTimer
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -41,6 +41,14 @@ _COLLAPSED_KEY = "shell/sidebar_collapsed"
 
 def _shell_settings() -> QSettings:
     return QSettings("ShopifyFulfillmentTool", "FulfillmentApp")
+
+
+def _reachable(base_path) -> bool:
+    """A read-only look at the share; any error means it isn't there."""
+    try:
+        return (base_path / "Clients").is_dir()
+    except OSError:
+        return False
 
 
 def age_text(delta) -> str:
@@ -214,11 +222,42 @@ class UIManager:
 
         sidebar.languageRequested.connect(on_language)
         sidebar.retryRequested.connect(self.mw.recheck_connection)
+        self._watch_server()
         sidebar.expandedChanged.connect(
             lambda expanded: _shell_settings().setValue(_COLLAPSED_KEY, not expanded)
         )
         collapsed = _shell_settings().value(_COLLAPSED_KEY, False, type=bool)
         sidebar.set_expanded(not collapsed)
+
+    SERVER_WATCH_MS = 20_000
+
+    def _watch_server(self) -> None:
+        """Keep the sidebar's server line true after a drop.
+
+        Only the line changes. The controls stay as they are: a short drop must
+        not throw the operator off the page, and every write reports its own
+        failure.
+        """
+        self._server_check = None
+        timer = QTimer(self.mw)
+        timer.timeout.connect(self._check_server)
+        timer.start(self.SERVER_WATCH_MS)
+
+    def _check_server(self) -> None:
+        # A check still waiting on a dead share is not piled onto.
+        if self._server_check is not None or not self.mw.is_connected():
+            return
+        base = self.mw.profile_manager.base_path
+        worker = Worker(lambda: (str(base), _reachable(base)))
+        worker.signals.result.connect(self._show_server)
+        worker.signals.finished.connect(lambda: setattr(self, "_server_check", None))
+        self._server_check = worker
+        self.mw.threadpool.start(worker)
+
+    def _show_server(self, result) -> None:
+        path, reachable = result
+        if path == str(self.mw.profile_manager.base_path):
+            self.mw.sidebar.set_connection(reachable, path)
 
     def _on_theme(self, tokens) -> None:
         self._refresh_icons()

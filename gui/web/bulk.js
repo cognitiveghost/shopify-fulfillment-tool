@@ -33,9 +33,9 @@ function renderSelectionBar() {
     return;
   }
   if (bulkKeys && bulkKeys.join("\n") !== selectedKeys().join("\n")) closeBulkPopover();
-  els.selectionCount.textContent = t("{n} selected", { n: NUMBER.format(n) });
+  els.selectionCount.textContent = tn("{n} selected", "{n} selected", n, { n: NUMBER.format(n) });
   const markable = markableKeys().length;
-  els.selectionMark.textContent = t("Mark {n} ready", { n: NUMBER.format(markable || n) });
+  els.selectionMark.textContent = tn("Mark {n} ready", "Mark {n} ready", markable || n, { n: NUMBER.format(markable || n) });
   els.selectionMark.disabled = markable === 0;
   els.selectionHold.textContent = n === 1 ? t("Hold this") : t("Hold these {n}", { n: NUMBER.format(n) });
 }

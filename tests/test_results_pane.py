@@ -1,5 +1,7 @@
 """The order detail pane (Bundle 13 spec §6.2-6.7), through Chromium. Never mark skip."""
 
+import json
+
 import pandas as pd
 import pytest
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -101,7 +103,8 @@ def _select(qtbot, view, order):
 
 
 def _menu_item(menu, label):
-    return f"[...document.querySelectorAll('#{menu} .menu-item')].find(b => b.textContent === {label!r}).click()"
+    """A menu item by its visible name (the menu's own text, before any count)."""
+    return f"[...document.querySelectorAll('#{menu} .menu-item')].find(b => b.firstChild.textContent === {label!r}).click()"
 
 
 def test_nothing_selected_says_how_to_move(qtbot, doc):
@@ -110,22 +113,24 @@ def test_nothing_selected_says_how_to_move(qtbot, doc):
     assert "moves through the 4 shown." in _text(qtbot, view, "#pane-empty .state-text")
 
 
-def test_the_pane_is_339_by_510_beside_the_table(qtbot, doc):
+def test_the_pane_is_339_wide_and_as_tall_as_its_slot(qtbot, doc):
     """The slot is 340; its left edge, the one rule between table and pane,
-    takes 1."""
+    takes 1. The pane fills the slot's height."""
     view, _ = doc
-    size = _eval(
+    size = json.loads(_eval(
         qtbot,
         view,
-        "(r => Math.round(r.width) + 'x' + Math.round(r.height))(document.getElementById('pane').getBoundingClientRect())",
-    )
-    assert size == "339x510"
+        "JSON.stringify((p => [Math.round(p.width), Math.round(p.height), Math.round(document.getElementById('slot').getBoundingClientRect().height)])"
+        "(document.getElementById('pane').getBoundingClientRect()))",
+    ))
+    assert size[0] == 339
+    assert size[1] == size[2]
 
 
 def test_a_short_order_names_the_sku_and_both_numbers(qtbot, doc):
     view, _ = doc
     _select(qtbot, view, "#10445")
-    assert _text(qtbot, view, ".verdict-title") == "Cannot ship: 1 of 3 lines is short"
+    assert _text(qtbot, view, ".verdict-title") == "Blocked: 1 of 3 lines is short"
     assert (
         "There were 4 units of TS-4409-B left for this order, and it wants 6."
         in _text(qtbot, view, ".verdict-text")
@@ -133,8 +138,8 @@ def test_a_short_order_names_the_sku_and_both_numbers(qtbot, doc):
     assert (
         _eval(qtbot, view, "document.querySelectorAll('#pane .line.short').length") == 1
     )
-    assert _text(qtbot, view, ".pane-position") == "↑ ↓  2 / 4"
-    assert _text(qtbot, view, "#pane-status-verb") == "Mark fulfillable"
+    assert _text(qtbot, view, ".pane-position") == "2 of 4"
+    assert _text(qtbot, view, "#pane-status-verb") == "Mark ready"
 
 
 def test_a_ready_order_has_no_source_line_and_offers_hold(qtbot, doc):
@@ -159,7 +164,7 @@ def test_a_ready_order_has_no_source_line_and_offers_hold(qtbot, doc):
         ),
         (
             "#10449",
-            "Marked fulfillable by hand",
+            "Marked ready by hand",
             "Set by a person, not detected by the run.",
             "true",
         ),
@@ -271,18 +276,20 @@ def test_change_quantity_sends_nothing_for_a_non_change(qtbot, doc, value):
     assert _eval(qtbot, view, "document.querySelectorAll('.pane-menu').length") == 0
 
 
-def test_the_tag_menu_offers_only_tags_the_order_lacks(qtbot, doc):
+def test_the_tag_menu_lists_every_category_and_adds_a_tag_the_order_lacks(qtbot, doc):
+    """One tag picker for pane and bulk: all categories are listed, and a tag
+    the order does not carry is added on a click."""
     view, bridge = doc
     _select(qtbot, view, "#10449")
     _js(qtbot, view, "document.getElementById('pane-add-tag').click()")
-    items = _eval(
+    tags = _eval(
         qtbot,
         view,
-        "[...document.querySelectorAll('#tag-menu .menu-item')].map(b => b.textContent).join('|')",
+        "[...document.querySelectorAll('#tag-menu .bulk-row')].map(b => b.dataset.tag).join('|')",
     )
-    assert items == "rush"
+    assert tags == "rush|vip"
     with qtbot.waitSignal(bridge.tagAddRequested, timeout=3000) as blocker:
-        _js(qtbot, view, _menu_item("tag-menu", "rush"))
+        _js(qtbot, view, "document.querySelector('#tag-menu [data-tag=\"rush\"]').click()")
     assert list(blocker.args) == ["#10449", "rush"]
 
 
@@ -292,7 +299,7 @@ def test_choosing_a_tag_returns_focus_to_add_tag(qtbot, doc):
     _select(qtbot, view, "#10449")
     _js(qtbot, view, "document.getElementById('pane-add-tag').click()")
     with qtbot.waitSignal(bridge.tagAddRequested, timeout=3000):
-        _js(qtbot, view, _menu_item("tag-menu", "rush"))
+        _js(qtbot, view, "document.querySelector('#tag-menu [data-tag=\"rush\"]').click()")
     assert _eval(qtbot, view, "document.querySelectorAll('.pane-menu').length") == 0
     assert _eval(qtbot, view, "document.activeElement.id") == "pane-add-tag"
 
@@ -325,12 +332,12 @@ def test_hiding_leaves_a_rail_and_showing_restores_the_table(qtbot, doc):
         qtbot, view, "document.getElementById('table-area').dataset.slot === 'rail'"
     )
     assert _text(qtbot, view, "#pane-show").strip() == "Order detail"
-    assert _table_width(qtbot, view) == 1220
+    assert _table_width(qtbot, view) == 1236
     _js(qtbot, view, "document.getElementById('pane-show').click()")
     _until_js(
         qtbot, view, "document.getElementById('table-area').dataset.slot === 'pane'"
     )
-    assert _table_width(qtbot, view) == 920
+    assert _table_width(qtbot, view) == 936
 
 
 def test_a_narrow_page_collapses_the_pane_until_asked(qtbot, doc):
@@ -362,15 +369,6 @@ def test_clicking_a_row_brings_a_hidden_pane_back(qtbot, doc):
     )
 
 
-def _codes(qtbot, view):
-    return _eval(
-        qtbot,
-        view,
-        "[...document.querySelectorAll('#pane .pane-codes .code')]"
-        ".map(c => c.textContent).join('|')",
-    )
-
-
 def test_the_header_names_the_order_and_wears_its_status(qtbot, doc):
     view, _ = doc
     assert _text(qtbot, view, "#pane .pane-title") == "Order detail"
@@ -380,21 +378,6 @@ def test_the_header_names_the_order_and_wears_its_status(qtbot, doc):
     assert (
         _eval(qtbot, view, "document.getElementById('pane-hide').title") == "Hide detail"
     )
-
-
-@pytest.mark.parametrize(
-    ("order", "codes"),
-    [
-        ("#10443", "ALL_LINES_IN_STOCK"),
-        ("#10445", "STOCK_SHORT"),
-        ("#10447", "NO_SKU|UNKNOWN_SKU"),
-        ("#10449", "MARKED_FULFILLABLE|OUT_OF_STOCK"),
-    ],
-)
-def test_the_reason_codes_follow_the_verdict(qtbot, doc, order, codes):
-    view, _ = doc
-    _select(qtbot, view, order)
-    assert _codes(qtbot, view) == codes
 
 
 def test_a_hand_hold_and_a_rule_hold_name_themselves(qtbot, doc):
@@ -416,15 +399,15 @@ def test_a_hand_hold_and_a_rule_hold_name_themselves(qtbot, doc):
     )
     _until_js(qtbot, view, "document.querySelectorAll('#rows .row').length === 2")
     _select(qtbot, view, "H1")
-    assert _codes(qtbot, view) == "HELD_BY_USER"
+    assert _text(qtbot, view, ".verdict-title") == "On hold"
     _select(qtbot, view, "R1")
-    assert _codes(qtbot, view) == "HELD_BY_RULE"
+    assert _text(qtbot, view, ".verdict-title") == "Held by a rule"
 
 
 def test_the_meta_line_gathers_who_where_how_old_and_how_much(qtbot, doc):
     view, _ = doc
     _select(qtbot, view, "#10443")
-    meta = _text(qtbot, view, "#pane .pane-meta")
+    meta = _text(qtbot, view, "#pane .pane-who")
     assert meta.startswith("B. Fischer · AT · DPD · ")
     assert meta.endswith(" old · 204.30")
     assert _text(qtbot, view, "#pane .pane-numbers") == "2 lines · 6 units"
@@ -485,11 +468,11 @@ def test_the_last_line_cannot_be_removed(qtbot, doc):
     assert _eval(qtbot, view, f"{item}.title") == "Last line: exclude the order instead"
 
 
-def test_the_footer_holds_the_verb_exclude_and_the_position(qtbot, doc):
+def test_the_footer_holds_the_verb_and_exclude_and_the_meta_line_the_position(qtbot, doc):
     view, _ = doc
     _select(qtbot, view, "#10443")
     assert _text(qtbot, view, "#pane-exclude") == "Exclude order"
-    assert _text(qtbot, view, "#pane .pane-position") == "↑ ↓  1 / 4"
+    assert _text(qtbot, view, "#pane .pane-position") == "1 of 4"
     assert _eval(qtbot, view, "document.getElementById('pane-more')") in (None, "")
     fits = _eval(
         qtbot,
@@ -498,3 +481,49 @@ def test_the_footer_holds_the_verb_exclude_and_the_position(qtbot, doc):
         " return f.scrollWidth <= f.clientWidth; })()",
     )
     assert fits is True
+
+
+def _add_box_open(qtbot, view, bridge, order):
+    """Select `order`, set the stock catalog and open "+ Add product"."""
+    bridge.set_catalog(
+        [
+            {"sku": "TS-4410-B", "name": "Mug", "left": 96},
+            {"sku": "TS-9001-C", "name": "Plate", "left": 0},
+        ]
+    )
+    _select(qtbot, view, order)
+    _js(qtbot, view, "document.getElementById('pane-add-product').click()")
+    _until_js(qtbot, view, "!!document.getElementById('add-box')")
+
+
+def _type_query(qtbot, view, text):
+    _js(
+        qtbot,
+        view,
+        f"(i => {{ i.value = {text!r}; i.dispatchEvent(new Event('input', {{bubbles: true}})); }})"
+        "(document.getElementById('add-search'))",
+    )
+
+
+def test_the_add_box_sends_the_chosen_product_and_quantity(qtbot, doc):
+    view, bridge = doc
+    _add_box_open(qtbot, view, bridge, "#10443")
+    _type_query(qtbot, view, "TS-4410")
+    _js(qtbot, view, "document.querySelector('#add-hits .add-hit[data-sku=\"TS-4410-B\"]').click()")
+    _js(qtbot, view, "document.getElementById('add-more').click()")
+    with qtbot.waitSignal(bridge.productAddRequested, timeout=3000) as blocker:
+        _js(qtbot, view, "document.getElementById('add-go').click()")
+    assert list(blocker.args) == ["#10443", "TS-4410-B", 2]
+
+
+def test_an_sku_missing_from_the_stock_file_needs_a_second_press(qtbot, doc):
+    view, bridge = doc
+    _add_box_open(qtbot, view, bridge, "#10443")
+    _type_query(qtbot, view, "NOPE-1")
+    _js(qtbot, view, "document.querySelector('#add-hits .add-hit[data-sku=\"NOPE-1\"]').click()")
+    with qtbot.assertNotEmitted(bridge.productAddRequested, wait=300):
+        _js(qtbot, view, "document.getElementById('add-go').click()")
+    assert _text(qtbot, view, "#add-go") == "Add anyway"
+    with qtbot.waitSignal(bridge.productAddRequested, timeout=3000) as blocker:
+        _js(qtbot, view, "document.getElementById('add-go').click()")
+    assert list(blocker.args) == ["#10443", "NOPE-1", 1]

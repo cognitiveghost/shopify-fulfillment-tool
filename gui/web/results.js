@@ -371,7 +371,12 @@ function renderStatus() {
   const total = state.records.length;
   const ready = state.records.filter((r) => isFulfillable(r.o)).length;
   const current = statusFilter();
-  const options = [["", t("All"), total], ["fulfillable", t("Ready"), ready], ["blocked", t("Blocked"), total - ready]];
+  // Above a list these read as plurals, which some languages spell differently
+  // from the badge on one order. English says the same word either way.
+  const plural = (found, key, word) => (found === key ? word : found);
+  const options = [["", t("All"), total],
+    ["fulfillable", plural(t("Ready (all)"), "Ready (all)", t("Ready")), ready],
+    ["blocked", plural(t("Blocked (all)"), "Blocked (all)", t("Blocked")), total - ready]];
   els.statusSeg.replaceChildren(...options.map(([value, label, count]) => {
     const b = el("button", "segment", label);
     b.type = "button";
@@ -854,6 +859,11 @@ function onRowClick(event) {
   }
   els.table.focus({ preventScroll: true });
   render();
+  // The selection bar under the table may have taken the last row's place.
+  if (row.dataset.index !== undefined) {
+    scrollIntoView(Number(row.dataset.index));
+    renderRows();
+  }
 }
 
 function scrollIntoView(index) {

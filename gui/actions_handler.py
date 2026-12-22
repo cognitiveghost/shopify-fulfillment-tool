@@ -925,7 +925,11 @@ class ActionsHandler(QObject):
             if result:
                 # Allowed, but said: a SKU the stock file doesn't list (AUDIT-09-O3).
                 self._results_toast(
-                    f"Order {order_number} marked fulfillable · {result[0].lower() + result[1:]}"
+                    _(
+                        "Order {order_number} marked ready · {warning}",
+                        order_number=order_number,
+                        warning=result[0].lower() + result[1:],
+                    )
                 )
         else:
             self.log.warning(

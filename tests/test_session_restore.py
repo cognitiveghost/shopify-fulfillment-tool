@@ -155,7 +155,8 @@ def test_the_orders_file_is_deliberately_not_restored(main_window):
     assert main_window.run_analysis_button.isEnabled() is False
 
 
-def test_add_product_is_reachable_in_a_restored_session(main_window):
+def test_add_product_catalog_is_sent_for_a_restored_session(main_window):
+    """The Add product box opens on the restored session's stock file."""
     path = _session_with_inputs(main_window)
     main_window.session_path = path
     main_window.analysis_results_df = pd.DataFrame(
@@ -164,7 +165,9 @@ def test_add_product_is_reachable_in_a_restored_session(main_window):
     main_window._restore_session_inputs(path)
     main_window.update_ui_state()
 
-    assert main_window.add_product_button_tab2.isEnabled() is True
+    main_window.actions_handler.send_add_catalog()
+
+    assert [p["sku"] for p in main_window.results_bridge.catalog] == ["A"]
 
 
 def test_a_session_whose_input_files_are_gone_restores_nothing(main_window):
@@ -264,20 +267,22 @@ def test_add_product_opens_in_a_session_that_ran_on_inventory_memory(main_window
     )
     main_window.update_ui_state()
     assert main_window.stock_file_path is None
-    assert main_window.add_product_button_tab2.isEnabled() is True
+
+    # The box's catalog comes from the baseline: A with 4 left, B with 9.
+    main_window.actions_handler.send_add_catalog()
+    assert {p["sku"]: p["left"] for p in main_window.results_bridge.catalog} == {"A": 4, "B": 9}
 
     seen = {}
+    monkeypatch.setattr(
+        main_window.actions_handler,
+        "_add_product_to_order",
+        lambda product, stock_df, live_stock: seen.update(
+            product=product, stock_df=stock_df, live_stock=live_stock
+        ),
+    )
+    main_window.actions_handler.add_product("1", "A", 2)
 
-    class Dialog:
-        def __init__(self, **kwargs):
-            seen.update(kwargs)
-
-        def exec(self):
-            return 0
-
-    monkeypatch.setattr("gui.add_product_dialog.AddProductDialog", Dialog)
-    main_window.actions_handler.show_add_product_dialog()
-
+    assert seen["product"]["quantity"] == 2
     assert seen["stock_df"]["SKU"].tolist() == ["A", "B"]
     assert seen["live_stock"] == {"A": 4, "B": 9}
 
@@ -289,7 +294,7 @@ def test_add_product_without_any_stock_source_says_so(main_window, monkeypatch):
     main_window.analysis_results_df = pd.DataFrame(
         {"Order_Number": [1], "SKU": ["A"], "Final_Stock": [4]}
     )
-    main_window.actions_handler.show_add_product_dialog()
+    main_window.actions_handler.send_add_catalog()
     assert errors == ["This session's stock file couldn't be found"]
 
 
