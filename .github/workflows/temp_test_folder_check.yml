@@ -1,0 +1,41 @@
+# Temporary: runs an already-built test exe and checks which folder it uses. Never merged.
+name: Temp test-folder check
+on:
+  push:
+    branches: [claude/project-thread-xwt667]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: bundle
+          run-id: 51007541083
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: |
+          Expand-Archive (Get-Item *.zip) app
+          Remove-Item env:CI -ErrorAction SilentlyContinue
+          # What an installed app and a machine-wide setting would leave behind.
+          $live = "$env:RUNNER_TEMP\live-saved"; $envLive = "$env:RUNNER_TEMP\live-env"
+          New-Item -ItemType Directory $live, $envLive | Out-Null
+          $key = "HKCU:\Software\ShopifyTool\Connection"
+          New-Item $key -Force | Out-Null
+          Set-ItemProperty $key server_path $live
+          $env:FULFILLMENT_SERVER_PATH = $envLive
+          $p = Start-Process -FilePath "app\FulfilmentTool.exe" -WorkingDirectory app -PassThru
+          Start-Sleep 60
+          $alive = -not $p.HasExited
+          $test = "$env:USERPROFILE\FulfilmentTestServer"
+          $made = if (Test-Path $test) { (Get-ChildItem $test -Force | ForEach-Object Name) -join "," } else { "MISSING" }
+          $nLive = @(Get-ChildItem $live -Recurse -Force).Count
+          $nEnv = @(Get-ChildItem $envLive -Recurse -Force).Count
+          $saved = (Get-ItemProperty $key).server_path
+          $said = Get-ChildItem $test -Recurse -File -ErrorAction SilentlyContinue | Select-String -SimpleMatch "FulfilmentTestServer" | Select-Object -First 1 -ExpandProperty Line
+          if ($alive) { Stop-Process -Id $p.Id -Force }
+          Write-Output "::notice::alive_after_60s=$alive test_folder=$made saved_live_entries=$nLive env_live_entries=$nEnv saved_path_unchanged=$($saved -eq $live)"
+          Write-Output "::notice::log=$said"
+          if (-not $alive -or $made -eq "MISSING" -or $nLive -ne 0 -or $nEnv -ne 0 -or $saved -ne $live) { exit 1 }
