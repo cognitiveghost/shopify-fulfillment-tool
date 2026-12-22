@@ -29,7 +29,11 @@ from typing import Any, ClassVar
 from shared.atomic_write import atomic_write_json
 from shared.file_lock import FileLockError, locked_file
 from shared.logger import setup_logging
-from shared.server_connection import resolve_server_path, test_path_reachable
+from shared.server_connection import (
+    is_test_build,
+    resolve_server_path,
+    test_path_reachable,
+)
 from shopify_tool.profile_migrations import (
     migrate_add_inventory_memory,
     migrate_add_tag_categories,
@@ -134,7 +138,9 @@ class ProfileManager:
         )
 
         # Log which environment we're using
-        if self._is_dev_environment():
+        if is_test_build():
+            logger.info(f"🧪 TEST BUILD - Using local test folder: {self.base_path}")
+        elif self._is_dev_environment():
             logger.info(f"🔧 DEV MODE - Using local mock server: {self.base_path}")
         else:
             logger.info(f"🏭 PRODUCTION MODE - Using network server: {self.base_path}")
