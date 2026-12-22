@@ -61,5 +61,7 @@
   "You have the latest version ({version})": "Имате последната версия ({version})",
   "{reason} Download it from the release page instead.": "{reason} Изтеглете я от страницата на версията.",
   "✅ Connected": "✅ Свързано",
+  "❌ Enter a folder path first": "❌ Първо въведете път до папка",
+  "❌ Folder not found. Check the path and that the server is on.": "❌ Папката не е намерена. Проверете пътя и дали сървърът е включен.",
   "❌ Not reachable": "❌ Няма достъп"
 }

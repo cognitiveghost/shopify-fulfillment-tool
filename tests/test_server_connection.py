@@ -36,6 +36,23 @@ def test_a_reachable_directory_passes_and_a_file_does_not(tmp_path):
     assert sc.test_path_reachable(str(a_file)) is False
 
 
+@pytest.mark.parametrize("path", ["", "   "])
+def test_an_empty_path_is_reported_and_writes_nothing(tmp_path, monkeypatch, path):
+    # Path("") is the working directory, which passed the check.
+    monkeypatch.chdir(tmp_path)
+    before = set(tmp_path.iterdir())
+    assert sc.check_server_path(path) == "empty"
+    assert sc.test_path_reachable(path) is False
+    assert set(tmp_path.iterdir()) == before
+
+
+def test_a_missing_folder_is_reported_and_not_created(tmp_path):
+    mistyped = tmp_path / "Fulfilmnet" / "data"
+    assert sc.check_server_path(str(mistyped)) == "missing"
+    assert sc.test_path_reachable(str(mistyped)) is False
+    assert not mistyped.parent.exists()
+
+
 def test_a_check_that_hangs_is_reported_unreachable_in_time(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "touch", lambda *a, **k: time.sleep(2))
     started = time.monotonic()
@@ -95,6 +112,18 @@ def test_test_connection_reports_the_result(qtbot, tmp_path):
     (tmp_path / "a_file").write_text("x", encoding="utf-8")
     _click(dialog, "Test Connection")
     assert "❌ Not reachable" in [label.text() for label in dialog.findChildren(QLabel)]
+    dialog.path_edit.setText("  ")
+    _click(dialog, "Test Connection")
+    assert "❌ Enter a folder path first" in [label.text() for label in dialog.findChildren(QLabel)]
+    dialog.path_edit.setText(str(tmp_path / "typo"))
+    _click(dialog, "Test Connection")
+    assert "❌ Folder not found. Check the path and that the server is on." in [
+        label.text() for label in dialog.findChildren(QLabel)
+    ]
+    assert not (tmp_path / "typo").exists()
+    dialog.path_edit.setText(f"  {tmp_path}  ")
+    _click(dialog, "Test Connection")
+    assert "✅ Connected" in [label.text() for label in dialog.findChildren(QLabel)]
 
 
 def test_browse_puts_the_chosen_folder_in_the_field(qtbot, tmp_path, monkeypatch):

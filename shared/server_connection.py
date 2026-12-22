@@ -12,6 +12,7 @@ A test build (packaged, but no release version stamped) skips all three: see
 enable_test_build_mode.
 """
 import os
+import stat
 import sys
 import threading
 from pathlib import Path
@@ -61,33 +62,49 @@ def enable_test_build_mode(version: str) -> str | None:
     return _test_server_path
 
 
-def test_path_reachable(path: str, timeout: int = 5) -> bool:
-    """Touch-file check: True if `path` is a writable, reachable directory.
+def check_server_path(path: str, timeout: int = 5) -> str:
+    """What is at `path`: "ok" (a writable folder), "empty" (no path given),
+    "missing" (no such folder) or "unreachable" (anything else). Creates no
+    folder; a writable one gets a .connection_test file.
 
     Runs the filesystem check in a worker thread and bounds the wait to
     `timeout` seconds — a dead UNC path can block far longer than that at
     the OS level, and this is called synchronously from the Qt main thread
     (startup recovery loop, dialog "Test Connection" buttons), so an
     unbounded check would freeze the GUI instead of failing fast. A timed
-    out check is reported unreachable; the worker thread is daemonized and
-    left to finish on its own since a blocking filesystem call can't be
-    cancelled from Python.
+    out check is "unreachable"; the worker thread is daemonized and left to
+    finish on its own since a blocking filesystem call can't be cancelled
+    from Python.
+
+    On Windows a server that is off can also come back as "missing".
     """
+    # Path("") is the working directory, which would pass.
+    if not path.strip():
+        return "empty"
     result = {}
 
     def _check():
         try:
+            if not stat.S_ISDIR(os.stat(path).st_mode):
+                return
             test_file = Path(path) / ".connection_test"
-            test_file.parent.mkdir(parents=True, exist_ok=True)
             test_file.touch(exist_ok=True)
-            result["ok"] = test_file.exists()
+            if test_file.exists():
+                result["state"] = "ok"
+        except FileNotFoundError:
+            result["state"] = "missing"
         except Exception:
-            result["ok"] = False
+            result["state"] = "unreachable"
 
     thread = threading.Thread(target=_check, daemon=True)
     thread.start()
     thread.join(timeout)
-    return result.get("ok", False)
+    return result.get("state", "unreachable")
+
+
+def test_path_reachable(path: str, timeout: int = 5) -> bool:
+    """True if `path` is a writable, reachable folder. See check_server_path."""
+    return check_server_path(path, timeout) == "ok"
 
 
 def is_test_build() -> bool:
@@ -156,16 +173,25 @@ def _build_path_fields(layout, initial_path: str):
 
     test_row = QHBoxLayout()
     result_label = QLabel("")
+    result_label.setWordWrap(True)
 
     def _test():
-        ok = test_path_reachable(path_edit.text())
-        result_label.setText(_("✅ Connected") if ok else _("❌ Not reachable"))
+        # Stripped, as Save and Retry store it.
+        state = check_server_path(path_edit.text().strip())
+        if state == "ok":
+            text = _("✅ Connected")
+        elif state == "empty":
+            text = _("❌ Enter a folder path first")
+        elif state == "missing":
+            text = _("❌ Folder not found. Check the path and that the server is on.")
+        else:
+            text = _("❌ Not reachable")
+        result_label.setText(text)
 
     test_btn = QPushButton(_("Test Connection"))
     test_btn.clicked.connect(_test)
     test_row.addWidget(test_btn)
-    test_row.addWidget(result_label)
-    test_row.addStretch()
+    test_row.addWidget(result_label, 1)
     layout.addLayout(test_row)
 
     return path_edit, result_label
