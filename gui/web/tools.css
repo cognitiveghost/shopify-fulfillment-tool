@@ -167,6 +167,7 @@
 
 .tool-foot {
   display: flex;
+  flex-wrap: wrap; /* a warning and three buttons do not share one line at 1366px */
   align-items: center;
   gap: 8px;
   min-height: 56px;
@@ -174,10 +175,21 @@
   border-top: 1px solid var(--border-subtle);
 }
 .tool-reason {
-  flex: 1;
+  flex: 1 1 240px;
   min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--type-caption-size);
   color: var(--text-secondary);
+}
+.tool-reason:empty { flex-basis: 0; }
+/* The buttons move below the warning together, and stay right. */
+.tool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  max-width: 100%;
+  margin-left: auto;
 }
 .tool-reason.danger { color: var(--status-danger); }
 .tool-reason.warning { color: var(--status-warning); }

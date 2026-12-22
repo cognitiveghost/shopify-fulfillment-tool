@@ -917,3 +917,28 @@ def test_bg_page_draws_its_words_in_bulgarian(qtbot):
     assert _text(qtbot, view, "[data-banner] .banner-title") == (
         "Отвори сесия, за да използваш тези инструменти"
     )
+
+
+@pytest.mark.parametrize("width", [1166, 1100])
+def test_a_long_warning_and_three_buttons_do_not_overlap(qtbot, page, width):
+    view, bridge = page
+    view.resize(width, 720)
+    state = make_state(barcode=barcode(qr=True))
+    state["barcode"].update(
+        reason="Too long for a barcode label: #ORDER-2026-00000000000000123. " * 3, tone="warning"
+    )
+    state["barcode"]["qr_button"] = {"label": "Print QR labels…", "title": "", "enabled": True}
+    _show(qtbot, view, bridge, state)
+
+    foot = f"document.querySelector('{BAR} .tool-foot')"
+    checks = _eval(qtbot, view, f"""(() => {{
+      const foot = {foot}, box = foot.getBoundingClientRect();
+      const reason = foot.querySelector('.tool-reason').getBoundingClientRect();
+      const buttons = [...foot.querySelectorAll('.btn')].map((b) => b.getBoundingClientRect());
+      return JSON.stringify([
+        buttons.every((b) => b.right <= box.right + 0.5 && b.left >= box.left - 0.5),
+        buttons.every((b) => b.top >= reason.bottom - 0.5 || b.left >= reason.right - 0.5),
+        reason.width >= 240,
+      ]);
+    }})()""")
+    assert json.loads(checks) == [True, True, True]

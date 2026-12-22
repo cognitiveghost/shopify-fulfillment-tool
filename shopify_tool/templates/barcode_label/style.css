@@ -67,7 +67,7 @@ body { width: 68mm; font-family: "JetBrains Mono", monospace; }
 .head { column-gap: 1mm; }
 .head .seq, .head .date { white-space: nowrap; }
 .head-courier { font-weight: bold; white-space: nowrap; overflow: hidden; }
-.across .barcode { height: 12.5mm; }
+.across .barcode { height: 11.5mm; }
 
 .order-number {
   font-weight: bold;

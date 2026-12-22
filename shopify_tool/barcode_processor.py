@@ -410,6 +410,15 @@ def packing_list_orders(xlsx_path) -> frozenset:
     return frozenset(frame["Order_Number"].dropna().unique())
 
 
+def barcode_label_count(orders_df: pd.DataFrame) -> int:
+    """How many of these order lines' orders get a barcode label."""
+    orders = orders_df.drop_duplicates("Order_Number").reset_index(drop=True)
+    return sum(
+        r["success"] and label_tools.barcode_layout(r["safe_order_number"]) is not None
+        for r in generate_barcodes_batch(orders)
+    )
+
+
 def _writing(count: int, kind: str) -> str:
     return f"Writing {count:,} {kind} label{'' if count == 1 else 's'}…"
 

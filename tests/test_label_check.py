@@ -141,3 +141,19 @@ def test_an_old_pdf_held_open_does_not_stop_the_qr_labels(tmp_path, monkeypatch)
         _lines("#ABCDEFGHIJ-KLMNOPQRST-UVWXYZ"), tmp_path, "DHL", qr=True
     )
     assert outcome["stale_pdf"] is True and outcome["qr_pdf"]
+
+
+def test_a_reference_too_long_for_bars_is_said_to_be_text_only(tmp_path):
+    source = tmp_path / "in.pdf"
+    source.write_bytes(_code_pdf("TRACK123456"))
+    with pikepdf.open(source) as src:
+        out = pikepdf.new()
+        assert pdf_processor._stamp_reference(out, src.pages[0], "X" * 60) is False
+        assert pdf_processor._stamp_reference(out, src.pages[0], "#107480") is True
+    warning = pdf_processor.reference_run_warning({"too_long": ["X" * 60]})
+    assert "only the text is printed" in warning
+
+
+def test_the_count_to_replace_leaves_out_numbers_that_do_not_fit():
+    lines = _lines("#1", "#1", "#2", "#ABCDEFGHIJ-KLMNOPQRST-UVWXYZ")
+    assert barcode_processor.barcode_label_count(lines) == 2

@@ -28,6 +28,7 @@ from gui.tools_state import (
 from gui.worker import Worker
 from shared.i18n import _, _n
 from shopify_tool.barcode_processor import (
+    barcode_label_count,
     barcode_pdf_path,
     barcodes_dir,
     generate_list_labels,
@@ -244,22 +245,31 @@ class BarcodeTool(QObject):
         if entry is None or not entry.count or frame is None:
             return
         folder = barcodes_dir(self._session, entry.name)
-        if barcode_pdf_path(folder, entry.name).exists() and not ConfirmDialog.ask(
-            self._host,
-            title=_("Replace barcodes for {name}?", name=entry.name),
-            body=_(
-                "The existing PDF is overwritten with {count} new barcodes. "
-                "This cannot be undone.",
-                count=entry.count,
-            ),
-            verb=_("Replace barcodes"),
-        ):
-            return
         base = fulfillable_only(frame)
         rows = base[base["Order_Number"].isin(self._orders.get(entry.name, frozenset()))].copy()
         if rows.empty:
             logger.warning(f"No Fulfillable orders left for packing list {entry.name!r}")
             return
+        if barcode_pdf_path(folder, entry.name).exists():
+            count = barcode_label_count(rows)
+            if count:
+                body = _(
+                    "The existing PDF is overwritten with {count} new barcodes. "
+                    "This cannot be undone.",
+                    count=count,
+                )
+            else:
+                body = _(
+                    "No order number here fits a barcode label, so the existing PDF is removed. "
+                    "This cannot be undone."
+                )
+            if not ConfirmDialog.ask(
+                self._host,
+                title=_("Replace barcodes for {name}?", name=entry.name),
+                body=body,
+                verb=_("Replace barcodes"),
+            ):
+                return
         # The folder and the name go in as arguments: a session change during
         # the run cannot redirect it.
         worker = Worker(

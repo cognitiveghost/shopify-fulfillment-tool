@@ -548,6 +548,7 @@
   "No line has an order number and a quantity above zero": "Няма ред с номер на поръчка и количество над нула",
   "No notes on this order.": "Няма бележки към тази поръчка.",
   "No order in this analysis matches.": "Никоя поръчка в този анализ не съвпада.",
+  "No order number here fits a barcode label, so the existing PDF is removed. This cannot be undone.": "Нито един номер на поръчка тук не се побира на етикет с баркод, затова съществуващият PDF се премахва. Това не може да бъде отменено.",
   "No order numbers": "Няма номера на поръчки",
   "No order selected": "Няма избрана поръчка",
   "No orders marked ready: not enough stock for {n} order": [
@@ -698,6 +699,7 @@
   "Profile": "Профил",
   "Quantity": "Количество",
   "REF {refs} is on more than one page": "REF {refs} е на повече от една страница",
+  "REF {refs} is too long for a barcode: only the text is printed.": "REF {refs} е твърде дълъг за баркод: отпечатан е само текстът.",
   "Range cannot be empty": "Интервалът не може да е празен",
   "Raw ZPL needs a printer. Choose the one the labels go to.": "Raw ZPL изисква принтер. Избери този, към който отиват етикетите.",
   "Read columns from CSV…": "Прочети колоните от CSV…",

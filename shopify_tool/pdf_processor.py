@@ -119,6 +119,7 @@ def process_reference_labels(
             'shipments': list[tuple[str, str]],  # (ref, tracking) for stamped refs only
             'unreadable': list,  # refs whose strip barcode did not read back
             'unchecked': bool,  # the read-back check could not run
+            'too_long': list,  # refs printed as text only, too long for bars
             'processing_time': float
         }
 
@@ -195,6 +196,7 @@ def process_reference_labels(
 
         stamped_refs = []
         ref_pages = {}  # output page index -> the ref its strip must read back as
+        text_only = set()  # refs too long for bars
         label_refs = []  # stamped refs on non-customs pages: only these can be duplicates
         name_matched = 0
         barcode_matched = 0
@@ -203,9 +205,12 @@ def process_reference_labels(
             stamped = False
             if ref:
                 try:
-                    _stamp_reference(out, page, ref)
+                    has_bars = _stamp_reference(out, page, ref)
                     stamped_refs.append(ref)
-                    ref_pages[len(out.pages) - 1] = ref
+                    if has_bars:
+                        ref_pages[len(out.pages) - 1] = ref
+                    else:
+                        text_only.add(ref)
                     if not page_data['customs']:
                         label_refs.append(ref)
                     name_matched += page_data['method'] == 'name'
@@ -263,6 +268,7 @@ def process_reference_labels(
             'shipments': shipments,
             'unreadable': sorted({ref_pages[i] for i in failed or []}, key=reference_sort_key),
             'unchecked': failed is None,
+            'too_long': sorted(text_only, key=reference_sort_key),
             'processing_time': processing_time
         }
 
@@ -343,10 +349,12 @@ def write_new_pdf(path: Path, data: bytes) -> Path:
     return free
 
 
-def _stamp_reference(out: pikepdf.Pdf, page: pikepdf.Page, ref: str) -> None:
+def _stamp_reference(out: pikepdf.Pdf, page: pikepdf.Page, ref: str) -> bool:
     """Append page to out, its content squeezed up to leave the reference strip
     below it. Only the height shrinks, so barcodes across the label keep their
     bar widths.
+
+    Returns False when ref is too long for bars and only its text was printed.
 
     Courier PDFs set varied /Rotate values; add_overlay bakes the rotation
     in, so the new page takes the courier page's *visual* size and the
@@ -380,6 +388,7 @@ def _stamp_reference(out: pikepdf.Pdf, page: pikepdf.Page, ref: str) -> None:
     except Exception:
         del out.pages[-1]
         raise
+    return _strip_dots(ref, width)[0] >= 2
 
 
 def load_csv_mapping(csv_path: str) -> dict:
@@ -716,6 +725,11 @@ def _ref_list(refs, cap=5):
 def check_warning(result) -> list[str]:
     """What the read-back check found, one sentence each."""
     parts = []
+    if result.get("too_long"):
+        parts.append(_(
+            "REF {refs} is too long for a barcode: only the text is printed.",
+            refs=_ref_list(result["too_long"]),
+        ))
     if result.get("unreadable"):
         parts.append(_(
             "The barcode for REF {refs} doesn't read back. Check those labels before printing.",
@@ -775,6 +789,20 @@ def module_dots(modules: float, avail: float) -> int:
     return min(4, int(avail / (modules * 72 / PRINT_DPI)))
 
 
+def _strip_dots(ref: str, page_width: float) -> tuple[int, bool]:
+    """(printer dots per bar module, text above the bars) for a strip of this
+    width. Under 2 dots there is no room for bars at all."""
+    modules = _modules(ref)
+    avail = page_width - 2 * _REF_MARGIN
+    text_w = stringWidth(f"REF: {ref}", _REF_FONT, _REF_SIZE)
+    # 20 modules of quiet zone, 10 each side of the bars.
+    dots = module_dots(modules + 20, avail - text_w - _REF_GAP)
+    if dots >= 2:
+        return dots, False
+    # The margins are the quiet zone here.
+    return module_dots(modules, avail), True
+
+
 def create_reference_overlay(reference_number: str, page_width: float, page_height: float) -> BytesIO:
     """One-page PDF of the label size with only the bottom strip drawn.
 
@@ -788,6 +816,7 @@ def create_reference_overlay(reference_number: str, page_width: float, page_heig
     text_w = stringWidth(text, _REF_FONT, _REF_SIZE)
     modules = _modules(reference_number)
     avail = page_width - 2 * _REF_MARGIN
+    dots, stacked = _strip_dots(reference_number, page_width)
     sep_y = strip - 1.5
     bar_bottom = 2 * MM
     bar_h = sep_y - 2.5 * MM - bar_bottom
@@ -797,9 +826,7 @@ def create_reference_overlay(reference_number: str, page_width: float, page_heig
     c.setLineWidth(0.8)
     c.line(4, sep_y, page_width - 4, sep_y)
 
-    # 20 modules of quiet zone, 10 each side of the bars.
-    dots = module_dots(modules + 20, avail - text_w - _REF_GAP)
-    if dots >= 2:
+    if not stacked:
         bar_w = modules * dots * dot
         x = (page_width - (text_w + _REF_GAP + bar_w)) / 2
         c.setFont(_REF_FONT, _REF_SIZE)
@@ -810,8 +837,6 @@ def create_reference_overlay(reference_number: str, page_width: float, page_heig
         c.setFont(_REF_FONT, size)
         c.drawString((page_width - text_w * size / _REF_SIZE) / 2, sep_y - 1.5 * MM - size * 0.75, text)
         bar_h = sep_y - 2.5 * MM - size - bar_bottom
-        # The margins are the quiet zone here.
-        dots = module_dots(modules, avail)
         bar_x = (page_width - modules * dots * dot) / 2
     if dots >= 2:
         code128.Code128(reference_number, barWidth=dots * dot, barHeight=bar_h, quiet=False).drawOn(
