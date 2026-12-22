@@ -20,7 +20,11 @@ def test_one_enter_picks_and_only_the_next_adds(qtbot, doc):  # noqa: F811
     _js(qtbot, view, "var i = document.getElementById('add-search'); i.focus(); i.value = 'shirt';"
                      " i.dispatchEvent(new Event('input'))")
     view.setFocus()
+    # Wait on what each press does, not on a clock: a busy runner delivers a key
+    # late, and a fixed pause then let the test run ahead of the page.
+    _until_js(qtbot, view, "document.hasFocus() && document.activeElement.id === 'add-search'")
     _enter(qtbot, view)
+    _until_js(qtbot, view, "document.activeElement.id === 'add-go'")
     assert added == []
     _enter(qtbot, view)
     _until_js(qtbot, view, "document.getElementById('add-box') === null")
