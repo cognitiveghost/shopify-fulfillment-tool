@@ -83,6 +83,9 @@ def test_bg_page_draws_its_words_in_bulgarian(qtbot):
     assert _eval(qtbot, view, "document.getElementById('search').placeholder") == (
         "Търсене"
     )
+    # One row with width to spare: Windows draws the words wider than here.
+    _resize(qtbot, view, 1230, 692)
+    assert _eval(qtbot, view, "document.getElementById('filterbar').offsetHeight < 40")
 
 
 def _resize(qtbot, view, width, height):

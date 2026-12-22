@@ -729,7 +729,11 @@ function renderSlot() {
   count.textContent = visibleColumns().length + "/" + allColumns().length;
   els.columnsButton.replaceChildren();
   els.columnsButton.insertAdjacentHTML("beforeend", svg(COLUMNS, "glyph"));
-  els.columnsButton.append(t("Columns") + " ", count);
+  const label = document.createElement("span");
+  label.className = "columns-label";
+  label.textContent = t("Columns") + " ";
+  els.columnsButton.title = t("Columns");
+  els.columnsButton.append(label, count);
   if (mode === "pane") renderPane();
   if (state.columnsOpen) renderColumnsPanel();
 }
