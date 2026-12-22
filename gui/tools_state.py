@@ -15,11 +15,22 @@ from datetime import datetime
 
 from gui.setup_state import SessionFacts, session_meta
 from shared.i18n import N_, _, _n
-from shopify_tool.pdf_processor import READING, SAVING, STAMPING, reference_run_warning
+from shopify_tool.pdf_processor import (
+    CHECKING,
+    READING,
+    SAVING,
+    STAMPING,
+    check_warning,
+    reference_run_warning,
+)
 
 MODES = ("driver", "raw_zpl")
 # A run's label is compared raw (cancel() and _run check SAVING); only the text shown is _()'d.
-_RUN_LABELS = {READING: N_("Reading labels"), STAMPING: N_("Stamping labels")}
+_RUN_LABELS = {
+    READING: N_("Reading labels"),
+    STAMPING: N_("Stamping labels"),
+    CHECKING: N_("Checking labels"),
+}
 # The QSettings scope each tool's print settings live under. They predate
 # this page and must not change: every PC keeps what it has saved.
 PRINT_SCOPE = {"reference": "reference_labels", "barcode": "barcode_generator"}
@@ -289,7 +300,7 @@ def speedy_run_warning(result: dict) -> str | None:
             "{count} duplicate labels skipped: {pages}.",
             len(duplicates), count=len(duplicates), pages=_page_list(duplicates),
         ))
-    return " ".join(parts) or None
+    return " ".join(parts + check_warning(result)) or None
 
 
 def _speedy_reason(facts: ReferenceFacts) -> tuple[str, str]:
@@ -371,6 +382,42 @@ def _reference(facts: ReferenceFacts, prints: PrintFacts, quiet: bool) -> dict:
     }
 
 
+def barcode_run_warning(result: dict) -> str | None:
+    """The inline warning for a barcode run that needs checking, or None."""
+    parts = []
+    failed = result.get("failed")
+    if failed:
+        labels = result.get("labels", 0)
+        parts.append(_(
+            "{labels} written, {failed} couldn't be encoded. Details are in Logs.",
+            labels=_n("{count} label", "{count} labels", labels, count=f"{labels:,}"),
+            failed=_n("{count} order number", "{count} order numbers", failed, count=f"{failed:,}"),
+        ))
+    too_long = result.get("too_long")
+    if too_long:
+        parts.append(_(
+            "Too long for a barcode label: {orders}. Print QR labels for these.",
+            orders=_order_list(too_long),
+        ))
+    unreadable = sorted({*result.get("unreadable", ()), *result.get("qr_unreadable", ())}, key=str)
+    if unreadable:
+        parts.append(_(
+            "Labels that don't read back: {orders}. Check them before printing.",
+            orders=_order_list(unreadable),
+        ))
+    if result.get("unchecked"):
+        parts.append(_("The labels couldn't be checked by reading them back. Details are in Logs."))
+    if result.get("qr_failed"):
+        parts.append(_("Barcode labels written. The QR labels failed; details are in Logs."))
+    return " ".join(parts) or None
+
+
+def _order_list(orders: list[str]) -> str:
+    shown = ", ".join(str(order) for order in orders[:_SHOWN_PAGES])
+    more = len(orders) - _SHOWN_PAGES
+    return shown + _(" and {more} more", more=more) if more > 0 else shown
+
+
 def _barcode(facts: BarcodeFacts, prints: PrintFacts, quiet: bool) -> dict:
     locked = facts.run is not None
     lists = () if quiet else facts.lists
@@ -412,21 +459,8 @@ def _barcode(facts: BarcodeFacts, prints: PrintFacts, quiet: bool) -> dict:
         reason, tone = _("This packing list couldn't be read. Details are in Logs."), "danger"
     elif cur.count == 0:
         reason = _("No Ready orders in this list.")
-    elif result is not None and result.get("failed"):
-        labels, failed = result.get("labels", 0), result["failed"]
-        reason, tone = (
-            _(
-                "{labels} written, {failed} couldn't be encoded. Details are in Logs.",
-                labels=_n("{count} label", "{count} labels", labels, count=f"{labels:,}"),
-                failed=_n("{count} order number", "{count} order numbers", failed, count=f"{failed:,}"),
-            ),
-            "warning",
-        )
-    elif result is not None and result.get("qr_failed"):
-        reason, tone = (
-            _("Barcode labels written. The QR labels failed; details are in Logs."),
-            "warning",
-        )
+    elif result is not None and barcode_run_warning(result):
+        reason, tone = barcode_run_warning(result), "warning"
     elif cur.has_labels:
         reason = _("Generating again replaces the labels in {folder}.", folder=short_path(folder))
     elif facts.qr:

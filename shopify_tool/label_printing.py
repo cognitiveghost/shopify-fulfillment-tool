@@ -26,6 +26,24 @@ logger = logging.getLogger(__name__)
 PRINT_DPI = 203
 
 
+def _fit_to_label(page, dpi: int, size_mm: tuple[float, float]) -> Image.Image:
+    """page rendered greyscale, centred on a white label of size_mm."""
+    target = tuple(round(mm / 25.4 * dpi) for mm in size_mm)
+    width, height = (side * dpi / 72 for side in page.get_size())
+    turn = (width > height) != (target[0] > target[1])
+    if turn:
+        width, height = height, width
+    fit = min(target[0] / width, target[1] / height)
+    if abs(fit - 1) < 0.01:  # the label's own size: keep every dot where it was drawn
+        fit = 1.0
+    image = page.render(scale=fit * dpi / 72, grayscale=True).to_pil()
+    if turn:
+        image = image.transpose(Image.Transpose.ROTATE_90)
+    label = Image.new("L", target, 255)
+    label.paste(image, ((target[0] - image.width) // 2, (target[1] - image.height) // 2))
+    return label
+
+
 def rasterize_pdf(
     pdf_path: Path, dpi: int = PRINT_DPI, target_size_mm: tuple[float, float] | None = None
 ) -> list[Image.Image]:
@@ -38,24 +56,17 @@ def rasterize_pdf(
     trustworthy: the same batch PDF can mix pages from 98x147mm up to
     152x102mm. Left alone, a page smaller than the loaded media prints
     shrunk with blank margin instead of filling the label -- pass
-    target_size_mm (the operator-configured physical label size) to resize
-    every page to it, matching what OS print drivers already do implicitly
-    when scaling a page to the selected paper size.
+    target_size_mm (the operator-configured physical label size) to fit
+    every page onto it, keeping the page's shape as the driver path does. A
+    page lying the other way from the label is turned a quarter first.
     """
     pdf = pdfium.PdfDocument(str(pdf_path))
     images = []
     for page in pdf:
-        bitmap = page.render(scale=dpi / 72, grayscale=True)
-        image = bitmap.to_pil()
-        if target_size_mm is not None:
-            width_mm, height_mm = target_size_mm
-            target_px = (round(width_mm / 25.4 * dpi), round(height_mm / 25.4 * dpi))
-            # Resize while still greyscale (LANCZOS) rather than after the
-            # bilevel threshold below -- resizing a already-bilevel image
-            # can only pick whole existing pixels (aliased jagged edges on
-            # thin barcode bars), while resizing greyscale first blends
-            # edges smoothly and *then* thresholds them to clean dots.
-            image = image.resize(target_px, Image.Resampling.LANCZOS)
+        if target_size_mm is None:
+            image = page.render(scale=dpi / 72, grayscale=True).to_pil()
+        else:
+            image = _fit_to_label(page, dpi, target_size_mm)
         images.append(image.convert("1", dither=Image.Dither.NONE))
     return images
 

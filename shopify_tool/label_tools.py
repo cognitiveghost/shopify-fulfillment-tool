@@ -10,12 +10,15 @@ supports that this app doesn't need.
 from __future__ import annotations
 
 import base64
+import re
 from io import BytesIO
 
+import barcode as python_barcode
 import qrcode
 import qrcode.image.svg
-from blabel.label_tools import barcode as _blabel_barcode
 from blabel.label_tools import wrap
+
+from shopify_tool.label_printing import PRINT_DPI
 
 _SVG_DATA_URI = "data:image/svg+xml;charset=utf-8;base64,"
 
@@ -24,19 +27,47 @@ _SVG_DATA_URI = "data:image/svg+xml;charset=utf-8;base64,"
 _MONO_CHAR_WIDTH = 0.6
 
 
-def barcode(data, **writer_options) -> str:
-    """Vector Code-128 barcode as an <img src=...> SVG data URI, no
-    human-readable text under the bars by default (the label template
-    draws its own order_number caption from the record's own field).
+# The barcode's room on the 68mm label, in printer dots: beside the info
+# column, and across the whole label for a number too long for that.
+_BESIDE_DOTS, _ACROSS_DOTS = 371, 543
+_QUIET_MODULES = 10  # white each side of the bars
 
-    Thin wrapper around blabel's own blabel.label_tools.barcode(fmt="svg").
-    Verified working for alphanumeric Code-128 data (order numbers
-    containing '#'/'-' render correctly) -- the function's internal
-    .zfill(constructor.digits) call is a no-op for Code128, whose `digits`
-    class attribute is 0.
-    """
-    writer_options.setdefault("write_text", False)
-    return _blabel_barcode(data, fmt="svg", **writer_options)
+
+def _modules(data) -> str:
+    return python_barcode.get_barcode_class("code128")(str(data)).build()[0]
+
+
+def barcode_layout(data) -> tuple[bool, int] | None:
+    """(across the whole label, printer dots per bar module) for data, or None
+    when the label is too narrow to print it readably. A module is a whole
+    number of dots, 2 or 3: a fraction of a dot prints bars of uneven width."""
+    total = len(_modules(data)) + 2 * _QUIET_MODULES
+    for across, room in ((False, _BESIDE_DOTS), (True, _ACROSS_DOTS)):
+        dots = min(3, room // total)
+        if dots >= 2:
+            return across, dots
+    return None
+
+
+def barcode(data) -> dict:
+    """Vector Code-128 for a label: {"src", "width_mm", "across"}."""
+    layout = barcode_layout(data)
+    if layout is None:
+        raise ValueError(f"{data!r} is too long for a barcode label")
+    across, dots = layout
+    bars = _modules(data)
+    rects = "".join(
+        f'<rect x="{m.start()}" width="{len(m.group())}" height="1"/>' for m in re.finditer("1+", bars)
+    )
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {len(bars)} 1" '
+        f'preserveAspectRatio="none">{rects}</svg>'
+    )
+    return {
+        "src": _SVG_DATA_URI + base64.b64encode(svg.encode()).decode(),
+        "width_mm": round(len(bars) * dots * 25.4 / PRINT_DPI, 4),
+        "across": across,
+    }
 
 
 def qr_code(data, border: int = 2, **qr_code_params) -> str:
@@ -78,3 +109,10 @@ def fit_font_block(
             break
         size = round(size - 0.1, 2)
     return max(size, min_mm)
+
+
+def fit_line(text, box_width_mm: float, max_mm: float, min_mm: float = 2.0) -> float:
+    """Largest font size (mm) at which monospace `text` stays on one line."""
+    chars = len(str(text or "")) or 1
+    size = int(box_width_mm / (chars * _MONO_CHAR_WIDTH) * 10) / 10
+    return max(min_mm, min(max_mm, size))

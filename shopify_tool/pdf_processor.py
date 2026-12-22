@@ -22,22 +22,23 @@ from pathlib import Path
 import pikepdf
 from pypdf import PdfReader
 from reportlab.graphics.barcode import code128
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen import canvas
 
+from shared.atomic_write import replace_with_retry
+from shared.i18n import _
+from shopify_tool.label_check import unreadable_pages
 from shopify_tool.label_printing import PRINT_DPI
 
 logger = logging.getLogger(__name__)
 
-_CONTENT_SCALE = 0.88
-
-# Code-128 module (narrowest bar) width, sized in whole dots at the raw-ZPL
-# print resolution rather than a bare point value. The previous 0.8pt
-# landed at 0.8 * 203/72 = 2.26 dots -- a fractional dot count where
-# adjacent bars round inconsistently during rasterization and thermal dot
-# gain, blurring the barcode into a near-solid block. 4 whole dots gives
-# each bar a clean, consistent edge.
-_BARCODE_MODULE_DOTS = 4
-_BARCODE_BAR_WIDTH = _BARCODE_MODULE_DOTS * 72 / PRINT_DPI
+MM = 72 / 25.4
+# The strip added under a courier label: separator, `REF: ref` and its Code128.
+STRIP_MM = 16.0
+# The reference label stock. A larger courier page is printed shrunk onto it.
+REFERENCE_MEDIA_MM = (100.0, 150.0)
+_REF_FONT, _REF_SIZE = "Helvetica-Bold", 11
+_REF_MARGIN, _REF_GAP = 3 * MM, 4 * MM
 
 
 # Custom Exceptions
@@ -66,6 +67,8 @@ class ProcessingCancelled(PDFProcessorError):
 # SAVING and nothing is called after it, so a callback that raises
 # ProcessingCancelled leaves no file (phase 5 spec section 7.1).
 READING, STAMPING, SAVING = "Reading labels", "Stamping labels", "Saving"
+# Between STAMPING and SAVING: each made label is read back.
+CHECKING = "Checking labels"
 
 
 def pdf_page_count(pdf_path) -> int:
@@ -98,7 +101,7 @@ def process_reference_labels(
         csv_path: Path to CSV mapping file
         output_dir: Output directory for processed PDF
         progress_callback: Optional callback(done, total, label), called per
-            page with one of READING, STAMPING or SAVING as the label. It may
+            page with one of READING, STAMPING, CHECKING or SAVING as the label. It may
             raise ProcessingCancelled to stop the run: nothing is written
             before SAVING.
 
@@ -113,6 +116,8 @@ def process_reference_labels(
             'name_matched': int,
             'barcode_matched': int,
             'shipments': list[tuple[str, str]],  # (ref, tracking) for stamped refs only
+            'unreadable': list,  # refs whose strip barcode did not read back
+            'unchecked': bool,  # the read-back check could not run
             'processing_time': float
         }
 
@@ -188,6 +193,7 @@ def process_reference_labels(
         out = pikepdf.new()
 
         stamped_refs = []
+        ref_pages = {}  # output page index -> the ref its strip must read back as
         label_refs = []  # stamped refs on non-customs pages: only these can be duplicates
         name_matched = 0
         barcode_matched = 0
@@ -198,6 +204,7 @@ def process_reference_labels(
                 try:
                     _stamp_reference(out, page, ref)
                     stamped_refs.append(ref)
+                    ref_pages[len(out.pages) - 1] = ref
                     if not page_data['customs']:
                         label_refs.append(ref)
                     name_matched += page_data['method'] == 'name'
@@ -224,14 +231,19 @@ def process_reference_labels(
         ]
         logger.info(f"Matching complete: {matched} matched, {unmatched} unmatched")
 
-        # Step 6: Save output PDF. The last call a callback gets: a run that
+        # Step 6: Read every stamped label back.
+        made = BytesIO()
+        out.save(made)
+        failed = check_strips(made.getvalue(), ref_pages, total_pages, progress_callback)
+
+        # Step 7: Save output PDF. The last call a callback gets: a run that
         # has begun saving always finishes.
         if progress_callback:
             progress_callback(total_pages, total_pages, SAVING)
 
         output_file = Path(output_dir) / generate_output_filename()
 
-        out.save(output_file)
+        write_pdf(output_file, made.getvalue())
 
         processing_time = time.time() - start_time
 
@@ -250,6 +262,8 @@ def process_reference_labels(
             'name_matched': name_matched,
             'barcode_matched': barcode_matched,
             'shipments': shipments,
+            'unreadable': sorted({ref_pages[i] for i in failed or []}, key=reference_sort_key),
+            'unchecked': failed is None,
             'processing_time': processing_time
         }
 
@@ -292,9 +306,29 @@ def _page_texts(pdf_path: str, total_pages: int, progress_callback=None) -> list
     return texts
 
 
+def check_strips(pdf: bytes, ref_pages: dict[int, str], total: int, progress_callback=None):
+    """Read back each stamped strip. See label_check.unreadable_pages."""
+    progress = (lambda done, count: progress_callback(done, count, CHECKING)) if progress_callback else None
+    return unreadable_pages(
+        pdf, ref_pages, strip_pt=STRIP_MM * MM, media_mm=REFERENCE_MEDIA_MM, progress=progress
+    )
+
+
+def write_pdf(path: Path, data: bytes) -> None:
+    """Writes beside the target and swaps in, so a dropped share leaves no half file."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        tmp.write_bytes(data)
+        replace_with_retry(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
 def _stamp_reference(out: pikepdf.Pdf, page: pikepdf.Page, ref: str) -> None:
-    """Append page to out, its content shrunk into the top of a same-size
-    page with the reference strip below.
+    """Append page to out, its content squeezed up to leave the reference strip
+    below it. Only the height shrinks, so barcodes across the label keep their
+    bar widths.
 
     Courier PDFs set varied /Rotate values; add_overlay bakes the rotation
     in, so the new page takes the courier page's *visual* size and the
@@ -319,15 +353,11 @@ def _stamp_reference(out: pikepdf.Pdf, page: pikepdf.Page, ref: str) -> None:
     out.add_blank_page(page_size=(width, height))
     stamped = out.pages[-1]
     try:
-        stamped.add_overlay(
-            page,
-            pikepdf.Rectangle(
-                width * (1 - _CONTENT_SCALE) / 2,
-                height * (1 - _CONTENT_SCALE),
-                width * (1 + _CONTENT_SCALE) / 2,
-                height,
-            ),
-        )
+        stamped.add_overlay(page, pikepdf.Rectangle(0, 0, width, height))
+        lift = STRIP_MM * MM
+        squeeze = f"q 1 0 0 {(height - lift) / height:.6f} 0 {lift:.4f} cm".encode()
+        stamped.contents_add(pikepdf.Stream(out, squeeze), prepend=True)
+        stamped.contents_add(pikepdf.Stream(out, b"Q"))
         stamped.add_overlay(strip.pages[0], pikepdf.Rectangle(0, 0, width, height))
     except Exception:
         del out.pages[-1]
@@ -658,16 +688,30 @@ def _ref_list(refs, cap=5):
     return shown + (f" (+{len(refs) - cap} more)" if len(refs) > cap else "")
 
 
+def check_warning(result) -> list[str]:
+    """What the read-back check found, one sentence each."""
+    parts = []
+    if result.get("unreadable"):
+        parts.append(_(
+            "The barcode for REF {refs} doesn't read back. Check those labels before printing.",
+            refs=_ref_list(result["unreadable"]),
+        ))
+    if result.get("unchecked"):
+        parts.append(_("The labels couldn't be checked by reading them back. Details are in Logs."))
+    return parts
+
+
 def reference_run_warning(result) -> str | None:
     """The inline warning for a run that needs checking before printing,
     or None. Duplicate and missing REFs both mean a parcel may get the
     wrong label or none (AUDIT-04-8)."""
     parts = []
     if result.get("duplicate_refs"):
-        parts.append(f"REF {_ref_list(result['duplicate_refs'])} is on more than one page")
+        parts.append(_("REF {refs} is on more than one page", refs=_ref_list(result["duplicate_refs"])))
     if result.get("missing_refs"):
-        parts.append(f"no page for REF {_ref_list(result['missing_refs'])}")
-    return f"Check before printing: {'; '.join(parts)}." if parts else None
+        parts.append(_("no page for REF {refs}", refs=_ref_list(result["missing_refs"])))
+    found = [_("Check before printing: {what}.", what="; ".join(parts))] if parts else []
+    return " ".join(found + check_warning(result)) or None
 
 
 def sort_pages_by_reference(page_data_list: list) -> list:
@@ -696,56 +740,62 @@ def sort_pages_by_reference(page_data_list: list) -> list:
     return matched_pages + unmatched_pages
 
 
-def create_reference_overlay(
-    reference_number: str,
-    page_width: float,
-    page_height: float
-) -> BytesIO:
+def _modules(ref: str) -> float:
+    return code128.Code128(ref, barWidth=1, quiet=False).width
+
+
+def module_dots(modules: float, avail: float) -> int:
+    """Whole printer dots per Code128 module that fit in avail points, at most 4.
+    Under 2 the bars do not print reliably."""
+    return min(4, int(avail / (modules * 72 / PRINT_DPI)))
+
+
+def create_reference_overlay(reference_number: str, page_width: float, page_height: float) -> BytesIO:
+    """One-page PDF of the label size with only the bottom strip drawn.
+
+    `REF: ref` and its barcode sit side by side. A reference too long for that
+    puts the text above bars of the full width. One too long even then is
+    written as text only, and the read-back check reports it.
     """
-    Create PDF overlay with the Reference Number and a horizontal Code-128
-    barcode encoding it, centered as one block in the bottom-middle of the
-    strip freed up by _stamp_reference()'s content shrink,
-    with a separator line marking the strip off from the original content.
-
-    Args:
-        reference_number: Reference number to display and encode
-        page_width: Page width in points
-        page_height: Page height in points
-
-    Returns:
-        BytesIO: PDF overlay buffer
-    """
-    packet = BytesIO()
-    can = canvas.Canvas(packet, pagesize=(page_width, page_height))
-
-    strip_height = page_height * (1 - _CONTENT_SCALE)
-    margin = 8
-
-    # Separator: marks the boundary between the shrunk courier content above
-    # and the added reference strip below, so the two are never mistaken for
-    # one continuous original label.
-    can.setLineWidth(0.75)
-    can.line(margin, strip_height, page_width - margin, strip_height)
-
-    can.setFont("Helvetica-Bold", 10)
+    strip = STRIP_MM * MM
+    dot = 72 / PRINT_DPI
     text = f"REF: {reference_number}"
-    text_width = can.stringWidth(text, "Helvetica-Bold", 10)
+    text_w = stringWidth(text, _REF_FONT, _REF_SIZE)
+    modules = _modules(reference_number)
+    avail = page_width - 2 * _REF_MARGIN
+    sep_y = strip - 1.5
+    bar_bottom = 2 * MM
+    bar_h = sep_y - 2.5 * MM - bar_bottom
 
-    bar_height = strip_height * 0.6
-    barcode = code128.Code128(reference_number, barHeight=bar_height, barWidth=_BARCODE_BAR_WIDTH)
+    buf = BytesIO()
+    c = canvas.Canvas(buf, pagesize=(page_width, page_height))
+    c.setLineWidth(0.8)
+    c.line(4, sep_y, page_width - 4, sep_y)
 
-    gap = 12
-    block_width = text_width + gap + barcode.width
-    block_x = (page_width - block_width) / 2
-
-    text_y = strip_height / 2 - 3
-    can.drawString(block_x, text_y, text)
-    barcode.drawOn(can, block_x + text_width + gap, (strip_height - bar_height) / 2)
-
-    can.save()
-    packet.seek(0)
-
-    return packet
+    # 20 modules of quiet zone, 10 each side of the bars.
+    dots = module_dots(modules + 20, avail - text_w - _REF_GAP)
+    if dots >= 2:
+        bar_w = modules * dots * dot
+        x = (page_width - (text_w + _REF_GAP + bar_w)) / 2
+        c.setFont(_REF_FONT, _REF_SIZE)
+        c.drawString(x, bar_bottom + bar_h / 2 - _REF_SIZE * 0.35, text)
+        bar_x = x + text_w + _REF_GAP
+    else:
+        size = min(_REF_SIZE, _REF_SIZE * avail / text_w)
+        c.setFont(_REF_FONT, size)
+        c.drawString((page_width - text_w * size / _REF_SIZE) / 2, sep_y - 1.5 * MM - size * 0.75, text)
+        bar_h = sep_y - 2.5 * MM - size - bar_bottom
+        # The margins are the quiet zone here.
+        dots = module_dots(modules, avail)
+        bar_x = (page_width - modules * dots * dot) / 2
+    if dots >= 2:
+        code128.Code128(reference_number, barWidth=dots * dot, barHeight=bar_h, quiet=False).drawOn(
+            c, bar_x, bar_bottom
+        )
+    c.showPage()
+    c.save()
+    buf.seek(0)
+    return buf
 
 
 def generate_output_filename() -> str:

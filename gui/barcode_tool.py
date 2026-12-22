@@ -22,6 +22,7 @@ from gui.tools_state import (
     BarcodeFacts,
     PackingList,
     ToolRun,
+    barcode_run_warning,
     short_path,
 )
 from gui.worker import Worker
@@ -303,7 +304,8 @@ class BarcodeTool(QObject):
             for path in (outcome["pdf"], outcome["qr_pdf"]):
                 if path:
                     QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
-        if outcome["pdf"]:
+        # A run to check stays on screen, in the footer, not in a toast.
+        if outcome["pdf"] and barcode_run_warning(outcome) is None:
             text = _n(
                 "{labels} barcode label saved to {folder}",
                 "{labels} barcode labels saved to {folder}",

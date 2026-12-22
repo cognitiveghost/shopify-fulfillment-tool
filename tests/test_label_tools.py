@@ -13,15 +13,8 @@ class TestBarcode:
     ])
     def test_returns_svg_data_uri(self, order_number):
         result = barcode(order_number)
-        assert result.startswith("data:image/svg+xml")
-
-    def test_does_not_render_human_readable_text_by_default(self):
-        # write_text defaults to False -- the barcode payload carries no
-        # visible caption, the label template draws its own order_number
-        # text separately (see barcode_label/template.html).
-        result = barcode("1029392", write_text=True)
-        # Explicit override is honored (not clobbered by setdefault).
-        assert result.startswith("data:image/svg+xml")
+        assert result["src"].startswith("data:image/svg+xml")
+        assert 0 < result["width_mm"] < 68
 
 
 class TestQrCode:

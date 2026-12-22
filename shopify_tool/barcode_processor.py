@@ -16,7 +16,9 @@ from typing import Any
 import pandas as pd
 from blabel import LabelWriter
 
+from shared.i18n import _n
 from shopify_tool import label_tools
+from shopify_tool.label_check import unreadable_pages
 
 logger = logging.getLogger(__name__)
 
@@ -433,9 +435,12 @@ def generate_list_labels(
         list_stem: The packing list's name; it names the PDFs.
 
     Returns:
-        {"list", "folder", "labels": labels written, "failed": orders whose
-        number could not be encoded, "pdf": path or None, "qr_pdf": path or
-        None, "qr_failed": bool}
+        {"list", "folder", "labels": barcode labels written, "failed": orders
+        whose number could not be encoded, "pdf": path or None, "qr_pdf": path
+        or None, "qr_failed": bool, "too_long": order numbers that fit no
+        barcode label (they still get a QR label), "unreadable" and
+        "qr_unreadable": order numbers whose label did not read back,
+        "unchecked": the read-back check could not run}
 
     Raises:
         BarcodeGenerationError: If the barcode PDF cannot be rendered. A QR
@@ -468,31 +473,54 @@ def generate_list_labels(
 
     results = generate_barcodes_batch(df=unique_orders)
     successful = [r for r in results if r["success"]]
+    printable, too_long = [], []
+    for r in successful:
+        if label_tools.barcode_layout(r["safe_order_number"]) is None:
+            too_long.append(r["order_number"])
+        else:
+            printable.append(r)
     folder = Path(folder)
     outcome: dict[str, Any] = {
         "list": list_stem,
         "folder": str(folder),
-        "labels": len(successful),
+        "labels": len(printable),
         "failed": len(results) - len(successful),
         "pdf": None,
         "qr_pdf": None,
         "qr_failed": False,
+        "too_long": too_long,
+        "unreadable": [],
+        "qr_unreadable": [],
+        "unchecked": False,
     }
     logger.info(
         f"Barcode generation for packing list {list_stem!r}: "
-        f"{len(results)} orders filtered, "
-        f"{outcome['labels']} labels written, {outcome['failed']} failed"
-    )
-    if not successful:
-        return outcome
-
-    if progress:
-        progress(_writing(len(successful), "barcode"))
-    outcome["pdf"] = str(
-        generate_code128_labels_pdf(successful, barcode_pdf_path(folder, list_stem))
+        f"{len(results)} orders filtered, {outcome['labels']} barcode labels, "
+        f"{outcome['failed']} failed, {len(too_long)} too long for a barcode"
     )
 
-    if qr:
+    def check(pdf_path, labelled, key):
+        if progress:
+            progress(_n("Checking {count} label…", "Checking {count} labels…",
+                        len(labelled), count=f"{len(labelled):,}"))
+        failed = unreadable_pages(pdf_path, {i: r["safe_order_number"] for i, r in enumerate(labelled)})
+        if failed is None:
+            outcome["unchecked"] = True
+            return
+        outcome[key] = [labelled[i]["order_number"] for i in failed]
+        if failed:
+            logger.error(f"Labels that do not read back in {pdf_path}: {outcome[key]}")
+
+    barcode_path = barcode_pdf_path(folder, list_stem)
+    if printable:
+        if progress:
+            progress(_writing(len(printable), "barcode"))
+        outcome["pdf"] = str(generate_code128_labels_pdf(printable, barcode_path))
+        check(barcode_path, printable, "unreadable")
+    elif successful:
+        barcode_path.unlink(missing_ok=True)  # an earlier run's labels are not these orders'
+
+    if qr and successful:
         if progress:
             progress(_writing(len(successful), "QR"))
         try:
@@ -502,4 +530,6 @@ def generate_list_labels(
         except Exception:
             logger.exception("QR labels PDF generation failed")
             outcome["qr_failed"] = True
+        else:
+            check(outcome["qr_pdf"], successful, "qr_unreadable")
     return outcome

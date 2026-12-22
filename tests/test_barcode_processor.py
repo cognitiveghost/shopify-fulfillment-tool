@@ -331,9 +331,13 @@ class TestGenerateListLabels:
             "pdf": str(folder / "DHL_barcodes.pdf"),
             "qr_pdf": None,
             "qr_failed": False,
+            "too_long": [],
+            "unreadable": [],
+            "qr_unreadable": [],
+            "unchecked": False,
         }
         assert len(pypdf.PdfReader(outcome["pdf"]).pages) == 2
-        assert said == ["Writing 2 barcode labels…"]
+        assert said == ["Writing 2 barcode labels…", "Checking 2 labels…"]
 
     def test_with_qr_it_writes_both_and_reports_twice(self, tmp_path):
         from shopify_tool.barcode_processor import generate_list_labels
@@ -346,7 +350,10 @@ class TestGenerateListLabels:
 
         assert outcome["qr_pdf"] == str(folder / "DHL_qr_labels.pdf")
         assert len(pypdf.PdfReader(outcome["qr_pdf"]).pages) == 2
-        assert said == ["Writing 2 barcode labels…", "Writing 2 QR labels…"]
+        assert said == [
+            "Writing 2 barcode labels…", "Checking 2 labels…",
+            "Writing 2 QR labels…", "Checking 2 labels…",
+        ]
 
     def test_one_label_is_singular(self, tmp_path, monkeypatch):
         from shopify_tool import barcode_processor
@@ -358,7 +365,7 @@ class TestGenerateListLabels:
         barcode_processor.generate_list_labels(
             _order_lines().iloc[:1], tmp_path, "DHL", progress=said.append
         )
-        assert said == ["Writing 1 barcode label…"]
+        assert said == ["Writing 1 barcode label…", "Checking 1 label…"]
 
     def test_labels_are_numbered_in_packing_list_order_with_summed_items(
         self, tmp_path, monkeypatch

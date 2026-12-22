@@ -34,12 +34,10 @@ body { width: 68mm; font-family: "JetBrains Mono", monospace; }
 
 .seq { font-size: 4.4mm; font-weight: bold; line-height: 1.1; }
 .courier {
-  font-size: 5.8mm;
   font-weight: bold;
-  line-height: 1.1;
-  white-space: nowrap;
+  line-height: 1.25; /* what label_tools.fit_font_block sizes for */
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   min-width: 0;
   width: 100%;
 }
@@ -60,12 +58,21 @@ body { width: 68mm; font-family: "JetBrains Mono", monospace; }
   justify-content: flex-start;
 }
 
-.barcode { width: 41mm; height: 20mm; margin-top: 0.4mm; }
+/* The width is set per label, in whole printer dots per bar. */
+.barcode { height: 20mm; margin-top: 0.4mm; flex-shrink: 0; }
+
+/* A number too long to sit beside the info column: a two-line header above it. */
+.top-row.across { flex-direction: column; align-items: center; }
+.head { width: 100%; display: flex; justify-content: space-between; align-items: baseline; }
+.head { column-gap: 1mm; }
+.head .seq, .head .date { white-space: nowrap; }
+.head-courier { font-weight: bold; white-space: nowrap; overflow: hidden; }
+.across .barcode { height: 12.5mm; }
 
 .order-number {
-  font-size: 5mm;
   font-weight: bold;
   line-height: 1.1;
+  white-space: nowrap;
   margin-top: 0.4mm;
   text-align: center;
 }
