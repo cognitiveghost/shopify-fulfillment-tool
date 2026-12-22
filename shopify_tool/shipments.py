@@ -52,6 +52,26 @@ def _normalise(row) -> dict:
     }
 
 
+def tracked_order_keys(session_path) -> set[str]:
+    """Keys of the orders that have a tracking number. Empty when there is no
+    file or it can't be read, which only holds the session back from Shipped.
+    """
+    path = Path(session_path) / FILE_NAME
+    try:
+        if not path.exists():
+            return set()
+        delimiter, _method = detect_csv_delimiter(str(path))
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            return {
+                order_key(row.get("order_number") or "")
+                for row in csv.DictReader(f, delimiter=delimiter)
+                if _text(row.get("tracking"))
+            } - {""}
+    except Exception:
+        logger.warning("Could not read %s", path, exc_info=True)
+        return set()
+
+
 def upsert_shipments(session_path, rows) -> int:
     """Merge rows into <session>/shipments.csv keyed by (order_number, tracking); return how many rows were given.
 

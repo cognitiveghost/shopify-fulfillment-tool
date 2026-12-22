@@ -31,7 +31,7 @@ SESSIONS = [
     session("2026-09-26_2", age=4 * D, status="completed", lists=5, done=4, comment="8 orders back on shelf"),
     session("2026-09-24_1", age=6 * D, status="abandoned", comment="Duplicate import of 09-23"),
     session("2026-09-23_1", age=9 * D, lists=3, done=1, idle=8 * D),
-    session("2026-09-05_1", age=26 * D, idle=26 * D, status="completed", lists=2, done=2),
+    session("2026-09-05_1", age=26 * D, idle=26 * D, status="completed", status_manually_set=False, lists=2, done=2),
     session("2026-08-20_1", age=41 * D, status="archived", lists=2, done=2),
     session("2026-08-18_1", age=43 * D, status="archived", lists=2, done=2),
 ]
@@ -263,7 +263,7 @@ def test_refresh_asks_python(qtbot, listed):
 def test_the_tabs_count_their_sessions(qtbot, listed):
     view, _bridge = listed
     assert _texts(qtbot, view, ".tab") == [
-        "All9", "Active5", "Completed3", "Abandoned1", "Archived2",
+        "All9", "Active6", "Closed2", "Abandoned1", "Archived2",
     ]
     assert _eval(qtbot, view, "document.querySelector('[data-tab=\"all\"]').getAttribute('aria-selected')") == "true"
     assert _text(qtbot, view, "#count") == "9 sessions"
@@ -277,8 +277,8 @@ def test_a_tab_filters_by_the_stored_status_and_unchecks(qtbot, listed):
 
     _click(qtbot, view, '[data-tab="completed"]')
 
-    assert _rows(qtbot, view) == ["2026-09-26_2", "2026-09-29_1", "2026-09-05_1"]
-    assert _text(qtbot, view, "#count") == "3 sessions"
+    assert _rows(qtbot, view) == ["2026-09-26_2", "2026-09-29_1"]
+    assert _text(qtbot, view, "#count") == "2 sessions"
     assert _hidden(qtbot, view, "selbar") is True
     assert _count(qtbot, view, ".row.checked") == 0
     _click(qtbot, view, '[data-tab="archived"]')
@@ -290,7 +290,7 @@ def test_arrow_keys_walk_the_tabs(qtbot, listed):
     _eval(qtbot, view, "document.querySelector('[data-tab=\"all\"]').focus(); true")
     _key(qtbot, view, "#tabs .tab[aria-selected='true']", "ArrowRight")
     assert _focused(qtbot, view) == "tab-active"
-    assert _text(qtbot, view, "#count") == "5 sessions"
+    assert _text(qtbot, view, "#count") == "6 sessions"
     _key(qtbot, view, "#tabs .tab[aria-selected='true']", "ArrowLeft")
     _key(qtbot, view, "#tabs .tab[aria-selected='true']", "ArrowLeft")
     assert _focused(qtbot, view) == "tab-archived"
@@ -303,7 +303,7 @@ def test_search_matches_a_name_or_a_comment(qtbot, listed):
     assert _text(qtbot, view, "#count") == "1 of 9 sessions"
     _search(qtbot, view, "09-29")
     assert _rows(qtbot, view) == ["2026-09-29_2", "2026-09-29_1"]
-    assert _texts(qtbot, view, ".tab .segment-count") == ["9", "5", "3", "1", "2"]
+    assert _texts(qtbot, view, ".tab .segment-count") == ["9", "6", "2", "1", "2"]
 
 
 def test_typing_in_search_unchecks(qtbot, listed):
@@ -394,11 +394,11 @@ def test_a_row_draws_its_badge_with_its_tone_and_dot(qtbot, listed):
     view, _bridge = listed
     theme = get_theme_manager().get_current_theme()
     cases = {
-        "2026-09-30_2": ("Not started", "neutral", "hollow"),
-        "2026-09-30_1": ("In progress", "info", "half"),
+        "2026-09-30_2": ("Loaded", "neutral", "hollow"),
+        "2026-09-30_1": ("Packing", "info", "half"),
         "2026-09-28_1": ("Paused", "warning", "half"),
         "2026-09-23_1": ("Stale", "warning", "half"),
-        "2026-09-29_1": ("Completed", "success", "solid"),
+        "2026-09-29_1": ("Closed", "neutral", "solid"),
         "2026-09-26_2": ("Incomplete", "danger", "solid"),
         "2026-09-24_1": ("Abandoned", "neutral", "solid"),
     }
@@ -722,10 +722,10 @@ def test_the_status_menu_offers_the_four_and_says_what_each_resolves_to(qtbot, l
     assert _eval(qtbot, view, "document.getElementById('status-button').getAttribute('aria-expanded')") == "true"
     assert _text(qtbot, view, "#status-title") == "Set status for 2026-09-29_2"
     assert _texts(qtbot, view, ".status-item .badge") == [
-        "Active", "Completed", "Abandoned", "Archived",
+        "Active", "Closed", "Abandoned", "Archived",
     ]
     assert _texts(qtbot, view, ".status-note") == [
-        "Shows as Not started, In progress, Paused or Stale from activity",
+        "Shows the stage reached, from Loaded to Shipped",
         "Shows as Incomplete if packing is not finished",
         "Kept on the server. Repeat-order checks ignore it",
         "Hidden from All until you choose Show",

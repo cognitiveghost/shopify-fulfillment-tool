@@ -155,6 +155,7 @@ def test_a_new_load_cleans_up_the_one_in_flight(browser, monkeypatch):
             self.client_id = client_id
             self.finished_with_data = Mock()
             self.error_occurred = Mock()
+            self.cancel = Mock()
             self.cleanup = Mock()
 
         def start(self):
@@ -167,6 +168,7 @@ def test_a_new_load_cleans_up_the_one_in_flight(browser, monkeypatch):
     first = browser.worker
     browser.refresh_sessions()
 
+    first.cancel.assert_called_once()
     first.cleanup.assert_called_once()
     assert browser.worker is not first
     assert started == ["ACME", "ACME"]
@@ -193,7 +195,7 @@ def test_a_status_reaches_every_named_session_as_set_by_hand(browser):
 def test_one_session_is_named_in_the_toast(browser):
     toasts = _toasts(browser)
     browser.bridge.setStatus([NAMES[1]], "completed")
-    assert toasts == [("Set 2026-09-30_1 to Completed", True)]
+    assert toasts == [("Set 2026-09-30_1 to Closed", True)]
 
 
 def test_names_this_widget_did_not_load_are_ignored(browser, told):
@@ -474,7 +476,7 @@ def test_a_session_that_left_the_share_is_reported_and_the_rest_are_written(real
 
     assert told == [("1 of 2 sessions weren't updated", "Details are in Logs.")]
     assert _stored(paths[1])["status"] == "completed"
-    assert toasts == [(f"Set {names[1]} to Completed", True)]
+    assert toasts == [(f"Set {names[1]} to Closed", True)]
     assert [row["name"] for row in widget.bridge.state["rows"]] == [names[1]]
 
 

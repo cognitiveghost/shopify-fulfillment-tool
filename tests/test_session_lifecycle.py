@@ -118,9 +118,9 @@ class TestDeriveStatusUpdates:
         self.old = (NOW - timedelta(days=45)).isoformat()
         self.recent = (NOW - timedelta(days=5)).isoformat()
 
-    def test_fully_packed_active_session_is_completed(self):
+    def test_a_fully_packed_session_is_never_closed_automatically(self):
         entries = [_entry(created=self.recent, lists=["a"], progress=_done("a"))]
-        assert derive_status_updates(entries, NOW) == {"s": "completed"}
+        assert derive_status_updates(entries, NOW) == {}
 
     def test_empty_session_is_not_completed(self):
         assert derive_status_updates([_entry(created=self.recent, lists=[], progress={})], NOW) == {}
@@ -205,25 +205,27 @@ def _lifecycle_entry(status="active", lists=(), progress=None, updated=None):
         "statistics": {"packing_lists": list(lists)},
         "packing_progress": dict(progress or {}),
     }
+    if status == "completed":
+        entry["status_manually_set"] = True
     if updated:
         entry["last_updated"] = updated.isoformat()
     return entry
 
 
 class TestDisplayStatus:
-    def test_the_vocabulary_is_eight_states(self):
+    def test_the_vocabulary_is_the_pipeline_then_the_exceptions(self):
         assert DISPLAY_STATUSES == (
-            "not_started", "in_progress", "paused", "stale",
-            "completed", "incomplete", "abandoned", "archived",
+            "loaded", "analysed", "packing", "packed", "shipped", "closed",
+            "paused", "stale", "incomplete", "abandoned", "archived",
         )
 
     def test_active_with_no_progress_is_not_started(self):
-        assert display_status(_lifecycle_entry(lists=["a", "b"]), NOW) == "not_started"
+        assert display_status(_lifecycle_entry(lists=["a", "b"]), NOW) == "loaded"
 
     def test_active_with_some_progress_is_in_progress(self):
         entry = _lifecycle_entry(lists=["a", "b"], progress={"a": {"status": "completed"}},
                        updated=NOW - timedelta(days=1))
-        assert display_status(entry, NOW) == "in_progress"
+        assert display_status(entry, NOW) == "packing"
 
     def test_a_list_still_being_packed_is_active_not_not_started(self):
         # Spec section 4 draws the line at "no packing progress at all", not
@@ -232,7 +234,7 @@ class TestDisplayStatus:
         entry = _lifecycle_entry(lists=["a"],
                                  progress={"a": {"status": "in_progress"}},
                                  updated=NOW - timedelta(hours=1))
-        assert display_status(entry, NOW) == "in_progress"
+        assert display_status(entry, NOW) == "packing"
 
     def test_a_half_packed_session_left_a_week_goes_stale(self):
         # Unreachable while not_started swallowed every session with nothing
@@ -252,7 +254,7 @@ class TestDisplayStatus:
         entry["packing_progress"]["a"]["updated_at"] = (
             NOW - timedelta(hours=2)
         ).isoformat()
-        assert display_status(entry, NOW) == "in_progress"
+        assert display_status(entry, NOW) == "packing"
 
     def test_a_null_status_reads_as_active_rather_than_escaping(self):
         # session_info.json is written by two tools; `.get(key, default)`
@@ -260,7 +262,7 @@ class TestDisplayStatus:
         # calls str.replace on whatever comes back.
         entry = _lifecycle_entry(lists=["a"])
         entry["status"] = None
-        assert display_status(entry, NOW) == "not_started"
+        assert display_status(entry, NOW) == "loaded"
 
     def test_a_paused_list_beats_progress(self):
         entry = _lifecycle_entry(lists=["a", "b"],
@@ -277,7 +279,7 @@ class TestDisplayStatus:
     def test_stored_completed_with_an_incomplete_list_stays_incomplete(self):
         entry = _lifecycle_entry(lists=["a"], progress={"a": {"status": "incomplete"}},
                                  updated=NOW - timedelta(days=1))
-        entry["status"] = "completed"
+        entry.update(status="completed", status_manually_set=True)
         assert display_status(entry, NOW) == "incomplete"
 
     def test_in_progress_untouched_a_week_is_stale(self):
@@ -289,12 +291,12 @@ class TestDisplayStatus:
         # Nothing has been touched because nothing was started. Age is the
         # column that says so; Stale would be the same fact drawn twice.
         entry = _lifecycle_entry(lists=["a"], updated=NOW - timedelta(days=90))
-        assert display_status(entry, NOW) == "not_started"
+        assert display_status(entry, NOW) == "loaded"
 
     def test_completed_and_fully_packed_is_completed(self):
         entry = _lifecycle_entry(status="completed", lists=["a"],
                        progress={"a": {"status": "completed"}})
-        assert display_status(entry, NOW) == "completed"
+        assert display_status(entry, NOW) == "closed"
 
     def test_completed_with_work_left_is_incomplete(self):
         entry = _lifecycle_entry(status="completed", lists=["a", "b"],
@@ -304,7 +306,7 @@ class TestDisplayStatus:
     def test_completed_with_no_lists_at_all_is_completed(self):
         # packing_completion returns (0, 0) here. A session with nothing to
         # pack that a person called done is done, not unfinished.
-        assert display_status(_lifecycle_entry(status="completed"), NOW) == "completed"
+        assert display_status(_lifecycle_entry(status="completed"), NOW) == "closed"
 
     def test_abandoned_and_archived_pass_through(self):
         assert display_status(_lifecycle_entry(status="abandoned"), NOW) == "abandoned"
@@ -316,10 +318,44 @@ class TestDisplayStatus:
     def test_an_unreadable_timestamp_is_not_stale(self):
         entry = _lifecycle_entry(lists=["a", "b"], progress={"a": {"status": "completed"}})
         entry["last_updated"] = "not a date"
-        assert display_status(entry, NOW) == "in_progress"
+        assert display_status(entry, NOW) == "packing"
 
     def test_survives_a_non_dict(self):
-        assert display_status(None, NOW) == "active"
+        assert display_status(None, NOW) == "loaded"
+
+
+    def test_analysis_moves_a_session_on_from_loaded(self):
+        entry = _lifecycle_entry(lists=["a"])
+        entry["analysis_completed"] = True
+        assert display_status(entry, NOW) == "analysed"
+
+    def test_every_list_packed_is_packed_however_long_ago(self):
+        entry = _lifecycle_entry(lists=["a"], progress={"a": {"status": "completed"}},
+                                 updated=NOW - timedelta(days=20))
+        assert display_status(entry, NOW) == "packed"
+
+    def test_completed_written_by_an_earlier_build_is_not_closed(self):
+        entry = _lifecycle_entry(lists=["a"], progress={"a": {"status": "completed"}})
+        entry["status"] = "completed"
+        assert display_status(entry, NOW) == "packed"
+
+    @pytest.mark.parametrize(("tracked", "shown"), [
+        ({"1", "2"}, "shipped"),
+        ({"1", "2", "9"}, "shipped"),
+        ({"1"}, "packed"),
+        (set(), "packed"),
+        (None, "packed"),
+    ])
+    def test_shipped_needs_tracking_for_every_packed_order(self, tracked, shown):
+        entry = _lifecycle_entry(lists=["a"],
+                                 progress={"a": {"status": "completed", "completed_orders": ["#1", "2"]}})
+        entry["tracked_orders"] = tracked
+        assert display_status(entry, NOW) == shown
+
+    def test_a_list_with_no_record_of_its_orders_is_never_shipped(self):
+        entry = _lifecycle_entry(lists=["a"], progress={"a": {"status": "completed"}})
+        entry["tracked_orders"] = {"1"}
+        assert display_status(entry, NOW) == "packed"
 
 
 class TestNeedsAttention:
@@ -329,17 +365,17 @@ class TestNeedsAttention:
         assert needs_attention("incomplete", 0)
 
     def test_blocked_work_still_in_flight_needs_it(self):
-        assert needs_attention("in_progress", 4)
-        assert needs_attention("not_started", 4)
+        assert needs_attention("packing", 4)
+        assert needs_attention("analysed", 4)
 
     def test_blocked_work_already_over_does_not(self):
-        assert not needs_attention("completed", 4)
+        assert not needs_attention("closed", 4)
         assert not needs_attention("abandoned", 4)
         assert not needs_attention("archived", 4)
 
     def test_unblocked_work_in_flight_does_not(self):
-        assert not needs_attention("in_progress", 0)
-        assert not needs_attention("in_progress", None)
+        assert not needs_attention("packing", 0)
+        assert not needs_attention("packing", None)
 
 
 def _aged(age, **fields):
@@ -405,8 +441,8 @@ class TestAgeCell:
         assert ARCHIVE_WARNING_DAYS == 7
 
 
-def test_the_in_flight_states_are_the_four_before_a_session_closes():
-    assert IN_FLIGHT == ("not_started", "in_progress", "paused", "stale")
+def test_the_in_flight_states_are_the_ones_before_a_session_is_packed():
+    assert IN_FLIGHT == ("loaded", "analysed", "packing", "paused", "stale")
 
 
 def _counted(entry, counts):

@@ -24,6 +24,7 @@ from shopify_tool import (
 from shopify_tool.analysis import toggle_order_fulfillment
 from shopify_tool.csv_utils import AUTO_DELIMITER, normalize_sku, resolve_delimiter
 from shopify_tool.profile_manager import ProfileManagerError
+from shopify_tool.session_lifecycle import is_fully_packed
 from shopify_tool.session_manager import SessionManagerError
 
 
@@ -99,7 +100,7 @@ class ActionsHandler(QObject):
     def create_new_session(self):
         """Creates a new session for the current client, without blocking the UI.
 
-        Job A lists the client's active sessions on a worker. The warning, if any,
+        Job A lists the client's unfinished sessions on a worker. The warning, if any,
         is asked on the UI thread. Job B flushes the pending writes and creates the
         folder, also on a worker. The window switches to the new session only when
         B succeeds and the client is still the same. A second call while a job runs
@@ -111,7 +112,12 @@ class ActionsHandler(QObject):
 
         client = self.mw.current_client_id
         self.mw.run_session_job(
-            lambda: self.mw.session_manager.list_client_sessions(client, status_filter="active"),
+            # A packed session waits for a person to close it; it is no longer unfinished.
+            lambda: [
+                entry
+                for entry in self.mw.session_manager.list_client_sessions(client, status_filter="active")
+                if not is_fully_packed(entry)
+            ],
             lambda active: self._on_active_listed(client, active),
             lambda error: self._on_active_list_failed(client, error),
         )

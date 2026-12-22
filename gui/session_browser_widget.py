@@ -20,8 +20,13 @@ from gui.browse_state import browse_state
 from gui.components import show_error
 from gui.web_page import is_current_page
 from shared.i18n import N_, _
-from shopify_tool.session_lifecycle import derive_status_updates
+from shopify_tool.session_lifecycle import (
+    derive_status_updates,
+    is_fully_packed,
+    stored_status,
+)
 from shopify_tool.session_manager import SessionManager
+from shopify_tool.shipments import tracked_order_keys
 
 logger = logging.getLogger(__name__)
 
@@ -34,7 +39,7 @@ _COMMENT_KEYS = ("comments", "last_updated")
 # Status names a toast shows; the stored values stay English.
 _STATUS_LABELS = {
     "active": N_("Active"),
-    "completed": N_("Completed"),
+    "completed": N_("Closed"),
     "abandoned": N_("Abandoned"),
     "archived": N_("Archived"),
 }
@@ -45,6 +50,15 @@ def _what(entries: list[dict]) -> str:
     if len(entries) == 1:
         return entries[0]["session_name"]
     return _("{count} sessions", count=len(entries))
+
+
+def _read_tracking(sessions, stop=lambda: False) -> None:
+    """Give each fully packed session the orders its shipments.csv tracks."""
+    for entry in sessions:
+        if stop():
+            return
+        if entry.get("session_path") and stored_status(entry) == "active" and is_fully_packed(entry):
+            entry["tracked_orders"] = tracked_order_keys(entry["session_path"])
 
 
 class SessionLoaderWorker(BackgroundWorker):
@@ -84,6 +98,7 @@ class SessionLoaderWorker(BackgroundWorker):
                 return
 
             sessions = self._sync_statuses(sessions)
+            _read_tracking(sessions, stop=lambda: self._is_cancelled)
 
             self.finished_with_data.emit(sessions)
             logger.debug(f"Loaded {len(sessions)} sessions for CLIENT_{self.client_id}")
@@ -232,11 +247,13 @@ class SessionBrowserWidget(QWidget):
                 logger.exception("Failed to load sessions")
                 self._on_load_error(str(error))
                 return
+            _read_tracking(sessions)
             self._show(sessions)
             return
 
         # Clean up the previous worker FIRST (critical to prevent crashes).
         if self.worker is not None:
+            self.worker.cancel()
             self.worker.cleanup()
             self.worker = None
         # Every status: the tabs filter in the page.
@@ -453,6 +470,7 @@ class SessionBrowserWidget(QWidget):
         """
         if self.worker is not None:
             logger.debug("Cleaning up session browser worker on widget close")
+            self.worker.cancel()
             self.worker.cleanup()
             self.worker = None
         super().closeEvent(event)

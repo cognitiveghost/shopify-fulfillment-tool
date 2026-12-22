@@ -16,6 +16,7 @@ from shopify_tool.session_lifecycle import (
     display_status,
     needs_attention,
     packing_completion,
+    stored_status,
 )
 from shopify_tool.session_manager import SessionManager
 
@@ -23,26 +24,31 @@ from shopify_tool.session_manager import SessionManager
 # is shown as its stored name, as it always was.
 _STATUS_LABELS = {
     "active": N_("Active"),
-    "not_started": N_("Not started"),
-    "in_progress": N_("In progress"),
+    "loaded": N_("Loaded"),
+    "analysed": N_("Analysed"),
+    "packing": N_("Packing"),
+    "packed": N_("Packed"),
+    "shipped": N_("Shipped"),
     "paused": N_("Paused"),
     "stale": N_("Stale"),
-    "completed": N_("Completed"),
+    "closed": N_("Closed"),
     "incomplete": N_("Incomplete"),
     "abandoned": N_("Abandoned"),
     "archived": N_("Archived"),
 }
 
-# A status with no entry here is neutral: not started, abandoned, archived,
-# and any status this build has never heard of.
+# A status with no entry here is neutral: loaded, analysed, closed, abandoned,
+# archived, and any status this build has never heard of.
 _TONES = {
-    "in_progress": "info",
+    "packing": "info",
+    "packed": "success",
+    "shipped": "success",
     "paused": "warning",
     "stale": "warning",
-    "completed": "success",
     "incomplete": "danger",
 }
-_HALF_DOT = ("in_progress", "paused", "stale")
+_HALF_DOT = ("packing", "paused", "stale")
+_HOLLOW_DOT = ("loaded", "analysed")
 # The states that are themselves a request for someone.
 _ATTENTION_STATES = ("paused", "stale", "incomplete")
 
@@ -58,16 +64,14 @@ def _dot(status: str) -> str:
     """How far the session has come: hollow, half or solid."""
     if status in _HALF_DOT:
         return "half"
-    if status == "not_started" or status not in DISPLAY_STATUSES:
+    if status in _HOLLOW_DOT or status not in DISPLAY_STATUSES:
         return "hollow"
     return "solid"
 
 
 def _tab(entry: dict) -> str:
     """The stored status, which is what a tab filters on."""
-    stored = entry.get("status")
-    if not isinstance(stored, str) or not stored:
-        stored = "active"  # as display_status reads a missing status
+    stored = stored_status(entry)
     return stored if stored in SessionManager.VALID_STATUSES else ""
 
 

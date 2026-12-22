@@ -112,15 +112,18 @@ The packing lists are saved in the session's `packing_lists` folder. Stock expor
 ### 8. Open an earlier session in Browse
 
 1. Click **Browse** in the sidebar.
-2. Click a tab to filter the sessions: **All**, **Active**, **Completed**, **Abandoned** or **Archived**.
+2. Click a tab to filter the sessions: **All**, **Active**, **Closed**, **Abandoned** or **Archived**.
 3. To find a session by its name or comment, type in **Search sessions**.
 4. Double-click the session to open it.
 
 ![The Browse tab listing four sessions of client ALMA](img/en/browse.png)
 
-The **Status** column shows **Not started**, **In progress**, **Paused**, **Stale**, **Completed**, **Incomplete** or **Abandoned**. A session shows **Incomplete** when packing is not finished.
+The **Status** column shows how far a session has come: **Loaded**, **Analysed**, **Packing**, **Packed**, **Shipped** and **Closed**.
 
-> **Note:** **Stale** means another PC saved this session after you loaded it. Reopen the session before you save or export.
+- A session is **Shipped** when every packed order has a tracking number from the reference label tool.
+- Only you close a session: tick it, click **Status** and choose **Closed**.
+- **Paused** (a list was ended with orders unpacked), **Stale** (no packing for 7 days) and **Incomplete** (closed before packing finished) are listed under **Needs attention**.
+- **Abandoned** and **Archived** sessions are set aside.
 
 ### 9. Tools: reference labels and barcodes
 
