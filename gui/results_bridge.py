@@ -27,6 +27,8 @@ from gui.orders_view import (
     results_summary,
 )
 from gui.web_page import THEME_MARKER, WEB_DIR, PageBridge, mount_page  # noqa: F401
+from shared.i18n import _
+from shopify_tool import self_check as sc
 
 # THEME_MARKER and WEB_DIR are re-exported: tests and tools import them here.
 PAGE = WEB_DIR / "results.html"
@@ -50,6 +52,47 @@ def normalize_column_settings(raw) -> dict:
         "order": names(raw.get("order")),
         "visible": names(raw.get("visible")),
         "auto_hide_empty": bool(raw.get("auto_hide_empty", False)),
+    }
+
+
+def checks_view(self_check: dict) -> dict:
+    """The Results page's one line about the last run's self-check, and its details."""
+    words = {
+        sc.LINES_MISMATCH: _("Lines in the result do not match the orders file, by order"),
+        sc.NEGATIVE_STOCK_LEFT: _("Stock left is below zero, by SKU"),
+        sc.OVER_ALLOCATED: _("More units given out than the stock file has, by SKU"),
+        sc.UNCOVERED_ORDER: _("Marked Fulfillable without stock for every line, by order"),
+        sc.NOT_CHECKED: _("The self-check could not run. Send the log to support."),
+        sc.BLANK_STOCK: _("Stock cell blank or not a number, read as 0, by SKU"),
+        sc.NEGATIVE_STOCK: _("Stock below zero in the stock file, by SKU"),
+        sc.DUPLICATE_SET: _("Set defined twice, the last one used"),
+        sc.SET_CYCLE: _("Set that contains itself through another set, not expanded there"),
+        sc.SET_COMPONENT: _("Set with a component that has no SKU or quantity, component skipped"),
+        sc.BAD_REGEX: _("Rule with an invalid pattern, it matches nothing"),
+    }
+
+    def line(item: dict) -> str:
+        text = words.get(item.get("code"), item.get("code", ""))
+        if not item.get("count"):
+            return text
+        shown = ", ".join(item.get("examples") or [])
+        if item["count"] > len(item.get("examples") or []):
+            shown += ", …"
+        return f"{text}: {item['count']} ({shown})"
+
+    failed = self_check.get("failed") or []
+    warnings = self_check.get("warnings") or []
+    if failed:
+        title = _("Checks failed: {count}", count=len(failed))
+    else:
+        title = _("Checks passed")
+    if warnings:
+        title = _("{checks} · data warnings: {count}", checks=title, count=len(warnings))
+    return {
+        "tone": "danger" if failed else "success",
+        "title": title,
+        "failed": [line(item) for item in failed],
+        "warnings": [line(item) for item in warnings],
     }
 
 
@@ -275,10 +318,16 @@ class ResultsBridge(PageBridge):
         self._session_epoch += 1
         self.sessionEpochChanged.emit()
 
-    def set_orders(self, df) -> None:
-        """Push the session: the order payload and the KPI numbers, together."""
+    def set_orders(self, df, checks=None) -> None:
+        """Push the session: the order payload and the KPI numbers, together.
+
+        `checks` is the run's stats["self_check"], absent for sessions analysed
+        before there was one.
+        """
         self._orders = order_payload(df)
         self._summary = results_summary(df)
+        if self._summary and checks is not None:
+            self._summary["checks"] = checks_view(checks)
         extras = []
         if df is not None and not df.empty and ORDER_KEY in df.columns:
             order_level, _ = classify_columns(df)

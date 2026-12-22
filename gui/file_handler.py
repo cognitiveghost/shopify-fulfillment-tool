@@ -7,9 +7,9 @@ import pandas as pd
 from PySide6.QtWidgets import QFileDialog
 
 from gui.components import ConfirmDialog
-from gui.setup_state import MAPPING_PAGE
+from gui.setup_state import MAPPING_PAGE, finding_problem
 from shared.i18n import N_, _, _n
-from shopify_tool import core
+from shopify_tool import core, preflight
 from shopify_tool.csv_utils import (
     AUTO_DELIMITER,
     merge_csv_files,
@@ -295,11 +295,43 @@ class FileHandler:
             rows, keys = core.csv_row_stats(path, delimiter, key_column)
             facts = {"rows": rows, "keys": keys, "delimiter": delimiter}
             facts.update(loaded or {})
+            if file_type == "orders":
+                findings = self._preflight_orders(path, delimiter)
+                errors = [f for f in findings if f.severity == preflight.ERROR]
+                if errors:
+                    # The path is kept: a mapping fixed in Client settings
+                    # re-validates this same file.
+                    slot.set_problem(path, *finding_problem(errors[0]))
+                    self.log.warning(f"'orders' file failed the export check: {errors[0].code}")
+                    return
+                warnings = [f for f in findings if f.severity == preflight.WARNING]
+                # "Continue anyway" holds while the same file says the same things.
+                answered = (
+                    slot.acknowledged and slot.path == Path(path) and slot.findings == warnings
+                )
+                slot.set_loaded(path, **facts)
+                if warnings:
+                    slot.set_warnings(warnings)
+                    if answered:
+                        slot.acknowledge()
+                    self.log.warning(
+                        "'orders' file has warnings: " + ", ".join(f.code for f in warnings)
+                    )
+                return
             slot.set_loaded(path, **facts)
             self.log.info(f"'{file_type}' file is valid.")
             return
 
         present = core.read_csv_headers(path, delimiter)
+        if file_type == "orders" and preflight.looks_like_stock(
+            present, columns, _columns(self.mw.active_profile_config, "stock")
+        ):
+            self._fail(
+                file_type,
+                path,
+                *finding_problem(preflight.Finding(preflight.ERROR, preflight.LOOKS_LIKE_STOCK)),
+            )
+            return
         if not present:
             # No header row at all: missing, a directory, not a CSV.
             self._fail(
@@ -320,6 +352,32 @@ class FileHandler:
         self.log.warning(
             f"'{file_type}' file is invalid. Missing columns: {', '.join(missing_cols)}"
         )
+
+    def _preflight_orders(self, path: str, delimiter: str) -> list:
+        """The export check on the orders file. A check that itself fails finds nothing:
+        the run's own validation still stands behind it."""
+        config = self.mw.active_profile_config
+        try:
+            return preflight.check_orders_file(
+                path,
+                _columns(config, "orders"),
+                _columns(config, "stock"),
+                delimiter=delimiter,
+                known_hashes=self._earlier_orders_hashes(),
+            )
+        except Exception:
+            self.log.exception("The orders export check failed")
+            return []
+
+    def _earlier_orders_hashes(self) -> set:
+        """The orders hashes this client's other sessions recorded."""
+        try:
+            return self.mw.session_manager.recorded_orders_hashes(
+                self.mw.current_client_id, except_session=Path(self.mw.session_path).name
+            )
+        except Exception:
+            self.log.exception("Could not look up earlier sessions for the export check")
+            return set()
 
     def check_files_ready(self):
         """Whether both slots hold a usable file.

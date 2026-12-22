@@ -27,6 +27,7 @@ class SetupBridge(PageBridge):
     folderRequested = Signal(str)
     clearRequested = Signal(str)
     fixRequested = Signal(str)
+    warningsAccepted = Signal(str)
     memoryToggled = Signal(bool)
     strategyChosen = Signal(str)
     runRequested = Signal()
@@ -73,6 +74,11 @@ class SetupBridge(PageBridge):
     def fixProblem(self, kind) -> None:
         if kind in KINDS:
             self.fixRequested.emit(kind)
+
+    @Slot(str)
+    def acceptWarnings(self, kind) -> None:
+        if kind in KINDS:
+            self.warningsAccepted.emit(kind)
 
     @Slot(bool)
     def setMemory(self, on) -> None:

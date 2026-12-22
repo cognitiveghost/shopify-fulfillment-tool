@@ -504,3 +504,62 @@ def test_revalidating_a_merged_folder_keeps_it_a_folder(
     assert slot.is_folder is True
     assert slot.name == "exports\\  ·  2 CSVs merged"
     assert [p["name"] for p in slot.parts] == ["a.csv", "b.csv"]
+
+
+ORDERS_HEADER = "Name,Lineitem sku,Lineitem quantity,Shipping Method\n"
+
+
+def _load_orders(main_window, tmp_path, text, name="orders.csv"):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    main_window.orders_file_path = str(path)
+    main_window.file_handler.validate_file("orders")
+    return main_window.orders_slot
+
+
+def test_an_export_with_no_order_lines_is_a_problem(main_window, tmp_path):
+    slot = _load_orders(main_window, tmp_path, ORDERS_HEADER)
+    assert slot.is_valid is False
+    assert slot.problem["title"] == "The orders file has no orders"
+
+
+def test_the_stock_file_picked_as_orders_says_so(main_window, tmp_path):
+    slot = _load_orders(main_window, tmp_path, "Артикул,Наличност\nA,3\n")
+    assert slot.problem["title"] == "This looks like the stock file"
+
+
+def test_a_doubtful_line_loads_the_file_and_holds_the_run(main_window, tmp_path):
+    slot = _load_orders(main_window, tmp_path, ORDERS_HEADER + "#1,A,0,DHL\n#2,B,1,DHL\n")
+    assert slot.is_valid is True
+    assert [f.code for f in slot.findings] == ["non_positive_quantity"]
+    slot.acknowledge()
+    assert slot.warnings_cleared
+
+
+def test_a_file_an_earlier_session_used_is_noticed(main_window, tmp_path):
+    from shopify_tool.preflight import file_sha256
+
+    text = ORDERS_HEADER + "#1,A,1,DHL\n"
+    earlier = tmp_path / "earlier.csv"
+    earlier.write_text(text, encoding="utf-8")
+    first = main_window.session_path
+    main_window.session_manager.append_to_session_list(first, "orders_hashes", file_sha256(earlier))
+
+    # The session that recorded it does not warn about its own file.
+    assert _load_orders(main_window, tmp_path, text).findings == []
+    main_window.session_path = main_window.session_manager.create_session("acme")
+    slot = _load_orders(main_window, tmp_path, text)
+    assert [f.code for f in slot.findings] == ["already_loaded"]
+
+
+def test_a_fixed_mapping_revalidates_the_same_file(main_window, tmp_path):
+    text = ORDERS_HEADER + ",A,1,DHL\n"
+    assert _load_orders(main_window, tmp_path, text).is_valid is False
+    assert main_window.orders_file_path  # a settings save re-checks this path
+
+
+def test_checking_again_keeps_continue_anyway(main_window, tmp_path):
+    slot = _load_orders(main_window, tmp_path, ORDERS_HEADER + "#1,A,0,DHL\n")
+    slot.acknowledge()
+    main_window.file_handler.validate_file("orders")
+    assert slot.acknowledged is True

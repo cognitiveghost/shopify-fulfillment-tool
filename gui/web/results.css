@@ -25,6 +25,17 @@
 
 /* --- KPI strip: one card, cells divided by hairlines --------------------- */
 
+/* The self-check line takes a row of its own only when there is one. */
+#results.has-checks { grid-template-rows: 88px auto auto minmax(0, 1fr); }
+.checks { display: block; padding: 6px 12px; border-radius: var(--kit-radius); }
+.checks.success { background: var(--status-success-bg); border-color: var(--status-success); }
+.checks > summary { cursor: pointer; font-weight: 700; }
+.checks.success > summary { color: var(--status-success); }
+.checks.danger > summary { color: var(--status-danger); }
+.checks > ul { margin: 6px 0 2px; padding-left: 18px; max-height: 160px; overflow: auto; }
+.checks > summary:only-child { list-style: none; cursor: default; }
+.checks[hidden] { display: none; }
+
 .kpis {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr)) 196px;

@@ -446,6 +446,7 @@ class MainWindow(QMainWindow):
         setup.folderRequested.connect(lambda kind: self.file_handler.select_folder(kind))
         setup.clearRequested.connect(lambda kind: self.file_handler.clear_file(kind))
         setup.fixRequested.connect(self._fix_file_problem)
+        setup.warningsAccepted.connect(lambda kind: getattr(self, f"{kind}_slot").acknowledge())
         setup.memoryToggled.connect(self._on_inventory_memory_toggled)
         setup.strategyChosen.connect(self._on_analysis_mode_changed)
         setup.runRequested.connect(lambda: self.run_analysis_button.click())
@@ -1477,8 +1478,12 @@ class MainWindow(QMainWindow):
                 )
             except Exception:
                 logger.exception("Failed to re-derive order fields")
+            # The run's self-check is not derivable from the frame: carry it.
+            self_check = (self.analysis_stats or {}).get("self_check")
             try:
                 self.analysis_stats = recalculate_statistics(self.analysis_results_df)
+                if self_check is not None:
+                    self.analysis_stats["self_check"] = self_check
             except Exception:
                 logger.exception("Failed to recalculate statistics")
                 self.analysis_stats = None
@@ -1486,7 +1491,10 @@ class MainWindow(QMainWindow):
             self.analysis_stats = None
 
         try:
-            self.results_bridge.set_orders(self.analysis_results_df)
+            self.results_bridge.set_orders(
+                self.analysis_results_df,
+                checks=(self.analysis_stats or {}).get("self_check"),
+            )
         except Exception:
             logger.exception("Failed to refresh the results document")
         finally:

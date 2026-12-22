@@ -312,3 +312,24 @@ def test_forget_view_raises_the_session_epoch(qtbot):
     bridge.forget_view()
     bridge.forget_view()
     assert seen == [1, 2]
+
+
+def test_the_self_check_line_opens_its_details_and_hides_without_one(qtbot, page):
+    view, bridge = page
+    frame = pd.DataFrame(
+        [{"Order_Number": "#1", "SKU": "A", "Quantity": 1,
+          "Order_Fulfillment_Status": "Fulfillable"}]
+    )
+    bridge.set_orders(frame)
+    _until_js(qtbot, view, "document.getElementById('checks').hidden === true")
+
+    bridge.set_orders(frame, checks={
+        "failed": [{"code": "over_allocated", "count": 1, "examples": ["A"]}], "warnings": [],
+    })
+    _until_js(qtbot, view, "document.querySelector('#checks.danger summary') !== null")
+    assert _eval(qtbot, view, "document.querySelector('#checks summary').textContent") == "Checks failed: 1"
+    assert "(A)" in _eval(qtbot, view, "document.querySelector('#checks li').textContent")
+    assert _eval(qtbot, view, "document.getElementById('table-area').getBoundingClientRect().bottom <= window.innerHeight")
+
+    bridge.set_orders(frame, checks={"failed": [], "warnings": []})
+    _until_js(qtbot, view, "document.querySelector('#checks.success summary') !== null")
