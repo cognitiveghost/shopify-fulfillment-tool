@@ -90,6 +90,12 @@ def test_path_reachable(path: str, timeout: int = 5) -> bool:
     return result.get("ok", False)
 
 
+def is_test_build() -> bool:
+    """True once enable_test_build_mode pinned the path. Anything that stored an
+    absolute path on the file server has to be re-rooted then."""
+    return _test_server_path is not None
+
+
 def get_saved_server_path(org: str) -> str | None:
     """Path saved via the UI for `org`, or None if never set."""
     value = QSettings(org, "Connection").value(_SETTINGS_KEY, None)

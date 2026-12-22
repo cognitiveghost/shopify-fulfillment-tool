@@ -156,7 +156,9 @@ def test_build(monkeypatch, tmp_path):
 def test_a_test_build_ignores_the_saved_path_the_env_var_and_the_fallback(test_build, monkeypatch):
     sc.save_server_path(ORG, "/live")
     monkeypatch.setenv(ENV, "/also-live")
+    assert sc.is_test_build() is False
     assert sc.enable_test_build_mode("dev") == test_build
+    assert sc.is_test_build() is True
     assert sc.resolve_server_path(ORG, ENV, "/live-fallback") == test_build
 
 
