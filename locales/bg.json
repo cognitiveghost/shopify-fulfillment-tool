@@ -154,6 +154,7 @@
   "Check the server connection and try again.": "Проверете връзката със сървъра и опитайте отново.",
   "Check the server connection, then Refresh.": "Проверете връзката със сървъра, после опреснете.",
   "Check the whole order. Run after every article rule.": "Проверява цялата поръчка. Изпълнява се след всяко правило за артикул.",
+  "Check with the packer": "Проверете с опаковчика",
   "Checks failed: {count}": "Неуспешни проверки: {count}",
   "Checks one order line at a time.": "Проверява по един ред от поръчка.",
   "Checks only the lines step {step} matched.": "Проверява само редовете, за които съвпадна стъпка {step}.",

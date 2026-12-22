@@ -625,7 +625,8 @@ function raiseToast(text, undoable) {
   updateToastUndo();
   els.toast.hidden = false;
   if (toastTimer !== null) clearTimeout(toastTimer);
-  toastTimer = setTimeout(dismissToast, TOAST_MS);
+  // A notice carrying a warning is longer, and needs longer to be read.
+  toastTimer = setTimeout(dismissToast, Math.max(TOAST_MS, text.length * 60));
 }
 
 // QWebChannel can deliver toastRaised before a same-tick undoAvailable

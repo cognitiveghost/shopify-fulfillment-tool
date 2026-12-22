@@ -1212,7 +1212,22 @@ class MainWindow(QMainWindow):
             submit_or_run(getattr(self, "write_queue", None), session_path, kind, withdraw)
             if hasattr(self, "session_browser"):
                 self.session_browser.mark_dirty()
-        toast(self, out_of_date_message(unstarted, started), role="info")
+        if started:
+            self._warn_lists_being_packed(started)
+        if unstarted:
+            # Beside the edit's own notice, which keeps its Undo.
+            self.results_bridge.attach_note(
+                out_of_date_message(unstarted, []), lambda text: toast(self, text, role="info")
+            )
+
+    def _warn_lists_being_packed(self, names: list[str]) -> None:
+        """Stays until dismissed: someone is packing the old contents now."""
+        banner = ErrorBanner.for_window(self)
+        headline = _("Check with the packer")
+        if banner is None or banner.isHidden() or banner.headline() != headline:
+            self._lists_being_packed = set()
+        self._lists_being_packed |= set(names)
+        show_error(self, headline, out_of_date_message([], sorted(self._lists_being_packed)))
 
     def _on_session_write_failed(self, session_path: str, kind: str) -> None:
         """A background write failed (logged by the queue). On the GUI thread."""

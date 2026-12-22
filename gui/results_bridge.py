@@ -15,7 +15,7 @@ section 4). Add a member there before adding it here. Phase 2 added
 The theme and the toast are PageBridge's (gui/web_page.py), shared with every other page's bridge.
 """
 
-from PySide6.QtCore import Property, Signal, Slot
+from PySide6.QtCore import Property, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWebEngineWidgets import QWebEngineView
 
@@ -172,6 +172,27 @@ class ResultsBridge(PageBridge):
         self._session_epoch = 0
         self._views: list = []
         self._catalog: list = []
+        self._note = ""
+
+    def attach_note(self, note: str, show) -> None:
+        """Add `note` to the next notice raised before control returns to Qt.
+
+        The page shows one notice at a time, and an edit raises its own after
+        saving: a warning from the save would be replaced at once. With no
+        notice to join, `show` gets the note on its own.
+        """
+        self._note = f"{self._note} {note}".strip()
+
+        def alone():
+            note, self._note = self._note, ""
+            if note:
+                show(note)
+
+        QTimer.singleShot(0, self, alone)
+
+    def raise_toast(self, message: str, undoable: bool = False) -> None:
+        note, self._note = self._note, ""
+        super().raise_toast(f"{message} {note}".strip(), undoable)
 
     # --- out: Python -> JS -------------------------------------------------
 
