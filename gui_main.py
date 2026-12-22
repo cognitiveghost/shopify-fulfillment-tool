@@ -66,6 +66,7 @@ configure_windows_fontconfig_env()
 from gui.main_window_pyside import MainWindow
 from gui.theme_manager import get_theme_manager
 from shared.icons import brand_icon
+from shared.server_connection import enable_test_build_mode
 from shopify_tool import APP_NAME, __version__
 
 
@@ -96,6 +97,7 @@ def main():
 
     app = QApplication(sys.argv)
     apply_saved_language()
+    enable_test_build_mode(__version__)
 
     # Initialize and apply theme
     theme_manager = get_theme_manager()

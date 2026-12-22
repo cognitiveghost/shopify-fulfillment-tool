@@ -2,12 +2,13 @@
 (shared/server_connection.py; Audit 10, part A). QSettings is redirected to tmp_path."""
 
 import os
+import sys
 import time
 from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QDialog, QPushButton
+from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QPushButton
 
 import shared.server_connection as sc
 
@@ -138,3 +139,60 @@ def test_recovery_exit_says_no_and_saves_nothing(qapp, monkeypatch):
     monkeypatch.setattr(QDialog, "exec", _press("Exit", "/typed/but/abandoned"))
     assert sc.prompt_for_recovery_path(None, "/dead/share", ORG) is False
     assert sc.get_saved_server_path(ORG) is None
+
+
+# A test build: packaged, and no release version stamped in.
+
+
+@pytest.fixture
+def test_build(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sc, "_test_server_path", None)
+    monkeypatch.delenv(sc.TEST_SERVER_ENV_VAR, raising=False)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    return str(tmp_path / "home" / sc.TEST_SERVER_DIR_NAME)
+
+
+def test_a_test_build_ignores_the_saved_path_the_env_var_and_the_fallback(test_build, monkeypatch):
+    sc.save_server_path(ORG, "/live")
+    monkeypatch.setenv(ENV, "/also-live")
+    assert sc.enable_test_build_mode("dev") == test_build
+    assert sc.resolve_server_path(ORG, ENV, "/live-fallback") == test_build
+
+
+def test_a_test_build_leaves_the_saved_path_alone(test_build):
+    sc.save_server_path(ORG, "/live")
+    sc.enable_test_build_mode("dev")
+    sc.save_server_path(ORG, "/typed")
+    assert sc.get_saved_server_path(ORG) == "/live"
+
+
+def test_a_test_build_can_be_seeded_from_its_own_variable(test_build, monkeypatch, tmp_path):
+    monkeypatch.setenv(sc.TEST_SERVER_ENV_VAR, str(tmp_path / "seeded"))
+    assert sc.enable_test_build_mode("dev") == str(tmp_path / "seeded")
+
+
+@pytest.mark.parametrize(("frozen", "version"), [(True, "2.3.0"), (False, "dev")])
+def test_a_release_and_a_source_run_are_not_test_builds(test_build, monkeypatch, frozen, version):
+    monkeypatch.setattr(sys, "frozen", frozen)
+    sc.save_server_path(ORG, "/saved")
+    assert sc.enable_test_build_mode(version) is None
+    assert sc.resolve_server_path(ORG, ENV, "/fallback") == "/saved"
+
+
+def test_the_settings_dialog_of_a_test_build_offers_no_path_to_edit(qtbot, test_build):
+    sc.enable_test_build_mode("dev")
+    dialog = sc.ConnectionSettingsDialog(None, ORG, ENV, "/fallback")
+    qtbot.addWidget(dialog)
+    assert dialog.findChildren(QLineEdit) == []
+    assert [b.text() for b in dialog.findChildren(QPushButton)] == ["Close"]
+    assert test_build in [label.text() for label in dialog.findChildren(QLabel)]
+
+
+def test_recovery_in_a_test_build_offers_retry_without_a_path_field(test_build, monkeypatch):
+    sc.enable_test_build_mode("dev")
+    sc_fields = []
+    monkeypatch.setattr(sc, "_build_path_fields", lambda *a: sc_fields.append(a))
+    monkeypatch.setattr(QDialog, "exec", _press("Retry"))
+    assert sc.prompt_for_recovery_path(None, "boom", ORG) is True
+    assert sc_fields == []

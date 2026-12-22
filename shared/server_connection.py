@@ -7,12 +7,16 @@ Effective path priority (highest first):
     1. Env var (e.g. FULFILLMENT_SERVER_PATH)
     2. Value saved via the UI below (QSettings)
     3. Caller-supplied fallback (config.ini / hardcoded production path)
+
+A test build (packaged, but no release version stamped) skips all three: see
+enable_test_build_mode.
 """
 import os
+import sys
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -29,6 +33,32 @@ from shared.i18n import _
 from shared.theme import set_button_role
 
 _SETTINGS_KEY = "server_path"
+
+# Where a test build keeps its data. One folder for both apps: Packer reads the
+# packing lists Fulfilment writes.
+TEST_SERVER_DIR_NAME = "FulfilmentTestServer"
+# Lets a tester seed a test build elsewhere. Deliberately not the live app's
+# variable, which may be set machine-wide to the live server.
+TEST_SERVER_ENV_VAR = "FULFILLMENT_TEST_SERVER_PATH"
+_test_server_path: str | None = None
+
+
+def enable_test_build_mode(version: str) -> str | None:
+    """Pin a test build to a local folder. Call once, before the path is resolved.
+
+    A test build is a packaged app with no release version stamped in (a pull
+    request's windows-build artifact). From then on the saved path, the app's
+    environment variable and the fallback are ignored, and nothing is saved, so
+    the installed app's settings stay as they are. Releases and source runs are
+    not affected. Returns the folder, or None outside a test build.
+    """
+    global _test_server_path
+    if not getattr(sys, "frozen", False) or version != "dev":
+        return None
+    _test_server_path = os.environ.get(TEST_SERVER_ENV_VAR) or str(
+        Path.home() / TEST_SERVER_DIR_NAME
+    )
+    return _test_server_path
 
 
 def test_path_reachable(path: str, timeout: int = 5) -> bool:
@@ -68,15 +98,32 @@ def get_saved_server_path(org: str) -> str | None:
 
 def save_server_path(org: str, path: str) -> None:
     """Persist `path` for `org` (takes effect after restart)."""
+    if _test_server_path:
+        return
     QSettings(org, "Connection").setValue(_SETTINGS_KEY, path)
 
 
 def resolve_server_path(org: str, env_var: str, fallback: str) -> str:
-    """Effective path for `org`: env var > saved UI value > fallback."""
+    """Effective path for `org`: env var > saved UI value > fallback.
+    A test build always gets its test folder."""
+    if _test_server_path:
+        return _test_server_path
     env_path = os.environ.get(env_var)
     if env_path:
         return env_path
     return get_saved_server_path(org) or fallback
+
+
+def _add_test_build_notice(layout):
+    notice = QLabel(
+        _("This is a test build. It only uses the test folder below, and leaves the installed app's server path alone.")
+    )
+    notice.setWordWrap(True)
+    layout.addWidget(notice)
+    path_label = QLabel(_test_server_path)
+    path_label.setWordWrap(True)
+    path_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+    layout.addWidget(path_label)
 
 
 def _build_path_fields(layout, initial_path: str):
@@ -134,6 +181,15 @@ class ConnectionSettingsDialog(QDialog):
 
         layout = QVBoxLayout(self)
 
+        if _test_server_path:
+            _add_test_build_notice(layout)
+            buttons = QDialogButtonBox()
+            close = buttons.addButton(_("Close"), QDialogButtonBox.RejectRole)
+            set_button_role(close, "primary")
+            buttons.rejected.connect(self.reject)
+            layout.addWidget(buttons)
+            return
+
         env_value = os.environ.get(env_var)
         if env_value:
             warning = QLabel(_("Overridden by {env_var} environment variable", env_var=env_var))
@@ -179,8 +235,12 @@ def prompt_for_recovery_path(parent, attempted_path: str, org: str) -> bool:
     error_label.setWordWrap(True)
     layout.addWidget(error_label)
 
-    layout.addWidget(QLabel(_("Server path:")))
-    path_edit, _result_label = _build_path_fields(layout, get_saved_server_path(org) or "")
+    path_edit = None
+    if _test_server_path:
+        _add_test_build_notice(layout)
+    else:
+        layout.addWidget(QLabel(_("Server path:")))
+        path_edit, _result_label = _build_path_fields(layout, get_saved_server_path(org) or "")
 
     button_row = QHBoxLayout()
     button_row.addStretch()
@@ -194,7 +254,7 @@ def prompt_for_recovery_path(parent, attempted_path: str, org: str) -> bool:
     outcome = {"retry": False}
 
     def _on_retry():
-        new_path = path_edit.text().strip()
+        new_path = path_edit.text().strip() if path_edit else ""
         if new_path:
             save_server_path(org, new_path)
         outcome["retry"] = True
