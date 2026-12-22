@@ -1,4 +1,4 @@
-// The results document (Bundle 12): KPI strip, filter bar and a windowed
+// The results document (Bundle 12): status switch, filter bar and a windowed
 // order table over the bridge's `orders` and `summary`. The page owns sort,
 // search, filter chips and the selection gesture (ADR 0005). A click moves the
 // cursor; checkboxes, Ctrl and Shift build the checked set Python hears (phase 2
@@ -13,7 +13,7 @@ const OVERSCAN = 4;
 const TABLE_MIN_PX = 728;
 const PANE_PX = 340;
 const DASH = "—";
-const FULFILLABLE = "Fulfillable";
+const FULFILLABLE = "Ready";
 const NO_COURIER = "No courier";
 const NUMBER = new Intl.NumberFormat("en-US");
 
@@ -26,8 +26,6 @@ const CHECK = "M20 6 9 17l-5-5";
 const X_MARK = "M18 6 6 18M6 6l12 12";
 const COLUMNS = "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 3v18M15 3v18";
 const DOWNLOAD = "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3";
-// Lucide info, as one path: a circle and its two strokes.
-const INFO = "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0zM12 16v-4M12 8h.01";
 
 // Widths are the canvas's (W3); a column grows to its widest real value but
 // never reflows after that. Only Customer stretches (9.15). The registry
@@ -122,7 +120,7 @@ function isFulfillable(o) {
 // One source for the Status cell's words: the chip renders it and the column
 // registry measures and empties on it.
 function statusText(o) {
-  return isFulfillable(o) ? t("Fulfillable") : t("Blocked");
+  return isFulfillable(o) ? t("Ready") : t("Blocked");
 }
 function courierOf(o) {
   return str(o.Shipping_Provider).trim() || NO_COURIER;
@@ -146,7 +144,7 @@ const FLAGS = [
 
 // The two status choices, as chips.
 const STATUS_CHIPS = [
-  { kind: "status", value: "fulfillable", label: () => t("Fulfillable") },
+  { kind: "status", value: "fulfillable", label: () => t("Ready") },
   { kind: "status", value: "blocked", label: () => t("Blocked") },
 ];
 
@@ -177,13 +175,6 @@ function courierName(name) {
   return name === NO_COURIER ? t("No courier") : name;
 }
 
-// "Courier: X" and "Tag: X" menu lines, whole sentences with the name in them.
-function itemLabel(item) {
-  if (item.kind === "courier") return t("Courier: {name}", { name: chipValue(item) });
-  if (item.kind === "tag") return t("Tag: {name}", { name: item.value });
-  return chipValue(item);
-}
-
 // A chip as one sentence: "Status is Fulfillable".
 function chipSentence(chip) {
   return t("{key} is {value}", { key: CHIP_KEYS[chip.kind](), value: chipValue(chip) });
@@ -205,33 +196,42 @@ function filterSentence() {
   return parts.join(" " + t("and") + " ") + ".";
 }
 
-// The menu's groups, in the order they show: [title thunk, items]. Keys and
-// values stay English: they are what a chip filters on.
-function menuGroups() {
-  const couriers = new Set();
-  const tags = new Set();
-  for (const r of state.records) {
-    couriers.add(courierOf(r.o));
-    for (const t of r.o.Tag_List || []) tags.add(String(t));
+// One filter menu's choices with how many orders of the session have each.
+// Keys and values stay English: they are what a chip filters on.
+function filterItems(kind) {
+  if (kind === "flag") {
+    return FLAGS.map((f) => ({ kind, value: f.value, count: state.records.filter((r) => f.test(r.o)).length }));
   }
-  const byName = (a, b) => a.localeCompare(b);
-  return [
-    [() => t("Status"), STATUS_CHIPS],
-    [() => t("Flags"), FLAGS.map((f) => ({ kind: "flag", value: f.value }))],
-    [() => t("Courier"), [...couriers].sort(byName).map((c) => ({ kind: "courier", value: c }))],
-    [() => t("Tags"), [...tags].sort(byName).map((t) => ({ kind: "tag", value: t }))],
-  ];
+  const counts = new Map();
+  for (const r of state.records) {
+    const values = kind === "courier" ? [courierOf(r.o)] : new Set((r.o.Tag_List || []).map(String));
+    for (const value of values) counts.set(value, (counts.get(value) || 0) + 1);
+  }
+  return [...counts.keys()].sort((a, b) => a.localeCompare(b))
+    .map((value) => ({ kind, value, count: counts.get(value) }));
+}
+
+function hasChip(chip) {
+  return state.chips.some((c) => chipId(c) === chipId(chip));
 }
 
 function toggleChip(chip) {
-  const id = chipId(chip);
-  if (state.chips.some((c) => chipId(c) === id)) {
-    state.chips = state.chips.filter((c) => chipId(c) !== id);
+  if (hasChip(chip)) {
+    state.chips = state.chips.filter((c) => chipId(c) !== chipId(chip));
     return;
   }
-  // Status is one question with one answer: a second status replaces the first.
-  if (chip.kind === "status") state.chips = state.chips.filter((c) => c.kind !== "status");
   state.chips.push(chip);
+}
+
+// Status is one question with one answer: "" is every order.
+function statusFilter() {
+  const chip = state.chips.find((c) => c.kind === "status");
+  return chip ? chip.value : "";
+}
+
+function setStatusFilter(value) {
+  state.chips = state.chips.filter((c) => c.kind !== "status");
+  if (value) state.chips.push({ kind: "status", value });
 }
 
 // Search AND every group; within Courier and within Tags, OR.
@@ -324,6 +324,8 @@ function filterChanged() {
 
 function render() {
   recompute();
+  renderStatus();
+  renderFilterButtons();
   renderChips();
   renderCount();
   renderExport();
@@ -340,51 +342,6 @@ function reportSelection() {
   if (!state.bridge) return;
   // The bridge drops a list equal to the last one, so this is safe on every render.
   state.bridge.setSelection(state.view.filter((r) => state.selected.has(r.key)).map((r) => r.key));
-}
-
-function kpiCell(key, label, value, sub, dot) {
-  const cell = document.createElement("div");
-  cell.className = "kpi" + (key === "oldest" ? " kpi-wide" : "");
-  cell.dataset.kpi = key;
-  const head = document.createElement("div");
-  head.className = "kpi-label";
-  if (dot) {
-    const mark = document.createElement("span");
-    mark.className = "kpi-dot " + dot;
-    head.appendChild(mark);
-  }
-  head.appendChild(document.createTextNode(label));
-  cell.appendChild(head);
-  for (const [cls, text] of [["kpi-value", value], ["kpi-sub", sub]]) {
-    const part = document.createElement("div");
-    part.className = cls;
-    part.textContent = text;
-    cell.appendChild(part);
-  }
-  return cell;
-}
-
-// Until a price column is mapped the cell is a hint with the way to fix it.
-function valueHint() {
-  const cell = document.createElement("div");
-  cell.className = "kpi kpi-hint";
-  cell.dataset.kpi = "value";
-  cell.innerHTML = svg(INFO, "glyph");
-  const body = document.createElement("div");
-  body.className = "kpi-hint-body";
-  const text = document.createElement("span");
-  const message = t("Order value shows once a price column is mapped.");
-  text.textContent = message;
-  text.title = message;
-  const link = document.createElement("button");
-  link.type = "button";
-  link.id = "map-columns";
-  link.className = "btn link";
-  link.textContent = t("Map columns");
-  link.addEventListener("click", () => state.bridge && state.bridge.openColumnMapping());
-  body.append(text, link);
-  cell.appendChild(body);
-  return cell;
 }
 
 // The run's self-check: one line, opening the list. Python words all of it.
@@ -410,57 +367,66 @@ function renderChecks() {
   els.checks.appendChild(list);
 }
 
-function renderKpis() {
-  const s = (state.bridge && state.bridge.summary) || {};
-  const has = s.orders !== undefined;
-  const oldest = has ? s.oldest : null;
-  const cells = [
-    kpiCell("orders", t("Orders"), has ? fmtInt(s.orders) : DASH,
-      has ? t("{lines} lines · {skus} SKUs touched", { lines: NUMBER.format(s.lines), skus: NUMBER.format(s.skus) }) : ""),
-    kpiCell("fulfillable", t("Fulfillable"), has ? fmtInt(s.fulfillable) : DASH,
-      has && s.orders ? t("{pct}% of orders", { pct: Math.round((100 * s.fulfillable) / s.orders) }) : "", "success"),
-    kpiCell("blocked", t("Blocked"), has ? fmtInt(s.blocked) : DASH,
-      has ? t("{lines} lines, {skus} SKUs", { lines: NUMBER.format(s.blocked_lines), skus: NUMBER.format(s.blocked_skus) }) : "", "danger"),
-    kpiCell("labels", t("Labels"), has ? fmtInt(s.fulfillable) : DASH,
-      has ? (s.labels_by_courier || []).map((p) => courierName(p[0]) + " " + NUMBER.format(p[1])).join(" · ") : ""),
-    kpiCell("oldest", t("Oldest waiting"), oldest ? fmtAge(oldest.created_at) : DASH,
-      oldest ? t("order {number}", { number: oldest.order_number }) : ""),
-    has && s.value_total === null
-      ? valueHint()
-      : kpiCell("value", t("Value ready"), has && s.value_ready !== null ? fmtCompact(s.value_ready) : DASH,
-        has ? t("across {orders}", { orders: tn("{n} fulfillable order", "{n} fulfillable orders", s.fulfillable, { n: NUMBER.format(s.fulfillable) }) }) : ""),
-  ];
-  els.kpis.classList.toggle("has-wide", Boolean(oldest));
-  els.kpis.replaceChildren(...cells);
+function renderStatus() {
+  const total = state.records.length;
+  const ready = state.records.filter((r) => isFulfillable(r.o)).length;
+  const current = statusFilter();
+  const options = [["", t("All"), total], ["fulfillable", t("Ready"), ready], ["blocked", t("Blocked"), total - ready]];
+  els.statusSeg.replaceChildren(...options.map(([value, label, count]) => {
+    const b = el("button", "segment", label);
+    b.type = "button";
+    b.dataset.status = value;
+    b.setAttribute("role", "radio");
+    b.setAttribute("aria-checked", String(current === value));
+    b.disabled = total === 0;
+    b.append(" ", el("span", "segment-count", NUMBER.format(count)));
+    b.addEventListener("click", () => {
+      setStatusFilter(value);
+      filterChanged();
+      const again = els.statusSeg.querySelector('[data-status="' + value + '"]');
+      if (again) again.focus();
+    });
+    return b;
+  }));
 }
 
+function renderFilterButtons() {
+  for (const button of els.filterButtons) {
+    const kind = button.dataset.filter;
+    const on = state.chips.filter((c) => c.kind === kind).length;
+    button.disabled = state.records.length === 0;
+    button.classList.toggle("active", on > 0);
+    button.textContent = kind === "courier" ? t("Courier") : kind === "tag" ? t("Tags") : t("Flags");
+    if (on) button.append(" ", el("span", "segment-count", NUMBER.format(on)));
+    button.insertAdjacentHTML("beforeend", svg(CHEVRON_DOWN, "glyph"));
+  }
+}
+
+// One chip per kind: "Courier: DPD, Speedy". The status switch shows itself.
 function renderChips() {
   els.chips.textContent = "";
-  for (const chip of state.chips) {
-    const box = document.createElement("span");
-    box.className = "chip-filter";
-    box.dataset.chip = chipId(chip);
-    const key = document.createElement("span");
-    key.className = "chip-key";
-    key.textContent = t("{key} is", { key: CHIP_KEYS[chip.kind]() });
-    const value = document.createElement("span");
-    value.className = "chip-value";
-    value.textContent = chipValue(chip);
-    const remove = document.createElement("button");
+  for (const kind of ["courier", "tag", "flag"]) {
+    const chips = state.chips.filter((c) => c.kind === kind);
+    if (!chips.length) continue;
+    const box = el("span", "chip-filter");
+    box.dataset.chip = kind;
+    const key = el("span", "chip-key", t("{key}:", { key: CHIP_KEYS[kind]() }));
+    const value = el("span", "chip-value", chips.map(chipValue).join(", "));
+    const remove = el("button", "chip-remove");
     remove.type = "button";
-    remove.className = "chip-remove";
     remove.title = t("Remove filter");
-    remove.setAttribute("aria-label", t("Remove filter: {filter}", { filter: chipSentence(chip) }));
+    remove.setAttribute("aria-label", t("Remove filter: {filter}", { filter: CHIP_KEYS[kind]() + " " + value.textContent }));
     remove.innerHTML = svg(X_MARK, "glyph");
     remove.addEventListener("click", () => {
-      toggleChip(chip);
+      state.chips = state.chips.filter((c) => c.kind !== kind);
       filterChanged();
     });
     // The text node is the space a reader hears; flex ignores it for layout.
     box.append(key, " ", value, remove);
     els.chips.appendChild(box);
   }
-  els.clearAll.hidden = !(state.chips.length || state.query);
+  els.chipRow.hidden = !(state.chips.length || state.query);
+  els.saveView.hidden = !state.chips.length;
 }
 
 function renderCount() {
@@ -476,7 +442,8 @@ function renderExport() {
   const n = s.fulfillable || 0;
   els.exportBtn.replaceChildren();
   els.exportBtn.insertAdjacentHTML("beforeend", svg(DOWNLOAD, "glyph"));
-  els.exportBtn.append(s.fulfillable === undefined ? t("Export") : t("Export {orders}", { orders: orderCount(n) }));
+  els.exportBtn.append(s.fulfillable === undefined ? t("Export") : t("Export {n}", { n: NUMBER.format(n) }));
+  els.exportBtn.title = s.fulfillable === undefined ? "" : t("Export {orders}", { orders: orderCount(n) });
   els.exportBtn.disabled = !(state.bridge && state.bridge.exportEnabled && n > 0);
 }
 
@@ -488,46 +455,152 @@ function renderStates() {
   if (noMatch) els.noMatchText.textContent = filterSentence();
   els.table.hidden = none || noMatch;
   els.search.disabled = none;
-  els.addFilter.disabled = none;
+  els.viewsButton.disabled = none;
 }
+
+// --- the filter menus: tick as many as you like, the menu stays up -----------
+
+let openFilter = ""; // "courier" | "tag" | "flag" while its menu is up
 
 function renderMenu() {
   els.menu.textContent = "";
-  for (const [groupTitle, items] of menuGroups()) {
-    if (!items.length) continue;
-    const head = document.createElement("div");
-    head.className = "menu-group";
-    head.textContent = groupTitle();
-    els.menu.appendChild(head);
-    for (const item of items) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "menu-item";
-      button.setAttribute("role", "menuitemcheckbox");
-      button.setAttribute("aria-checked", String(state.chips.some((c) => chipId(c) === chipId(item))));
-      button.innerHTML = svg(CHECK, "check");
-      button.appendChild(document.createTextNode(itemLabel(item)));
-      button.addEventListener("click", () => {
-        toggleChip(item);
-        closeMenu();
-        filterChanged();
-      });
-      els.menu.appendChild(button);
-    }
+  const items = filterItems(openFilter);
+  if (!items.length) els.menu.append(el("div", "menu-group", t("No tags on these orders")));
+  for (const item of items) {
+    const button = el("button", "menu-item");
+    button.type = "button";
+    button.dataset.value = item.value;
+    button.setAttribute("role", "menuitemcheckbox");
+    button.setAttribute("aria-checked", String(hasChip(item)));
+    button.innerHTML = svg(CHECK, "check");
+    button.append(document.createTextNode(chipValue(item)), el("span", "menu-hint", NUMBER.format(item.count)));
+    button.addEventListener("click", () => {
+      toggleChip({ kind: item.kind, value: item.value });
+      filterChanged();
+      renderMenu();
+      const again = [...els.menu.querySelectorAll(".menu-item")].find((b) => b.dataset.value === item.value);
+      if (again) again.focus();
+    });
+    els.menu.appendChild(button);
   }
 }
 
-function openMenu() {
+function filterButton(kind) {
+  return els.filterButtons.find((b) => b.dataset.filter === kind);
+}
+
+function openMenu(kind) {
+  closeViewMenus();
+  closeMenu();
+  openFilter = kind;
+  const button = filterButton(kind);
   renderMenu();
+  button.parentElement.appendChild(els.menu);
   els.menu.hidden = false;
-  els.addFilter.setAttribute("aria-expanded", "true");
+  button.setAttribute("aria-expanded", "true");
   const first = els.menu.querySelector(".menu-item");
   if (first) first.focus();
 }
 
 function closeMenu() {
   els.menu.hidden = true;
-  els.addFilter.setAttribute("aria-expanded", "false");
+  openFilter = "";
+  for (const b of els.filterButtons) b.setAttribute("aria-expanded", "false");
+}
+
+// --- saved views: a name for the filters in force, kept per client -----------
+
+// Status "" and empty lists are "not filtered on".
+function currentView(name) {
+  const of = (kind) => state.chips.filter((c) => c.kind === kind).map((c) => c.value);
+  return { name, status: statusFilter(), courier: of("courier"), tag: of("tag"), flag: of("flag") };
+}
+
+function applyView(view) {
+  state.chips = [];
+  state.query = "";
+  els.search.value = "";
+  setStatusFilter(view.status);
+  for (const kind of ["courier", "tag", "flag"]) {
+    for (const value of view[kind] || []) {
+      // A flag this build doesn't know is dropped rather than breaking the list.
+      if (kind === "flag" && !FLAGS.some((f) => f.value === value)) continue;
+      state.chips.push({ kind, value });
+    }
+  }
+  filterChanged();
+}
+
+function renderViewsMenu() {
+  const menu = els.viewsMenu;
+  menu.textContent = "";
+  const views = (state.bridge && state.bridge.views) || [];
+  if (!views.length) {
+    menu.append(el("div", "menu-note", t("No saved views yet. Filter the orders, then press Save as view.")));
+    return;
+  }
+  for (const view of views) {
+    const row = el("div", "view-row");
+    const open = el("button", "menu-item view-apply", view.name);
+    open.type = "button";
+    open.setAttribute("role", "menuitem");
+    open.addEventListener("click", () => {
+      closeViewMenus();
+      applyView(view);
+    });
+    const drop = el("button", "chip-remove view-delete");
+    drop.type = "button";
+    drop.title = t("Delete view {name}", { name: view.name });
+    drop.setAttribute("aria-label", drop.title);
+    drop.innerHTML = svg(X_MARK, "glyph");
+    drop.addEventListener("click", () => state.bridge.deleteView(view.name));
+    row.append(open, drop);
+    menu.append(row);
+  }
+}
+
+function openViewsMenu() {
+  closeMenu();
+  closeViewMenus();
+  renderViewsMenu();
+  els.viewsMenu.hidden = false;
+  els.viewsButton.setAttribute("aria-expanded", "true");
+  const first = els.viewsMenu.querySelector(".menu-item");
+  if (first) first.focus();
+}
+
+function openSaveView() {
+  closeMenu();
+  closeViewMenus();
+  const box = el("form", "popover save-popover");
+  box.id = "save-popover";
+  const input = el("input", "field");
+  input.id = "view-name";
+  input.maxLength = 40;
+  input.placeholder = t("View name");
+  input.setAttribute("aria-label", t("View name"));
+  const save = el("button", "btn primary compact", t("Save"));
+  save.type = "submit";
+  box.append(input, save);
+  box.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = input.value.trim();
+    if (!name || !state.bridge) return;
+    state.bridge.saveView(currentView(name));
+    closeViewMenus();
+    els.saveView.focus();
+  });
+  els.saveView.parentElement.appendChild(box);
+  els.saveView.setAttribute("aria-expanded", "true");
+  input.focus();
+}
+
+function closeViewMenus() {
+  els.viewsMenu.hidden = true;
+  els.viewsButton.setAttribute("aria-expanded", "false");
+  const box = document.getElementById("save-popover");
+  if (box) box.remove();
+  els.saveView.setAttribute("aria-expanded", "false");
 }
 
 function renderHeader() {
@@ -580,7 +653,7 @@ function measureColumns() {
     ctx.font = "700 " + caption;
     let widest = ctx.measureText(colTitle(col)).width + 14; // + the sort caret
     if (col.key === "status") {
-      widest = Math.max(widest, ctx.measureText(t("Fulfillable")).width + 18); // badge padding + edge
+      widest = Math.max(widest, ctx.measureText(t("Ready")).width + 18); // badge padding + edge
     } else {
       ctx.font = (col.key === "order" ? "700 " : "") + (col.mono ? mono : sans);
       for (const r of state.records) widest = Math.max(widest, ctx.measureText(col.text(r.o) || DASH).width);
@@ -598,9 +671,6 @@ function measureColumns() {
   state.filler = !stretch;
   els.table.style.setProperty("--cols", template.join(" "));
   els.table.style.setProperty("--table-min", fixed + customerMin + "px");
-  // The selection bar covers the header from the first named column on, so the
-  // select-all box in the header stays reachable while a selection is up.
-  els.selectionBar.style.left = widths[0] + "px";
 }
 
 // Whole rows only: the table is as tall as the rows that fit, and whatever is
@@ -616,8 +686,6 @@ function layout() {
   }
   state.rowH = (parseFloat(cssVar("--row-height")) || 28) + ROW_EXTRA_PX;
   els.table.style.setProperty("--results-row-height", state.rowH + "px");
-  // The selection bar covers the header rather than adding to it, so the row
-  // budget is the same whether or not anything is selected.
   const rows = Math.max(0, Math.floor((els.tableArea.clientHeight - HEADER_PX) / state.rowH));
   state.visible = rows;
   els.scroller.style.height = HEADER_PX + rows * state.rowH + "px";
@@ -720,6 +788,8 @@ function cellElement(col, record, selected) {
     cell.appendChild(box);
   } else if (col.key === "status") {
     cell.appendChild(statusBadge(record.o));
+  } else if (col.key === "internal_tags" && (record.o.Tag_List || []).length) {
+    for (const tag of record.o.Tag_List) cell.append(el("span", "tag", String(tag)));
   } else if (col.key === "repeat" && record.o._repeat === true) {
     const badge = document.createElement("span");
     badge.className = "badge info";
@@ -854,8 +924,10 @@ function resetView() {
   state.paneHidden = false;
   state.paneForced = false;
   closeMenu();
+  closeViewMenus();
   closeBulkPopover();
   closePaneMenus(false);
+  state.add = null;
   closeColumnsPanel(false);
   els.scroller.scrollTop = 0;
   render();
@@ -869,8 +941,8 @@ function onOrders() {
   state.records = orders.map((o, index) => ({
     o: o, index: index, key: str(o.Order_Number), hay: searchText(o), fields: searchFields(o),
   }));
+  state.add = null; // what the box said about stock is out of date
   renderChecks(); // a session opened before the page connected
-  renderKpis();
   refreshColumns();
 }
 
@@ -885,7 +957,8 @@ function onTheme() {
 
 function bind() {
   const ids = {
-    results: "results", checks: "checks", kpis: "kpis", search: "search", searchPrefix: "search-prefix", chips: "chips", addFilter: "add-filter", menu: "filter-menu",
+    results: "results", checks: "checks", statusSeg: "status-seg", search: "search", searchPrefix: "search-prefix", chips: "chips", menu: "filter-menu",
+    chipRow: "chiprow", viewsButton: "views-button", viewsMenu: "views-menu", saveView: "save-view",
     clearAll: "clear-all", count: "count", screenMenu: "screen-menu", exportBtn: "export",
     tableArea: "table-area", table: "table", scroller: "scroller", header: "header", rows: "rows",
     empty: "results-empty", noMatch: "results-no-match", noMatchClear: "no-match-clear", noMatchText: "no-match-text",
@@ -894,12 +967,15 @@ function bind() {
     paneShow: "pane-show", columnsPanel: "columns-panel",
     selectionBar: "selection-bar", selectionCount: "selection-count",
     selectionMark: "selection-mark",
-    selectionHold: "selection-hold", selectionMore: "selection-more",
+    selectionHold: "selection-hold", selectionTag: "selection-tag", selectionExport: "selection-export",
+    selectionRemove: "selection-remove", selectionExclude: "selection-exclude", selectionClear: "selection-clear",
     selectionMenu: "selection-menu",
     toast: "toast", toastText: "toast-text", toastBadge: "toast-badge",
     toastUndo: "toast-undo", toastDismiss: "toast-dismiss",
   };
   for (const name of Object.keys(ids)) els[name] = document.getElementById(ids[name]);
+
+  els.filterButtons = [...document.querySelectorAll("[data-filter]")];
 
   els.search.addEventListener("input", () => {
     state.query = els.search.value.trim().toLowerCase();
@@ -909,17 +985,34 @@ function bind() {
     state.prefix = els.searchPrefix.checked;
     filterChanged();
   });
-  els.addFilter.addEventListener("click", () => (els.menu.hidden ? openMenu() : closeMenu()));
+  for (const button of els.filterButtons) {
+    button.addEventListener("click", () => {
+      if (openFilter === button.dataset.filter) closeMenu();
+      else openMenu(button.dataset.filter);
+    });
+  }
   els.menu.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
-      closeMenu();
-      els.addFilter.focus();
-    }
+    if (e.key !== "Escape") return;
+    const button = filterButton(openFilter);
+    closeMenu();
+    if (button) button.focus();
   });
+  els.viewsButton.addEventListener("click", () => (els.viewsMenu.hidden ? openViewsMenu() : closeViewMenus()));
+  els.saveView.addEventListener("click", () =>
+    document.getElementById("save-popover") ? closeViewMenus() : openSaveView());
+  for (const [anchor, button] of [["views-anchor", els.viewsButton], ["save-anchor", els.saveView]]) {
+    document.getElementById(anchor).addEventListener("keydown", (e) => {
+      if (e.key !== "Escape") return;
+      closeViewMenus();
+      button.focus();
+    });
+  }
   document.addEventListener("mousedown", (e) => {
-    // This menu's own anchor, not any .menu-anchor: the selection bar's More
-    // is one too, and clicking it used to leave this menu open behind it.
-    if (!els.menu.hidden && !e.target.closest("#filter-anchor")) closeMenu();
+    // A menu's own anchor, not any .menu-anchor: clicking another one must
+    // not leave this menu open behind it.
+    const anchor = els.menu.parentElement;
+    if (!els.menu.hidden && !(anchor && anchor.contains(e.target))) closeMenu();
+    if (!e.target.closest("#views-anchor, #save-anchor")) closeViewMenus();
   });
   els.clearAll.addEventListener("click", clearFilters);
   els.noMatchClear.addEventListener("click", clearFilters);
@@ -939,7 +1032,6 @@ function bind() {
 }
 
 bind();
-renderKpis();
 render();
 // Columns are measured on a canvas, which needs the real face: measure again
 // once Inter has loaded, or widths from the fallback font would stick.
@@ -955,9 +1047,12 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   els.themeVars.textContent = bridge.themeCss;
   bridge.themeCssChanged.connect(onTheme);
   bridge.ordersChanged.connect(onOrders);
+  bridge.viewsChanged.connect(() => {
+    if (!els.viewsMenu.hidden) renderViewsMenu();
+  });
+  bridge.catalogChanged.connect(onCatalog);
   bridge.summaryChanged.connect(() => {
     renderChecks();
-    renderKpis();
     renderExport();
     renderHeader();
   });

@@ -410,7 +410,7 @@ class ActionsHandler(QObject):
 
             fulfillable_orders = 0
             if "Order_Fulfillment_Status" in df.columns:
-                fulfillable_df = df[df["Order_Fulfillment_Status"] == "Fulfillable"]
+                fulfillable_df = df[df["Order_Fulfillment_Status"] == "Ready"]
                 fulfillable_orders = (
                     len(fulfillable_df["Order_Number"].unique())
                     if not fulfillable_df.empty
@@ -1305,24 +1305,13 @@ class ActionsHandler(QObject):
             stock_df["SKU"] = stock_df["SKU"].apply(normalize_sku)
         return stock_df
 
-    def show_add_product_dialog(self):
-        """Show dialog to add product to order."""
-        from PySide6.QtWidgets import QDialog
-
-        from gui.add_product_dialog import AddProductDialog
-
-        # Validate prerequisites
+    def _stock_for_add(self):
+        """(stock_df, live stock by SKU) for adding a line, or None after saying why not."""
         if (
             not hasattr(self.mw, "analysis_results_df")
             or self.mw.analysis_results_df is None
         ):
-            self.log.warning("show_add_product_dialog called with no analysis data")
-            show_error(
-                self.mw,
-                _("There are no analysis results to add a product to"),
-                _("Run the analysis first."),
-            )
-            return
+            return None
 
         # A session that ran on inventory memory has no stock file: its
         # opening stock is the session's memory baseline.
@@ -1336,7 +1325,7 @@ class ActionsHandler(QObject):
                     _("This session's stock file couldn't be found"),
                     _("Load a stock file in Setup, then try again."),
                 )
-                return
+                return None
 
         try:
             stock_df = (
@@ -1349,7 +1338,7 @@ class ActionsHandler(QObject):
             show_error(
                 self.mw, _("The stock file couldn't be loaded"), _("Details are in Logs.")
             )
-            return
+            return None
 
         # Create live_stock tracking dict
         # Start with base stock from stock file, then override with Final_Stock
@@ -1387,28 +1376,44 @@ class ActionsHandler(QObject):
                 "No Final_Stock column in analysis results, using base stock only"
             )
 
-        # Show dialog
-        try:
-            dialog = AddProductDialog(
-                parent=self.mw,
-                analysis_df=self.mw.analysis_results_df,
-                stock_df=stock_df,
-                live_stock=live_stock,
-                low_stock_threshold=self.mw.active_profile_config.get(
-                    "settings", {}
-                ).get("low_stock_threshold", 5),
-            )
-        except Exception:
-            self.log.exception("Add Product dialog could not be built")
-            show_error(
-                self.mw, _("Add Product couldn't be opened"), _("Details are in Logs.")
-            )
-            return
+        return stock_df, live_stock
 
-        if dialog.exec() == QDialog.Accepted:
-            result = dialog.get_result()
-            if result:
-                self._add_product_to_order(result, stock_df, live_stock)
+    def send_add_catalog(self):
+        """The products the Add product box searches: the stock file's, with what's left."""
+        found = self._stock_for_add()
+        if found is None:
+            return
+        stock_df, live_stock = found
+        catalog = {}
+        names = stock_df["Product_Name"] if "Product_Name" in stock_df.columns else stock_df["SKU"]
+        for sku, name in zip(stock_df["SKU"], names):
+            if pd.isna(sku):
+                continue
+            sku = str(sku).strip()
+            catalog.setdefault(
+                sku,
+                {"sku": sku, "name": "" if pd.isna(name) else str(name), "left": live_stock.get(sku, 0)},
+            )
+        self.mw.results_bridge.set_catalog(list(catalog.values()))
+
+    def add_product(self, order_number, sku, quantity):
+        """The side panel's Add. A SKU missing from the stock file was confirmed there."""
+        sku = str(sku).strip()
+        if not sku or quantity < 1:
+            return
+        found = self._stock_for_add()
+        if found is None:
+            return
+        stock_df, live_stock = found
+        row = stock_df[stock_df["SKU"].astype(str).str.strip() == sku]
+        name = row.iloc[0].get("Product_Name", sku) if not row.empty else sku
+        product = {
+            "order_number": str(order_number),
+            "sku": sku,
+            "product_name": sku if pd.isna(name) else str(name),
+            "quantity": int(quantity),
+        }
+        self._add_product_to_order(product, stock_df, live_stock)
 
     def _add_product_to_order(self, product_data, stock_df, live_stock):
         """
@@ -1637,8 +1642,8 @@ class ActionsHandler(QObject):
             if skipped:
                 self._results_toast(
                     _n(
-                        "No orders marked fulfillable: not enough stock for {n} order",
-                        "No orders marked fulfillable: not enough stock for {n} orders",
+                        "No orders marked ready: not enough stock for {n} order",
+                        "No orders marked ready: not enough stock for {n} orders",
                         len(skipped),
                     ),
                     undoable=False,
@@ -1678,15 +1683,15 @@ class ActionsHandler(QObject):
             text = _n("{n} order held", "{n} orders held", len(covered))
         elif skipped:
             text = _n(
-                "{n} order marked fulfillable · {skipped} skipped: not enough stock",
-                "{n} orders marked fulfillable · {skipped} skipped: not enough stock",
+                "{n} order marked ready · {skipped} skipped: not enough stock",
+                "{n} orders marked ready · {skipped} skipped: not enough stock",
                 len(covered),
                 skipped=len(skipped),
             )
         else:
             text = _n(
-                "{n} order marked fulfillable",
-                "{n} orders marked fulfillable",
+                "{n} order marked ready",
+                "{n} orders marked ready",
                 len(covered),
             )
         unlisted = (

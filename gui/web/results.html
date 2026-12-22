@@ -17,11 +17,10 @@
 </head>
 <body>
 <main id="results">
-  <section id="kpis" class="card kpis" data-i18n-attr="aria-label" aria-label="Session numbers"></section>
-
   <details id="checks" class="banner checks" hidden></details>
 
   <div id="filterbar" class="filterbar">
+    <div id="status-seg" class="segmented" role="radiogroup" data-i18n-attr="aria-label" aria-label="Status"></div>
     <label class="input search">
       <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0zM21 21l-4.3-4.3"/></svg>
       <input id="search" type="search" data-i18n-attr="placeholder,aria-label" placeholder="Order, customer or SKU"
@@ -31,15 +30,25 @@
       <input id="search-prefix" type="checkbox" autocomplete="off">
       <span data-i18n>Starts with</span>
     </label>
-    <div id="filter-anchor" class="menu-anchor">
-      <button id="add-filter" class="btn dashed" type="button"
-              aria-haspopup="menu" aria-expanded="false"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg><span data-i18n>Add filter</span></button>
-      <div id="filter-menu" class="menu" role="menu" hidden></div>
+    <div class="menu-anchor filter-anchor">
+      <button id="filter-courier" class="btn secondary" type="button" data-filter="courier" data-i18n
+              aria-haspopup="menu" aria-expanded="false">Courier</button>
     </div>
-    <div id="chips" class="chips"></div>
-    <button id="clear-all" class="btn ghost" type="button" data-i18n hidden>Clear all</button>
+    <div class="menu-anchor filter-anchor">
+      <button id="filter-tag" class="btn secondary" type="button" data-filter="tag" data-i18n
+              aria-haspopup="menu" aria-expanded="false">Tags</button>
+    </div>
+    <div class="menu-anchor filter-anchor">
+      <button id="filter-flag" class="btn secondary" type="button" data-filter="flag" data-i18n
+              aria-haspopup="menu" aria-expanded="false">Flags</button>
+    </div>
+    <div id="filter-menu" class="menu" role="menu" hidden></div>
+    <div id="views-anchor" class="menu-anchor">
+      <button id="views-button" class="btn ghost" type="button" data-i18n
+              aria-haspopup="menu" aria-expanded="false">Views</button>
+      <div id="views-menu" class="menu views-menu" role="menu" hidden></div>
+    </div>
     <span class="spacer"></span>
-    <span id="count" class="count"></span>
     <div id="columns-anchor" class="menu-anchor">
       <button id="columns-button" class="btn ghost" type="button"
               aria-haspopup="dialog" aria-expanded="false" disabled></button>
@@ -50,19 +59,19 @@
     <button id="export" class="btn primary" type="button" disabled></button>
   </div>
 
+  <div id="chiprow" class="chiprow" hidden>
+    <div id="chips" class="chips"></div>
+    <button id="clear-all" class="btn ghost compact" type="button" data-i18n>Clear all</button>
+    <span class="spacer"></span>
+    <span id="count" class="count"></span>
+    <div id="save-anchor" class="menu-anchor">
+      <button id="save-view" class="btn secondary compact" type="button" data-i18n
+              aria-haspopup="dialog" aria-expanded="false">Save as view</button>
+    </div>
+  </div>
+
   <section id="table-area" class="card split" data-slot="none">
     <div class="table-wrap">
-      <div id="selection-bar" class="selection-bar" role="toolbar" data-i18n-attr="aria-label"
-           aria-label="Actions for the checked orders" hidden>
-        <span id="selection-count" class="selection-count" aria-live="polite"></span>
-        <button id="selection-mark" class="btn secondary compact" type="button"></button>
-        <button id="selection-hold" class="btn secondary compact" type="button"></button>
-        <div class="menu-anchor">
-          <button id="selection-more" class="btn secondary compact" type="button"
-                  aria-haspopup="menu" aria-expanded="false" data-i18n>More</button>
-          <div id="selection-menu" class="menu" role="menu" hidden></div>
-        </div>
-      </div>
       <div id="table" class="table" role="grid" tabindex="0" data-i18n-attr="aria-label" aria-label="Orders" data-visible-rows="0">
         <div id="scroller" class="scroller">
           <div id="header" class="row header" role="row"></div>
@@ -88,6 +97,22 @@
       </div>
     </div>
   </section>
+  <div id="selection-bar" class="selection-bar" role="toolbar" data-i18n-attr="aria-label"
+       aria-label="Actions for the checked orders" hidden>
+    <span id="selection-count" class="selection-count" aria-live="polite"></span>
+    <button id="selection-mark" class="btn primary compact" type="button"></button>
+    <button id="selection-hold" class="btn secondary compact" type="button"></button>
+    <button id="selection-tag" class="btn secondary compact" type="button" data-menu="tag"
+            aria-haspopup="menu" aria-expanded="false" data-i18n>Tag</button>
+    <button id="selection-export" class="btn secondary compact" type="button" data-menu="export"
+            aria-haspopup="menu" aria-expanded="false" data-i18n>Export</button>
+    <button id="selection-remove" class="btn secondary compact" type="button" data-menu="remove"
+            aria-haspopup="menu" aria-expanded="false" data-i18n>Remove SKU…</button>
+    <button id="selection-exclude" class="btn ghost danger compact" type="button" data-i18n>Exclude</button>
+    <span class="spacer"></span>
+    <button id="selection-clear" class="btn ghost compact" type="button" data-i18n>Clear</button>
+    <div id="selection-menu" class="menu" role="menu" hidden></div>
+  </div>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden>
     <span id="toast-text" class="toast-text"></span>
     <span id="toast-badge" class="toast-badge" hidden></span>

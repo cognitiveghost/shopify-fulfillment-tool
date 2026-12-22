@@ -55,13 +55,31 @@ def normalize_column_settings(raw) -> dict:
     }
 
 
+def normalize_views(raw) -> list[dict]:
+    """A client's stored filter views, made safe to hand to the page."""
+    views = []
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict) or not str(item.get("name") or "").strip():
+            continue
+        status = item.get("status")
+        view = {
+            "name": str(item["name"]).strip(),
+            "status": status if status in ("fulfillable", "blocked") else "",
+        }
+        for key in ("courier", "tag", "flag"):
+            value = item.get(key)
+            view[key] = [str(v) for v in value] if isinstance(value, list) else []
+        views.append(view)
+    return views
+
+
 def checks_view(self_check: dict) -> dict:
     """The Results page's one line about the last run's self-check, and its details."""
     words = {
         sc.LINES_MISMATCH: _("Lines in the result do not match the orders file, by order"),
         sc.NEGATIVE_STOCK_LEFT: _("Stock left is below zero, by SKU"),
         sc.OVER_ALLOCATED: _("More units given out than the stock file has, by SKU"),
-        sc.UNCOVERED_ORDER: _("Marked Fulfillable without stock for every line, by order"),
+        sc.UNCOVERED_ORDER: _("Marked Ready without stock for every line, by order"),
         sc.NOT_CHECKED: _("The self-check could not run. Send the log to support."),
         sc.BLANK_STOCK: _("Stock cell blank or not a number, read as 0, by SKU"),
         sc.NEGATIVE_STOCK: _("Stock below zero in the stock file, by SKU"),
@@ -122,6 +140,13 @@ class ResultsBridge(PageBridge):
     tagRemovalRequested = Signal(str, str)
     columnSettingsChanged = Signal(dict)
     undoAvailableChanged = Signal()
+    viewsChanged = Signal()
+    catalogChanged = Signal()
+    # Python-facing: the side panel's Add product box and the saved views.
+    catalogRequested = Signal()
+    productAddRequested = Signal(str, str, int)
+    viewSaveRequested = Signal(dict)
+    viewDeleteRequested = Signal(str)
     # Python-facing (Bundle 14): the selection bar's verbs. Named bulk* so
     # nothing collides with Bundle 13's singular pane signals.
     bulkStatusRequested = Signal(list, bool)
@@ -145,6 +170,8 @@ class ResultsBridge(PageBridge):
         self._tag_categories: dict = {}
         self._undo_available = False
         self._session_epoch = 0
+        self._views: list = []
+        self._catalog: list = []
 
     # --- out: Python -> JS -------------------------------------------------
 
@@ -186,7 +213,36 @@ class ResultsBridge(PageBridge):
     # Goes up when a different session opens: the page forgets its view state.
     sessionEpoch = Property(int, _get_session_epoch, notify=sessionEpochChanged)
 
+    def _get_views(self) -> list:
+        return self._views
+
+    views = Property("QVariantList", _get_views, notify=viewsChanged)
+
+    def _get_catalog(self) -> list:
+        return self._catalog
+
+    # The stock file's products, read when the Add product box opens.
+    catalog = Property("QVariantList", _get_catalog, notify=catalogChanged)
+
     # --- in: JS -> Python --------------------------------------------------
+
+    @Slot()
+    def requestCatalog(self) -> None:
+        self.catalogRequested.emit()
+
+    @Slot(str, str, int)
+    def addProduct(self, order_number, sku, quantity) -> None:
+        self.productAddRequested.emit(str(order_number), str(sku), int(quantity))
+
+    @Slot("QVariantMap")
+    def saveView(self, view) -> None:
+        clean = normalize_views([dict(view or {})])
+        if clean:
+            self.viewSaveRequested.emit(clean[0])
+
+    @Slot(str)
+    def deleteView(self, name) -> None:
+        self.viewDeleteRequested.emit(str(name))
 
     @Slot("QVariantList")
     def setSelection(self, order_numbers) -> None:
@@ -351,6 +407,14 @@ class ResultsBridge(PageBridge):
             "extras": self._columns["extras"],
         }
         self.columnsChanged.emit()
+
+    def set_views(self, views) -> None:
+        self._views = normalize_views(views)
+        self.viewsChanged.emit()
+
+    def set_catalog(self, catalog: list) -> None:
+        self._catalog = list(catalog)
+        self.catalogChanged.emit()
 
     def set_tag_categories(self, categories: dict) -> None:
         self._tag_categories = dict(categories or {})

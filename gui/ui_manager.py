@@ -699,6 +699,12 @@ class UIManager:
         bridge.bulkOrderRemovalRequested.connect(bulk("bulk_remove_orders_with_sku"))
         bridge.bulkExportRequested.connect(bulk("bulk_export_selection"))
         bridge.undoRequested.connect(lambda: self.mw.undo_last_operation())
+        bridge.catalogRequested.connect(lambda: actions().send_add_catalog())
+        bridge.productAddRequested.connect(lambda n, s, q: actions().add_product(n, s, q))
+        bridge.viewSaveRequested.connect(
+            lambda v: self.mw.change_results_view(v["name"], v)
+        )
+        bridge.viewDeleteRequested.connect(lambda n: self.mw.change_results_view(n, None))
 
         layout.addWidget(view, 1)
         return tab
@@ -878,15 +884,6 @@ class UIManager:
         menu.addSeparator()
         menu.aboutToShow.connect(self._refresh_results_menu)
 
-        self.mw.add_product_button_tab2 = action(
-            _("Add Product to Order"),
-            lambda: (
-                self.mw.actions_handler.show_add_product_dialog()
-                if hasattr(self.mw, "actions_handler")
-                else None
-            ),
-            _("Manually add a product to an existing order"),
-        )
         self.mw.undo_button = action(
             _("Undo"), self.mw.undo_last_operation, _("Undo last operation (Ctrl+Z)")
         )

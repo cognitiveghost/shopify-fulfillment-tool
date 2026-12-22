@@ -388,7 +388,7 @@ def _barcode(facts: BarcodeFacts, prints: PrintFacts, quiet: bool) -> dict:
         elif cur.count is None:
             meta = _("Unreadable")
         else:
-            meta = _("{count} Fulfillable", count=f"{cur.count:,}")
+            meta = _("{count} Ready", count=f"{cur.count:,}")
         shown = {"name": cur.name, "meta": meta, "placeholder": ""}
     elif waiting and not quiet:
         shown = {"name": "", "meta": "", "placeholder": _("Reading packing lists…")}
@@ -411,7 +411,7 @@ def _barcode(facts: BarcodeFacts, prints: PrintFacts, quiet: bool) -> dict:
     elif cur.count is None:
         reason, tone = _("This packing list couldn't be read. Details are in Logs."), "danger"
     elif cur.count == 0:
-        reason = _("No Fulfillable orders in this list.")
+        reason = _("No Ready orders in this list.")
     elif result is not None and result.get("failed"):
         labels, failed = result.get("labels", 0), result["failed"]
         reason, tone = (

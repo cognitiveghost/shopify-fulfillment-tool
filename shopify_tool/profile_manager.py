@@ -1281,6 +1281,37 @@ class ProfileManager:
         logger.info(f"Client config saved for CLIENT_{client_id}")
         return True
 
+    def update_results_view(self, client_id: str, name: str, view: dict | None) -> list:
+        """Save one of a client's Results filter views, or delete it (view=None).
+
+        Only this one name changes in the config read fresh under a lock, so a
+        view saved from another PC is kept. Returns the stored list.
+
+        Raises:
+            ProfileManagerError: If the client is missing, the lock is not free
+                or the file can't be written. Nothing is changed then.
+        """
+        client_dir = self.clients_dir / f"CLIENT_{client_id.upper()}"
+        try:
+            with (
+                open(client_dir / "client_config.json.lock", "a+") as handle,
+                locked_file(handle, timeout=INVENTORY_LOCK_TIMEOUT),
+            ):
+                self._config_cache.pop(f"{self.base_path}::client_{client_id.upper()}", None)
+                config = self.load_client_config(client_id)
+                if config is None:
+                    raise ProfileManagerError(f"Client profile not found: CLIENT_{client_id}")
+                ui = config.setdefault("ui_settings", {})
+                views = [v for v in ui.get("results_views") or [] if v.get("name") != name]
+                if view is not None:
+                    views.append(view)
+                    views.sort(key=lambda v: str(v.get("name")).casefold())
+                ui["results_views"] = views
+                self.save_client_config(client_id, config)
+                return views
+        except (FileLockError, OSError) as e:
+            raise ProfileManagerError(f"The view wasn't saved for CLIENT_{client_id}: {e}") from e
+
     def update_ui_settings(self, client_id: str, ui_settings: dict[str, Any]) -> bool:
         """Update client UI settings with partial updates support.
 

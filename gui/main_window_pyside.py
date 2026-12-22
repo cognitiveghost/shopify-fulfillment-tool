@@ -26,7 +26,7 @@ from gui.file_handler import FileHandler
 from gui.log_buffer import ACTIVITY, EXECUTION
 from gui.log_entry import LogEntry
 from gui.log_handler import QtLogHandler
-from gui.results_bridge import normalize_column_settings
+from gui.results_bridge import normalize_column_settings, normalize_views
 from gui.selection_helper import SelectionHelper
 from gui.session_write_queue import (
     ANALYSIS_STATS,
@@ -356,8 +356,6 @@ class MainWindow(QMainWindow):
                 # Disable report buttons until new analysis
                 if hasattr(self, "results_bridge"):
                     self.ui_manager.set_export_enabled(False)
-                if hasattr(self, "add_product_button_tab2"):
-                    self.add_product_button_tab2.setEnabled(False)
 
                 self.log_activity("Client", f"Switched to CLIENT_{client_id}")
             else:
@@ -658,9 +656,9 @@ class MainWindow(QMainWindow):
         t1 = time.perf_counter()
         shopify_config = self.profile_manager.load_shopify_config(client_id)
         client_config = self.profile_manager.load_client_config(client_id) or {}
-        column_settings = normalize_column_settings(
-            (client_config.get("ui_settings") or {}).get("results_columns")
-        )
+        ui = client_config.get("ui_settings") or {}
+        column_settings = normalize_column_settings(ui.get("results_columns"))
+        column_settings["views"] = normalize_views(ui.get("results_views"))
         t2 = time.perf_counter()
         timings = {"flush_ms": round((t1 - t0) * 1000), "read_ms": round((t2 - t1) * 1000)}
         return shopify_config, column_settings, timings
@@ -918,6 +916,7 @@ class MainWindow(QMainWindow):
             # No reset here: on_client_changed already reset the session state.
             self.load_client_config(client_id, reset=False)
             self.results_bridge.set_column_settings(column_settings)
+            self.results_bridge.set_views(column_settings.get("views"))
 
             # Update session browser to show this client's sessions
             self.session_browser.set_client(client_id, auto_refresh=False)
@@ -1008,6 +1007,32 @@ class MainWindow(QMainWindow):
         config = self.profile_manager.load_client_config(client_id) or {}
         config.setdefault("ui_settings", {})["results_columns"] = settings
         self.profile_manager.save_client_config(client_id, config)
+
+    def change_results_view(self, name: str, view: dict | None):
+        """Save or delete one of the client's filter views, off the UI thread."""
+        client_id = self.current_client_id
+        if not client_id:
+            return
+        worker = Worker(
+            lambda: (client_id, self.profile_manager.update_results_view(client_id, name, view))
+        )
+        worker.signals.result.connect(self._show_saved_views)
+
+        def failed(error):
+            logger.warning(f"The view wasn't saved: {error[1]}")
+            self.results_bridge.raise_toast(
+                _("The view wasn't saved. Check the connection to the server and try again."),
+                undoable=False,
+            )
+
+        worker.signals.error.connect(failed)
+        self._views_save_worker = worker  # see _client_load_worker for why
+        QThreadPool.globalInstance().start(worker)
+
+    def _show_saved_views(self, result):
+        client_id, views = result
+        if client_id == self.current_client_id:
+            self.results_bridge.set_views(views)
 
     def push_tag_categories(self):
         """The profile's tag vocabulary, for the pane's "+ Tag" menu."""

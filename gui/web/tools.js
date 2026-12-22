@@ -33,7 +33,7 @@ const TOOLS = {
   },
   barcode: {
     title: () => t("Barcode labels"),
-    text: () => t("One barcode label for every Fulfillable order in a packing list. Each list gets its own folder."),
+    text: () => t("One barcode label for every Ready order in a packing list. Each list gets its own folder."),
     action: () => t("Generate barcode labels"),
   },
 };
