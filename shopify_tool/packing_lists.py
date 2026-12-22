@@ -9,6 +9,7 @@ from shopify_tool.report_filters import apply_report_filters, fulfillable_only
 from shopify_tool.report_filters import exclude_skus as exclude_skus_from
 from shopify_tool.stock_ledger import lot_parts
 
+from .atomic_file import atomic_binary
 from .csv_utils import order_number_sort_key
 
 logger = logging.getLogger("ShopifyToolLogger")
@@ -215,7 +216,7 @@ def create_packing_list(analysis_df, output_file, report_name="Packing List",
         print_list = print_list.rename(columns=rename_map)
 
         logger.info("Creating Excel file...")
-        with pd.ExcelWriter(output_file, engine="xlsxwriter") as writer:
+        with atomic_binary(output_file) as handle, pd.ExcelWriter(handle, engine="xlsxwriter") as writer:
             sheet_name = os.path.splitext(output_filename)[0]
             print_list.to_excel(writer, sheet_name=sheet_name, index=False)
 

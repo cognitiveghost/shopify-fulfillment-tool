@@ -146,7 +146,7 @@ def _has_paused_list(entry: dict) -> bool:
     )
 
 
-def _idle_since(entry: dict):
+def last_activity(entry: dict):
     """When this session was last written, or None if unreadable.
 
     packing-tool never writes `last_updated` -- its progress writer stamps
@@ -207,7 +207,7 @@ def display_status(entry: dict, now: datetime) -> str:
     if not _progress_blocks(entry):
         return "not_started"
 
-    idle_since = _idle_since(entry)
+    idle_since = last_activity(entry)
     if idle_since is not None and now - idle_since >= timedelta(days=STALE_AFTER_DAYS):
         return "stale"
     return "in_progress"
@@ -249,7 +249,9 @@ def age_cell(entry: dict, now: datetime) -> tuple[str, str, bool]:
         cell = f"{age.days} d"
 
     tooltip = f"Created {created:%Y-%m-%d %H:%M}"
-    remaining = AUTO_ARCHIVE_AFTER_DAYS - age.days
+    # Counts from the last write, as derive_status_updates does.
+    idle_since = last_activity(entry) or created
+    remaining = AUTO_ARCHIVE_AFTER_DAYS - max(now - idle_since, timedelta(0)).days
     warn = (
         entry.get("status") in _ARCHIVABLE_FROM
         and not entry.get("status_manually_set")
@@ -322,9 +324,10 @@ def derive_status_updates(entries, now: datetime) -> dict:
         # Archive beats complete: "archived" means get this out of my default
         # view, and the Packing column still shows it was fully packed.
         if status in _ARCHIVABLE_FROM:
-            created = parse_created_at(entry.get("created_at"))
+            # Idle time, not age: a session still being worked on stays.
+            idle_since = last_activity(entry)
             # Never act on a date that could not be read.
-            if created is not None and created < cutoff:
+            if idle_since is not None and idle_since < cutoff:
                 updates[name] = "archived"
                 continue
 

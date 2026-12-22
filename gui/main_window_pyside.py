@@ -82,7 +82,11 @@ def follow_inventory_memory(profile_manager, client_id: str, session_path: str, 
         return
     snapshot = core.build_inventory_snapshot(df, core.baseline_stock_df(baseline))
     profile_manager.save_inventory_memory(
-        client_id, snapshot, names_dict=baseline.get("names") or None, session=this
+        client_id,
+        snapshot,
+        names_dict=baseline.get("names") or None,
+        session=this,
+        only_if_session=this,
     )
 
 

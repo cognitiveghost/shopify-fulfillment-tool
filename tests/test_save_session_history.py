@@ -65,7 +65,11 @@ def test_save_rewrites_memory_owned_by_this_session(tmp_path):
     mw.analysis_results_df = _df("Fulfillable").assign(Final_Stock=3)
     MainWindow.save_session_state(mw)
     mw.profile_manager.save_inventory_memory.assert_called_once_with(
-        "X", {"A": 3.0, "B": 7.0}, names_dict={"A": "Widget"}, session="2026-09-25_1"
+        "X",
+        {"A": 3.0, "B": 7.0},
+        names_dict={"A": "Widget"},
+        session="2026-09-25_1",
+        only_if_session="2026-09-25_1",
     )
 
 

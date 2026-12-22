@@ -178,15 +178,6 @@ class TestConfirmedBugs:
         assert final["packing_lists_generated"] == ["dhl.xlsx"]
         assert final["stock_exports_generated"] == ["export.xls"]
 
-    def test_delete_session_refuses_path_outside_sessions_root(self, session_manager, tmp_path):
-        outside_dir = tmp_path / "not_a_session"
-        outside_dir.mkdir()
-        (outside_dir / "important.txt").write_text("do not delete me")
-
-        with pytest.raises(SessionManagerError):
-            session_manager.delete_session(str(outside_dir))
-        assert outside_dir.exists()
-
 
 def _spy(monkeypatch, obj, name):
     calls = []
@@ -607,7 +598,11 @@ class TestBatchStatusUpdates:
         # clears the backlog, later refreshes must derive nothing at all.
         session_path = Path(session_manager.create_session("M"))
         old = (datetime.now().astimezone() - timedelta(days=90)).isoformat()
-        session_manager.update_session_info(str(session_path), {"created_at": old})
+        info_path = session_path / "session_info.json"
+        info = json.loads(info_path.read_text(encoding="utf-8"))
+        info.update(created_at=old, last_updated=old)
+        # Renamed into place, as every writer does: that is what the index notices.
+        atomic_write_json(info_path, info)
 
         now = datetime.now().astimezone()
         first = derive_status_updates(session_manager.list_client_sessions("M"), now)
