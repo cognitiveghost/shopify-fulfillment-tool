@@ -325,7 +325,7 @@ function paneAdd(o) {
   input.addEventListener("keydown", (e) => {
     if (e.key !== "Enter") return;
     if (state.add.sku) return submitAdd();
-    const first = document.querySelector("#add-hits .add-hit");
+    const first = document.getElementById("add-hits").querySelector(".add-hit");
     if (first) first.click();
   });
   box.addEventListener("keydown", (e) => {

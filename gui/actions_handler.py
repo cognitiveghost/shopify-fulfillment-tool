@@ -410,7 +410,7 @@ class ActionsHandler(QObject):
 
             fulfillable_orders = 0
             if "Order_Fulfillment_Status" in df.columns:
-                fulfillable_df = df[df["Order_Fulfillment_Status"] == "Ready"]
+                fulfillable_df = df[df["Order_Fulfillment_Status"] == "Fulfillable"]
                 fulfillable_orders = (
                     len(fulfillable_df["Order_Number"].unique())
                     if not fulfillable_df.empty

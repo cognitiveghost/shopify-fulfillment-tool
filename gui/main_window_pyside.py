@@ -658,7 +658,7 @@ class MainWindow(QMainWindow):
         client_config = self.profile_manager.load_client_config(client_id) or {}
         ui = client_config.get("ui_settings") or {}
         column_settings = normalize_column_settings(ui.get("results_columns"))
-        column_settings["views"] = normalize_views(ui.get("results_views"))
+        self._client_views = normalize_views(ui.get("results_views"))
         t2 = time.perf_counter()
         timings = {"flush_ms": round((t1 - t0) * 1000), "read_ms": round((t2 - t1) * 1000)}
         return shopify_config, column_settings, timings
@@ -916,7 +916,7 @@ class MainWindow(QMainWindow):
             # No reset here: on_client_changed already reset the session state.
             self.load_client_config(client_id, reset=False)
             self.results_bridge.set_column_settings(column_settings)
-            self.results_bridge.set_views(column_settings.get("views"))
+            self.results_bridge.set_views(getattr(self, "_client_views", []))
 
             # Update session browser to show this client's sessions
             self.session_browser.set_client(client_id, auto_refresh=False)

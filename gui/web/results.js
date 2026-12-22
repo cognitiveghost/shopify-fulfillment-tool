@@ -13,7 +13,7 @@ const OVERSCAN = 4;
 const TABLE_MIN_PX = 728;
 const PANE_PX = 340;
 const DASH = "—";
-const FULFILLABLE = "Ready";
+const FULFILLABLE = "Fulfillable"; // the stored value; the screen says "Ready"
 const NO_COURIER = "No courier";
 const NUMBER = new Intl.NumberFormat("en-US");
 
