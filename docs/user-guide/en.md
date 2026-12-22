@@ -87,6 +87,15 @@ To add a product to an order:
 
 ![The Add Product to Order window with fields for the order number, SKU and quantity](img/en/add-product.png)
 
+#### Compare with the client's sites
+
+Click ⋯, then **Client sites…**. The window shows Shopify, PostOne and DPD for the chosen client, next to the app. The app does not read these pages.
+
+1. The first time, click **Addresses…** and enter the client's site addresses. Every PC sees them.
+2. Sign in on the site. Each client has its own sign-ins, saved on this PC only.
+3. If a site refuses to sign in here, click **Open in normal browser**.
+4. To remove this client's sign-ins from this PC, click **Sign out**.
+
 ### 7. Make the packing lists and stock exports
 
 1. On the **Results** tab, click **Export**. The **Generate Reports** window opens.

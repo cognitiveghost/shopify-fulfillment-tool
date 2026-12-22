@@ -1,4 +1,5 @@
 import logging
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import ClassVar
@@ -133,6 +134,7 @@ class UIManager:
         """
         self.mw = main_window
         self.log = logging.getLogger(__name__)
+        self._site_browser = None
 
     def create_widgets(self):
         """Creates and lays out all widgets with new tab-based structure and sidebar.
@@ -276,6 +278,7 @@ class UIManager:
         )
 
         if not connected:
+            self.close_site_browser()
             self.mw.command_bar.set_state(BarState.NO_CLIENT)
 
     def _create_tabs(self):
@@ -386,6 +389,9 @@ class UIManager:
         self._open_folder_item = menu.add_item(
             _("Open session folder"), self._open_session_folder
         )
+        self._client_sites_item = menu.add_item(
+            _("Client sites…"), self._open_client_sites
+        )
         self._refresh_overflow()
 
         menu.add_section(_("THIS PC"))
@@ -396,6 +402,63 @@ class UIManager:
 
     def _refresh_overflow(self) -> None:
         self._open_folder_item.setEnabled(bool(getattr(self.mw, "session_path", None)))
+        self._client_sites_item.setEnabled(
+            bool(self.mw.current_client_id) and self.mw.is_connected()
+        )
+
+    def _open_client_sites(self):
+        """The client's Shopify, PostOne and DPD in their own window.
+
+        Everything about it is imported here: if the browser part fails, the
+        rest of the app carries on.
+        """
+        client_id = self.mw.current_client_id
+        if not client_id:
+            return
+        window = self._site_browser
+        if window is None or window.client_id != client_id:
+            self.close_site_browser()
+            try:
+                from gui.site_browser import SiteBrowserWindow
+
+                window = SiteBrowserWindow(self.mw, self.mw.profile_manager, client_id)
+            except Exception as e:
+                self.log.exception("Client sites failed to open")
+                show_error(
+                    self.mw,
+                    _("Client sites didn't open"),
+                    getattr(e, "what_to_do", None)
+                    or _("Restart the app. Everything else keeps working."),
+                )
+                return
+            self._site_browser = window
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def close_site_browser(self) -> None:
+        """Destroy the window and its pages: on a client change, so one
+        client's sites are never left up under another, and on quit."""
+        window, self._site_browser = self._site_browser, None
+        if window is None:
+            return
+        try:
+            window.release()
+            window.close()
+            window.deleteLater()
+        except Exception:
+            self.log.exception("Closing client sites failed")
+
+    def shutdown_site_browser(self) -> None:
+        """Quit: pages first, then the profiles, which saves the sign-ins."""
+        self.close_site_browser()
+        module = sys.modules.get("gui.site_browser")
+        if module is None:
+            return
+        try:
+            module.close_profiles()
+        except Exception:
+            self.log.exception("Closing browser profiles failed")
 
     def _open_user_guide(self):
         """The Fulfilment user guide, from the ⋯ menu or F1."""
