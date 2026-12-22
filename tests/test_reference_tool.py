@@ -678,7 +678,7 @@ def test_speedy_choose_takes_several_files(host, tmp_path, speedy_pdf, monkeypat
     monkeypatch.setattr(QFileDialog, "getOpenFileName", staticmethod(pick_one))
     tool.choose("pdf")
     tool.choose("csv")  # ignored in Speedy mode: no dialog at all
-    assert asked == [("Select the Speedy label PDFs", "PDF Files (*.pdf)")]
+    assert asked == [("Select the courier label PDFs", "PDF Files (*.pdf)")]
     assert tool.facts().pdf == PickedFile("a.pdf, b.pdf", 3)
 
 

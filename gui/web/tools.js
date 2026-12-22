@@ -59,7 +59,7 @@ const MODES = [
 
 const COURIERS = [
   { value: "postone", label: () => "PostOne" },
-  { value: "speedy", label: () => "Speedy" },
+  { value: "speedy", label: () => "Speedy, DHL, FedEx" },
 ];
 
 const els = {};

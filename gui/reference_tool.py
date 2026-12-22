@@ -57,7 +57,7 @@ _DIALOG = {
     "pdf": (N_("Select the labels PDF"), N_("PDF Files (*.pdf)")),
     "csv": (N_("Select the mapping CSV"), N_("CSV Files (*.csv);;All Files (*.*)")),
 }
-_SPEEDY_DIALOG_TITLE = N_("Select the Speedy label PDFs")
+_SPEEDY_DIALOG_TITLE = N_("Select the courier label PDFs")
 # Seconds between two progress pushes: a 2,000-page PDF must not redraw the
 # page 4,000 times.
 _REPORT_EVERY = 0.1

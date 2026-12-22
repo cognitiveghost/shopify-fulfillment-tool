@@ -22,18 +22,17 @@ from shopify_tool.pdf_processor import (
 from shopify_tool.speedy_labels import (
     MM,
     PARCEL_RE,
-    REF_RE,
     WAYBILL_RE,
-    normalise_ref,
+    find_reference,
     process_speedy_labels,
 )
 
 
 def test_ref_is_read_with_cyrillic_label_and_hash_added():
-    assert REF_RE.search("реф1: #110114056   реф2: Крем").group(1) == "#110114056"
-    assert normalise_ref(REF_RE.search("РЕФ 1 :123").group(1)) == "#123"
-    assert REF_RE.search("ref1: #123") is None
-    assert REF_RE.search("реф1: #١٢٣") is None  # Code128 cannot encode non-ASCII digits
+    assert find_reference("реф1: #110114056   реф2: Крем") == "#110114056"
+    assert find_reference("РЕФ 1 :123") == "#123"
+    assert find_reference("ref1: #123") is None
+    assert find_reference("реф1: #١٢٣") is None  # Code128 cannot encode non-ASCII digits
 
 
 def test_waybill_is_eleven_digits_grouped_or_not():
@@ -46,7 +45,7 @@ def test_waybill_is_eleven_digits_grouped_or_not():
 def test_synthetic_page_text_matches_all_three_patterns(speedy_pdf, tmp_path):
     path = speedy_pdf(tmp_path / "a.pdf", [{"n": 1, "m": 2}])
     text = pypdf.PdfReader(path).pages[0].extract_text()
-    assert REF_RE.search(text) and WAYBILL_RE.search(text) and PARCEL_RE.search(text)
+    assert find_reference(text) and WAYBILL_RE.search(text) and PARCEL_RE.search(text)
 
 
 def test_module_dots_is_whole_dots_and_at_most_4():
@@ -179,15 +178,15 @@ def test_rerunning_in_the_same_second_never_overwrites(speedy_pdf, tmp_path, mon
     monkeypatch.setattr(speedy_labels, "datetime", Frozen)
     out_dir = tmp_path / "out"
     out_dir.mkdir()
-    existing = out_dir / "speedy_20261216_120000_processed.pdf"
+    existing = out_dir / "courier_20261216_120000_processed.pdf"
     existing.write_bytes(b"earlier run")
     src = speedy_pdf(tmp_path / "a.pdf", [{}])
 
     first = process_speedy_labels([src], str(out_dir))["output_file"]
     second = process_speedy_labels([src], str(out_dir))["output_file"]
 
-    assert Path(first).name == "speedy_20261216_120000_processed_2.pdf"
-    assert Path(second).name == "speedy_20261216_120000_processed_3.pdf"
+    assert Path(first).name == "courier_20261216_120000_processed_2.pdf"
+    assert Path(second).name == "courier_20261216_120000_processed_3.pdf"
     assert existing.read_bytes() == b"earlier run"
 
 
@@ -235,3 +234,87 @@ def test_every_stamped_ref_is_read_back(speedy_pdf, tmp_path):
     out = process_speedy_labels([src], str(tmp_path / "out"), lambda d, t, s: stages.append(s))
     assert out["unreadable"] == [] and out["unchecked"] is False
     assert CHECKING in stages
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("реф1: #110114056   реф2: Крем", "#110114056"),
+        ("реф1: AB12-7   реф2: Крем", "AB12-7"),
+        ("реф1:\n#123", None),  # the next line is not the reference
+        ("реф1:\n1 от 1 на 6 300 000 000 5", None),
+        ("реф1:    реф2: Крем", None),
+        ("реф1: 10 234   реф2: Крем", None),
+        ("реф1: 10234, 10235", None),
+        ("реф1: 10234реф2: Крем", "#10234"),
+        ("реф1:\nAB12", None),  # the next line is not the reference
+        ("реф1: #ORDER 10234", None),
+        ("реф1: EU2 10234   реф2: Крем", None),  # two parts: not cut to the first
+        ("реф1: 10234-AB-", None),
+        ("реф1: 10234-В", None),
+        ("реф1: 10234–5", None),
+        ("реф1: 10234.", "#10234"),
+        ("реф1: 10234 Крем", None),
+        ("TRK#\nACTWGT:\nREF: 10234\nREF: ORDER 10235", None),
+        ("TRK#\nACTWGT:\nREF: 10234 (10235)", None),
+        ("TRK#\nACTWGT:\nREF: (214) 555-1234", None),
+        ("TRK#\nACTWGT:\nREF: 10234 INV: 5", "#10234"),
+        ("реф1: AB12В", None),  # a Cyrillic letter: not cut short
+        ("TRK# 1234\nACTWGT: 1 KG\nREF: 10234\nINV:", "#10234"),
+        ("TRK#\nORIGIN ID:ARGA\nREF: ORD-10234 (214) 555-1234", "ORD-10234"),
+        ("TRK#\nORIGIN ID:\n(214) 555-1234 REF: a12b", "a12b"),
+        ("(J) JD01 4600\nRef Code: AB12 PO: 7", "AB12"),
+        ("EXPRESS WORLDWIDE\nWAYBILL 1\nref: 10234", "#10234"),
+        ("TRK#\nACTWGT:\nREF: \nINV: 555", None),  # empty REF: INV is another field
+        ("TRK#\nACTWGT:\nREF: ORDER 10234", None),  # two words: unclear
+        ("TRK#\nACTWGT:\nREF: 214-555-1234", None),  # a phone number
+        ("TRK#\nACTWGT:\nREF: SAMPLE", None),  # no digit
+        ("TRK#\nACTWGT:\nREF: 11\nREF: 12", None),  # two different references
+        ("TRK#\nACTWGT:\nREF: 11\nREF: 11", "#11"),
+        ("TRK#\nACTWGT:\nXREF: 11", None),
+        ("Packing list\nREF: 10234", None),  # not a courier label
+        ("COMMERCIAL INVOICE\nCarrier: DHL\nRef: INV-2026-001", None),
+        ("INVOICE\nEXPRESS WORLDWIDE\nWaybill: 1\nRef: 5", None),
+        ("DHL FEDEX WAYBILL\nRef: 5", None),  # a courier's name is not a label
+        ("EXPRESS WORLDWIDE\nWAYBILL 1\nTax Ref: 12345", None),
+        ("TRK#\nACTWGT:\nREF: ORDER\nREF: 5", None),  # one unreadable REF
+    ],
+)
+def test_find_reference(text, expected):
+    assert find_reference(text) == expected
+
+
+def _field_pdf(path, lines, rotation=0):
+    from reportlab.pdfgen import canvas
+
+    c = canvas.Canvas(str(path), pagesize=(288, 432))
+    if rotation:
+        c.setPageRotation(rotation)
+    c.setFont("Helvetica", 9)
+    for i, line in enumerate(lines):
+        c.drawString(10, 250 - 12 * i, line)
+    c.save()
+    return str(path)
+
+
+@pytest.mark.parametrize("rotation", [0, 90])
+def test_a_fedex_label_is_stamped_and_reads_back(tmp_path, rotation):
+    src = _field_pdf(tmp_path / "f.pdf", ["TRK# 0000 0000 0000", "ACTWGT: 1 KG", "REF: ORD-10234", "INV:"], rotation)
+    out = process_speedy_labels([src], str(tmp_path / "out"))
+    assert (out["stamped"], out["no_ref"], out["unreadable"], out["too_long"]) == (1, [], [], [])
+    assert out["shipments"] == []
+    page = pypdf.PdfReader(out["output_file"]).pages[0]
+    assert "REF: ORD-10234" in page.extract_text()
+
+
+def test_a_reference_too_long_for_bars_is_named(tmp_path):
+    ref = "AB" * 17 + "1"
+    src = _field_pdf(tmp_path / "d.pdf", ["EXPRESS WORLDWIDE", "WAYBILL 00 0000 0000", f"Ref: {ref}"])
+    out = process_speedy_labels([src], str(tmp_path / "out"))
+    assert (out["stamped"], out["too_long"], out["unreadable"]) == (1, [ref], [])
+
+
+def test_an_empty_speedy_ref_stamps_and_ships_nothing(speedy_pdf, tmp_path):
+    src = speedy_pdf(tmp_path / "a.pdf", [{"ref": " "}])
+    out = process_speedy_labels([src], str(tmp_path / "out"))
+    assert (out["stamped"], out["no_ref"], out["shipments"]) == (0, [("a.pdf", 1)], [])

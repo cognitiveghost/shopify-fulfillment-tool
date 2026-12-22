@@ -284,14 +284,14 @@ def _page_list(pages: list[tuple[str, int]]) -> str:
 
 def speedy_run_warning(result: dict) -> str | None:
     """The inline warning for a Speedy run that needs checking, or None: pages
-    with no реф1 (copied unchanged) and duplicate labels (skipped)."""
+    with no clear reference (copied unchanged) and duplicate labels (skipped)."""
     no_ref = result.get("no_ref") or []
     duplicates = result.get("duplicates") or []
     parts = []
     if no_ref:
         parts.append(_n(
-            "{count} page has no реф1 and was left as it was: {pages}.",
-            "{count} pages have no реф1 and were left as they were: {pages}.",
+            "{count} page has no clear reference and was left as it was: {pages}.",
+            "{count} pages have no clear reference and were left as they were: {pages}.",
             len(no_ref), count=len(no_ref), pages=_page_list(no_ref),
         ))
     if duplicates:
@@ -306,9 +306,9 @@ def speedy_run_warning(result: dict) -> str | None:
 def _speedy_reason(facts: ReferenceFacts) -> tuple[str, str]:
     """The reason line and tone for Speedy mode (no CSV involved)."""
     if facts.pdf is None:
-        return _("Choose the Speedy label PDFs."), ""
+        return _("Choose the courier label PDFs."), ""
     if facts.pdf.problem is not None:
-        return _("Fix the Speedy label PDFs to process."), "danger"
+        return _("Fix the courier label PDFs to process."), "danger"
     if facts.result is not None:
         warning = speedy_run_warning(facts.result)
         if warning:
