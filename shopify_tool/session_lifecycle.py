@@ -1,4 +1,4 @@
-"""Derive session status from packing progress and age.
+"""Derive a session's stage from analysis, packing progress, tracking and age (ADR 0025).
 
 Pure functions over the entry dicts `SessionManager.list_client_sessions()`
 returns. No I/O and no Qt, so the rules can be tested without a file server
@@ -11,6 +11,8 @@ carrying a stale status.
 
 import logging
 from datetime import datetime, timedelta
+
+from .shipments import order_key
 
 logger = logging.getLogger(__name__)
 
@@ -115,12 +117,12 @@ def blocked_orders(entry: dict) -> int | None:
     return total - fulfillable
 
 
-# The eight states a row shows, in the order they progress. The four a person
-# can set live in SessionManager.VALID_STATUSES; the other four are derived
-# here from packing progress and idle time.
+# The stages a row shows, in the order a session passes through them, then the
+# three that ask for someone and the two that take a session out of the way.
+# Only "closed", "abandoned" and "archived" are set by a person.
 DISPLAY_STATUSES = (
-    "not_started", "in_progress", "paused", "stale",
-    "completed", "incomplete", "abandoned", "archived",
+    "loaded", "analysed", "packing", "packed", "shipped", "closed",
+    "paused", "stale", "incomplete", "abandoned", "archived",
 )
 
 # An in-flight session nobody has touched for this long has stopped moving.
@@ -140,13 +142,10 @@ def _progress_blocks(entry: dict) -> list[dict]:
 def _has_paused_list(entry: dict) -> bool:
     # packing-tool writes `incomplete` for a run ended with orders unpacked
     # (gui/main_window.py:1470) and never `paused`, so both need attention.
-    return any(
-        block.get("status") in ("paused", "incomplete")
-        for block in _progress_blocks(entry)
-    )
+    return any(block.get("status") in ("paused", "incomplete") for block in _progress_blocks(entry))
 
 
-def last_activity(entry: dict):
+def last_activity(entry: dict) -> datetime | None:
     """When this session was last written, or None if unreadable.
 
     packing-tool never writes `last_updated` -- its progress writer stamps
@@ -165,6 +164,50 @@ def last_activity(entry: dict):
     return max(readable) if readable else parse_created_at(entry.get("created_at"))
 
 
+def stored_status(entry: dict) -> str:
+    """The status a person or the automation gave this session.
+
+    "completed" counts only when a person set it: earlier builds wrote it on
+    their own once every list was packed, and older installs still do.
+    """
+    # `.get(key, default)` does not cover a key that is present and null, and
+    # this file is written by two tools.
+    stored = entry.get("status")
+    if not isinstance(stored, str) or not stored:
+        return "active"
+    if stored == "completed" and not entry.get("status_manually_set"):
+        return "active"
+    return stored
+
+
+def is_analysed(entry: dict) -> bool:
+    return bool(entry.get("analysis_completed")) or blocked_orders(entry) is not None
+
+
+def packed_order_keys(entry: dict) -> set[str] | None:
+    """Every packed order, or None when a finished list didn't record them."""
+    keys: set[str] = set()
+    for block in _progress_blocks(entry):
+        orders = block.get("completed_orders")
+        if not isinstance(orders, list):
+            if block.get("status") == "completed":
+                return None
+            continue
+        keys.update(order_key(o) for o in orders if isinstance(o, str) and o)
+    return keys
+
+
+def _is_shipped(entry: dict) -> bool:
+    """Every packed order has a tracking number.
+
+    `tracked_orders` is the order keys in the session's shipments.csv, put on
+    the entry by whoever loaded it; this module reads no files.
+    """
+    tracked = entry.get("tracked_orders")
+    packed = packed_order_keys(entry)
+    return bool(packed) and isinstance(tracked, (set, frozenset)) and packed <= tracked
+
+
 def display_status(entry: dict, now: datetime) -> str:
     """One of DISPLAY_STATUSES for this entry. Pure, total, never raises.
 
@@ -172,45 +215,32 @@ def display_status(entry: dict, now: datetime) -> str:
     future version writes renders as its own name rather than as a lie.
     """
     if not isinstance(entry, dict):
-        return "active"
+        return "loaded"
 
-    # `.get(key, default)` does not cover a key that is present and null, and
-    # this file is written by two tools. Anything that is not a status word
-    # reads as the default rather than travelling on to the caller, which
-    # would hand `None` to `str.replace` in the browser's row builder.
-    stored = entry.get("status")
-    if not isinstance(stored, str) or not stored:
-        stored = "active"
-
+    stored = stored_status(entry)
     if stored in ("abandoned", "archived"):
         return stored
 
-    packed, total = packing_completion(entry)
-
     if stored == "completed":
-        # A person called it done. If lists are still unpacked, that is a
-        # human judgment someone can still act on -- not an automation
-        # artefact: derive_status_updates only ever promotes a fully packed
-        # session.
-        return "incomplete" if total > 0 and packed < total else "completed"
+        # A person closed it. If lists are still unpacked, that is a human
+        # judgment someone can still act on.
+        packed, total = packing_completion(entry)
+        return "incomplete" if total > 0 and packed < total else "closed"
 
     if stored != "active":
         return stored
 
+    if not _progress_blocks(entry):
+        return "analysed" if is_analysed(entry) else "loaded"
+    if is_fully_packed(entry):
+        return "shipped" if _is_shipped(entry) else "packed"
     if _has_paused_list(entry):
         return "paused"
-    # "No progress at all", not "nothing finished yet". A session whose only
-    # list is still `in_progress` has been started -- scoring it on the
-    # completed count alone made it read Not started for the whole packing
-    # run and then jump straight to Completed, and kept it from ever going
-    # stale, since stale is only reachable from in_progress.
-    if not _progress_blocks(entry):
-        return "not_started"
 
     idle_since = last_activity(entry)
     if idle_since is not None and now - idle_since >= timedelta(days=STALE_AFTER_DAYS):
         return "stale"
-    return "in_progress"
+    return "packing"
 
 
 # How long before the auto-archive the row starts counting down. The 23-day
@@ -220,7 +250,7 @@ ARCHIVE_WARNING_DAYS = 7
 
 # The states still in flight. Blocked orders matter on these and nowhere
 # else: a blocked count on a session someone already closed is history.
-IN_FLIGHT = ("not_started", "in_progress", "paused", "stale")
+IN_FLIGHT = ("loaded", "analysed", "packing", "paused", "stale")
 
 
 def age_cell(entry: dict, now: datetime) -> tuple[str, str, bool]:
@@ -321,17 +351,12 @@ def derive_status_updates(entries, now: datetime) -> dict:
 
         status = entry.get("status")
 
-        # Archive beats complete: "archived" means get this out of my default
-        # view, and the Packing column still shows it was fully packed.
+        # Nothing is ever marked completed here: closing is a person's act.
         if status in _ARCHIVABLE_FROM:
             # Idle time, not age: a session still being worked on stays.
             idle_since = last_activity(entry)
             # Never act on a date that could not be read.
             if idle_since is not None and idle_since < cutoff:
                 updates[name] = "archived"
-                continue
-
-        if status == "active" and is_fully_packed(entry):
-            updates[name] = "completed"
 
     return updates

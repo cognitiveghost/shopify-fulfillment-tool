@@ -31,7 +31,7 @@ const GLYPH = {
 const TABS = [
   { key: "all", label: () => t("All") },
   { key: "active", label: () => t("Active") },
-  { key: "completed", label: () => t("Completed") },
+  { key: "completed", label: () => t("Closed") },
   { key: "abandoned", label: () => t("Abandoned") },
   { key: "archived", label: () => t("Archived") },
 ];
@@ -39,8 +39,8 @@ const TABS = [
 // The four statuses a person can set, and what each one resolves to.
 const STATUS_ITEMS = [
   { status: "active", label: () => t("Active"), tone: "info", dot: "half",
-    note: () => t("Shows as Not started, In progress, Paused or Stale from activity") },
-  { status: "completed", label: () => t("Completed"), tone: "success", dot: "solid",
+    note: () => t("Shows the stage reached, from Loaded to Shipped") },
+  { status: "completed", label: () => t("Closed"), tone: "neutral", dot: "solid",
     note: () => t("Shows as Incomplete if packing is not finished") },
   { status: "abandoned", label: () => t("Abandoned"), tone: "neutral", dot: "solid",
     note: () => t("Kept on the server. Repeat-order checks ignore it") },

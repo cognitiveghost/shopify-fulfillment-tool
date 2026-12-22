@@ -52,6 +52,8 @@ def session(
         "packing_progress": progress,
         "comments": comment,
     }
+    if status == "completed":  # a person closed it
+        entry["status_manually_set"] = True
     if blocked is not None:
         entry["not_fulfillable_orders"] = blocked
     entry.update(extra)
@@ -112,11 +114,13 @@ def test_no_session_list_at_all_is_empty():
 @pytest.mark.parametrize(
     ("kwargs", "status", "label", "tone", "dot", "tab"),
     [
-        ({"lists": 2}, "not_started", "Not started", "neutral", "hollow", "active"),
-        ({"lists": 3, "done": 1}, "in_progress", "In progress", "info", "half", "active"),
+        ({"lists": 2}, "loaded", "Loaded", "neutral", "hollow", "active"),
+        ({"lists": 2, "analysis_completed": True}, "analysed", "Analysed", "neutral", "hollow", "active"),
+        ({"lists": 3, "done": 1}, "packing", "Packing", "info", "half", "active"),
+        ({"lists": 2, "done": 2}, "packed", "Packed", "success", "solid", "active"),
         ({"lists": 2, "paused": True}, "paused", "Paused", "warning", "half", "active"),
         ({"lists": 3, "done": 1, "idle": 8 * D}, "stale", "Stale", "warning", "half", "active"),
-        ({"status": "completed", "lists": 2, "done": 2}, "completed", "Completed", "success", "solid", "completed"),
+        ({"status": "completed", "lists": 2, "done": 2}, "closed", "Closed", "neutral", "solid", "completed"),
         ({"status": "completed", "lists": 5, "done": 4}, "incomplete", "Incomplete", "danger", "solid", "completed"),
         ({"status": "abandoned"}, "abandoned", "Abandoned", "neutral", "solid", "abandoned"),
         ({"status": "archived"}, "archived", "Archived", "neutral", "solid", "archived"),
@@ -138,7 +142,7 @@ def test_each_status_has_its_label_tone_dot_and_tab(kwargs, status, label, tone,
 def test_a_missing_status_reads_active(stored):
     r = row(status=stored)
     assert r["tab"] == "active"
-    assert r["status"] == "not_started"
+    assert r["status"] == "loaded"
 
 
 # --- the numbers -------------------------------------------------------------
@@ -241,7 +245,7 @@ def test_the_age_is_short_and_its_title_carries_the_stamp():
 
 
 def test_the_age_warns_before_the_auto_archive():
-    r = row(status="completed", lists=1, done=1, age=26 * D, idle=26 * D)
+    r = row(status="completed", status_manually_set=False, lists=1, done=1, age=26 * D, idle=26 * D)
     assert r["age"] == "26 d"
     assert r["age_warn"] is True
     assert r["age_title"].endswith(" · Archives in 4 d")

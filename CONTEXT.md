@@ -155,6 +155,10 @@ upward, and that direction is frozen.
 already imported (`gui/theme_manager.py` here, `gui/theme.py` in
 `packing-tool`). A shim adapts; it does not decide.
 
+**Session stage** — how far a session has come: Loaded, Analysed, Packing, Packed, Shipped, Closed.
+Derived on every read (ADR 0025); only Closed is set by a person. Paused, Stale and Incomplete ask for
+someone (Needs attention). Packing Tool uses the same words for its packing lists.
+
 ## Status and selection
 
 **Channel** — one of the independent things a status says. **Colour** is the

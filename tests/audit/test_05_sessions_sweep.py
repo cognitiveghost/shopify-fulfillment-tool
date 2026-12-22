@@ -343,9 +343,9 @@ def test_status_derivation_matches_the_production_shapes():
         e["status"] = updates.get(e["session_name"], e["status"])
 
     assert [session_lifecycle.display_status(e, now) for e in entries] == [
-        "completed",
-        "not_started",
-        "not_started",
+        "packed",
+        "loaded",
+        "loaded",
         "stale",
     ]
     # Thirty days on, the automation archives all four.
