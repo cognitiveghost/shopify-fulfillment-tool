@@ -10,13 +10,21 @@ import time
 import weakref
 from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, Qt, QTimer, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QPoint, Qt, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QColor
 from PySide6.QtWebChannel import QWebChannel
+from PySide6.QtWebEngineCore import QWebEngineContextMenuRequest, QWebEnginePage
 from PySide6.QtWebEngineWidgets import QWebEngineView
-from PySide6.QtWidgets import QApplication, QStackedLayout, QStackedWidget, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QMenu,
+    QStackedLayout,
+    QStackedWidget,
+    QWidget,
+)
 
 from shared import i18n
+from shared.i18n import N_, _
 from shared.theme import on_theme_changed, theme_css_vars
 
 logger = logging.getLogger(__name__)
@@ -111,6 +119,38 @@ class PageBridge(QObject):
         self.toastRaised.emit(str(message), bool(undoable))
 
 
+_Flag = QWebEngineContextMenuRequest.EditFlag
+_EDIT_ACTIONS = (
+    (N_("Cut"), QWebEnginePage.WebAction.Cut, _Flag.CanCut),
+    (N_("Copy"), QWebEnginePage.WebAction.Copy, _Flag.CanCopy),
+    (N_("Paste"), QWebEnginePage.WebAction.Paste, _Flag.CanPaste),
+)
+
+
+def _show_edit_menu(view: QWebEngineView, pos: QPoint) -> None:
+    """Cut, copy and paste in a text field; copy alone on selected text.
+
+    Stands in for Chromium's own menu, which speaks the browser's language.
+    """
+    request = view.lastContextMenuRequest()
+    if request is None:
+        return
+    editable = request.isContentEditable()
+    if not (editable or request.selectedText()):
+        return
+    menu = QMenu(view)
+    menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    for text, action, flag in _EDIT_ACTIONS:
+        if not editable and action != QWebEnginePage.WebAction.Copy:
+            continue
+        item = menu.addAction(_(text))
+        item.setEnabled(bool(request.editFlags() & flag))
+        item.triggered.connect(
+            lambda _checked=False, a=action: view.triggerPageAction(a)
+        )
+    menu.popup(view.mapToGlobal(pos))
+
+
 def mount_page(
     view: QWebEngineView, bridge: PageBridge, page: Path, channel_name: str, *, tokens
 ) -> None:
@@ -127,8 +167,10 @@ def mount_page(
     current state as a new page does; RELOAD_LIMIT deaths inside
     RELOAD_WINDOW_S stop that.
     """
-    # Chromium's right-click menu is in the browser's language, not the app's.
-    view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
+    view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+    view.customContextMenuRequested.connect(
+        lambda pos, v=view: _show_edit_menu(v, pos)
+    )
     channel = QWebChannel(view)
     channel.registerObject(channel_name, bridge)
     view.page().setWebChannel(channel)
