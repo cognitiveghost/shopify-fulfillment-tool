@@ -1084,7 +1084,10 @@ class MainWindow(QMainWindow):
             logger.debug("No active session - skipping save_session_state")
             return
 
-        if self.analysis_results_df is None or self.analysis_results_df.empty:
+        # No rows is a result too: every order excluded (memory, history and the
+        # packing lists follow it). No columns is no analysis at all.
+        df = self.analysis_results_df
+        if df is None or "Order_Number" not in df.columns:
             logger.debug("No analysis data to save - skipping save_session_state")
             return
 

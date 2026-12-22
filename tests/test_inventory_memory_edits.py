@@ -6,11 +6,13 @@ every expected number here is stock on the shelf after the session's ready
 orders are packed.
 """
 
+from pathlib import Path
+
 import pandas as pd
 import pytest
 from test_memory_baseline import MAPPINGS, MemoryProfile
 
-from shopify_tool import core, fulfillment_history
+from shopify_tool import core, fulfillment_history, report_jobs
 
 ORDERS = [("#1", "A", 2), ("#2", "A", 3), ("#2", "B", 1)]
 OPENING = {"A": 10.0, "B": 5.0, "C": 3.0}
@@ -143,3 +145,60 @@ def test_a_sku_the_stock_file_lacks_is_remembered_at_zero_until_undone(shop):
     assert left(window) == {"A": 7, "B": 4, "C": 3, "NEW": 0}
     window.undo_last_operation()
     assert left(window) == AFTER_RUN
+
+
+# --- excluding the last order (the saved result is empty) --------------------
+
+EXCLUDE_ALL = {
+    "checked orders": lambda w: w.actions_handler.bulk_delete_orders(["#1", "#2"]),
+    "one by one": lambda w: [w.actions_handler.remove_entire_order(o) for o in ("#1", "#2")],
+}
+
+
+def saved(window) -> pd.DataFrame:
+    return pd.read_pickle(Path(window.session_path) / "analysis" / "current_state.pkl")
+
+
+def history(window) -> list:
+    pm = window.profile_manager
+    return fulfillment_history.load(fulfillment_history.history_path(pm, "C"))["Order_Number"].tolist()
+
+
+@pytest.mark.parametrize("name", EXCLUDE_ALL)
+def test_excluding_every_order_saves_that_and_gives_the_stock_back(shop, name):
+    window = shop()
+
+    EXCLUDE_ALL[name](window)
+
+    assert saved(window).empty
+    assert left(window) == OPENING
+    assert history(window) == []
+
+
+def test_an_emptied_session_reopens_empty_and_undo_brings_the_orders_back(shop):
+    window = shop()
+    window.actions_handler.bulk_delete_orders(["#1", "#2"])
+
+    window._reset_session_state()
+    assert window._load_session_analysis(window.session_path)
+    assert window.analysis_results_df.empty
+    window._update_all_views()
+    window.undo_manager.reload_session_history()
+
+    window.undo_last_operation()
+
+    assert sorted(set(saved(window)["Order_Number"])) == ["#1", "#2"]
+    assert left(window) == AFTER_RUN
+    assert sorted(set(history(window))) == ["#1", "#2"]
+
+
+def test_excluding_every_order_withdraws_the_packing_list(shop):
+    window = shop()
+    listed = Path(window.session_path) / "packing_lists" / "Morning.json"
+    listed.parent.mkdir()
+    listed.write_text("{}")
+    window._list_fingerprints = {"Morning": report_jobs.packing_fingerprint(window.analysis_results_df)}
+
+    window.actions_handler.bulk_delete_orders(["#1", "#2"])
+
+    assert not listed.exists()
