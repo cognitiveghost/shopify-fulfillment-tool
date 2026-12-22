@@ -1425,6 +1425,7 @@
   "{stock}, waiting for the orders file": "{stock}, чака се файлът с поръчки",
   "{summary} · not in the stock file: {skus}": "{summary} · няма във файла с наличности: {skus}",
   "{summary}. Closing now discards them.": "{summary}. Затварянето сега ги отхвърля.",
+  "{tag} added to order {order_number}": "{tag} добавен към поръчка {order_number}",
   "{tag} added to {n} order": [
     "Таг {tag} е добавен към {n} поръчка",
     "Таг {tag} е добавен към {n} поръчки"
@@ -1432,6 +1433,7 @@
   "{tag} is already in this category.": "{tag} вече е в тази категория.",
   "{tag} is already in {category}. A tag belongs to one category.": "{tag} вече е в {category}. Таг принадлежи към една категория.",
   "{tag} is also in {category}. Remove it from one.": "{tag} е и в {category}. Премахнете го от едната.",
+  "{tag} removed from order {order_number}": "{tag} премахнат от поръчка {order_number}",
   "{tag} removed from {n} order": [
     "Таг {tag} е премахнат от {n} поръчка",
     "Таг {tag} е премахнат от {n} поръчки"

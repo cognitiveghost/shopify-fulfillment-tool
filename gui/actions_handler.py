@@ -1087,9 +1087,9 @@ class ActionsHandler(QObject):
 
     def _change_internal_tag(self, order_number, tag, adding: bool):
         """Restored from Bundle 12's deleted MainWindow._apply_tag_operation."""
-        from shopify_tool.tag_manager import add_tag, has_tag, remove_tag
+        from shopify_tool.tag_manager import add_tag, has_tag, parse_tags, remove_tag
 
-        tag = str(tag).strip()
+        tag = self._tag_name(tag) if adding else str(tag).strip()
         df = self.mw.analysis_results_df
         if not tag or df is None or df.empty:
             return
@@ -1105,6 +1105,11 @@ class ActionsHandler(QObject):
             and not df.loc[mask, "Internal_Tags"].map(lambda t: has_tag(t, tag)).any()
         ):
             return
+
+        if adding and df.loc[mask, "Internal_Tags"].map(
+            lambda t: tag.casefold() in (x.casefold() for x in parse_tags(t))
+        ).all():
+            return  # already on the order, in whatever case
 
         affected_rows_before = df[mask].copy()
         change = add_tag if adding else remove_tag
@@ -1126,6 +1131,33 @@ class ActionsHandler(QObject):
         self.mw.save_session_state()
         self._update_undo_button()
         self.mw.log_activity("Internal Tag", description)
+        text = (
+            _("{tag} added to order {order_number}", tag=tag, order_number=order_number)
+            if adding
+            else _("{tag} removed from order {order_number}", tag=tag, order_number=order_number)
+        )
+        self._results_toast(text, undoable=True)
+
+    def _tag_name(self, tag) -> str:
+        """A typed tag in capitals; a name that already exists keeps its spelling."""
+        from shopify_tool.tag_manager import _normalize_tag_categories, parse_tags
+
+        tag = str(tag).strip()
+        wanted = tag.casefold()
+        categories = _normalize_tag_categories(
+            (self.mw.active_profile_config or {}).get("tag_categories", {})
+        )
+        for category in categories.values():
+            for name in category.get("tags", []):
+                if str(name).casefold() == wanted:
+                    return str(name)
+        df = self.mw.analysis_results_df
+        if df is not None and "Internal_Tags" in df.columns:
+            for value in df["Internal_Tags"].dropna().unique():
+                for name in parse_tags(value):
+                    if str(name).casefold() == wanted:
+                        return str(name)
+        return tag.upper()
 
     def remove_item_from_order(
         self, order_number, sku, row_position, row_snapshot=None
@@ -1418,6 +1450,8 @@ class ActionsHandler(QObject):
             return
 
         template_row = existing_rows.iloc[0].copy()
+        rows_before = existing_rows.copy()
+        added_at = datetime.now().astimezone().isoformat()
 
         # Step 2: Create new row
         new_row = template_row.copy()
@@ -1476,7 +1510,19 @@ class ActionsHandler(QObject):
         self.log.info("Row added to analysis_results_df")
 
         # Step 5: Save to session
-        self._save_manual_addition(product_data)
+        self._save_manual_addition(product_data, added_at)
+        self.mw.undo_manager.record_operation(
+            "add_product",
+            f"Added {quantity}x {sku} to order {order_num}",
+            {
+                "order_number": str(order_num),
+                "sku": str(sku),
+                "position": len(self.mw.analysis_results_df) - 1,
+                "added_at": added_at,
+            },
+            rows_before,
+        )
+        self._update_undo_button()
 
         # Step 6: Emit data changed signal
         self.data_changed.emit()
@@ -1502,13 +1548,13 @@ class ActionsHandler(QObject):
                 sku=sku,
                 order_num=order_num,
             )
-        self._results_toast(text)
+        self._results_toast(text, undoable=True)
 
         self.mw.log_activity(
             "Manual Addition", f"Added {quantity}x {sku} to order {order_num}"
         )
 
-    def _save_manual_addition(self, product_data):
+    def _save_manual_addition(self, product_data, added_at):
         """Save manual addition to session file."""
         import json
 
@@ -1537,7 +1583,7 @@ class ActionsHandler(QObject):
                 "sku": product_data["sku"],
                 "product_name": product_data["product_name"],
                 "quantity": product_data["quantity"],
-                "timestamp": datetime.now().astimezone().isoformat(),
+                "timestamp": added_at,
             }
         )
 
@@ -1657,13 +1703,13 @@ class ActionsHandler(QObject):
 
     def bulk_add_tag(self, order_numbers, tag):
         """Add an internal tag to the given orders, skipping ones that already carry it."""
-        from shopify_tool.tag_manager import add_tag
+        from shopify_tool.tag_manager import add_tag, parse_tags
 
         self._set_selection(order_numbers)
         selected_indexes = self.mw.selection_helper.get_selected_source_rows()
         if not selected_indexes:
             return
-        tag_value = str(tag)
+        tag_value = self._tag_name(tag)
 
         orders_count, items_count = self.mw.selection_helper.get_selection_summary()
 
@@ -1677,7 +1723,12 @@ class ActionsHandler(QObject):
             self.mw.analysis_results_df["Internal_Tags"] = "[]"
 
         current_tags = self.mw.analysis_results_df.loc[mask, "Internal_Tags"]
-        new_tags = current_tags.apply(lambda t: add_tag(t, tag_value))
+        wanted = tag_value.casefold()
+        new_tags = current_tags.apply(
+            lambda t: t
+            if wanted in (x.casefold() for x in parse_tags(t))
+            else add_tag(t, tag_value)
+        )
         tagged_count = self._orders_tag_changed(current_tags, new_tags)
         self.mw.analysis_results_df.loc[mask, "Internal_Tags"] = new_tags
 

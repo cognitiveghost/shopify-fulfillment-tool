@@ -226,6 +226,8 @@ class UndoManager:
                 success = self._undo_remove_item(params, affected_rows_before)
             elif operation_type == "remove_order":
                 success = self._undo_remove_order(params, affected_rows_before)
+            elif operation_type == "add_product":
+                success = self._undo_add_product(params, affected_rows_before)
             elif operation_type == "change_quantity":
                 success = self._undo_change_quantity(params, affected_rows_before)
             # Bulk operations
@@ -472,6 +474,43 @@ class UndoManager:
         return self._restore_columns_by_position(
             affected_rows_before, ["Quantity", "Order_Fulfillment_Status"]
         )
+
+    def _undo_add_product(self, params: dict, affected_rows_before: pd.DataFrame) -> bool:
+        """Take the added line off and put the order's statuses back.
+
+        The line is dropped only where it was appended and only while it is
+        still that manual line, so an order's own line is never removed.
+        """
+        df = self.main_window.analysis_results_df
+        position = params.get("position")
+        if not isinstance(position, int) or not 0 <= position < len(df):
+            return False
+        row = df.iloc[position]
+        if (
+            str(row.get("Order_Number")).strip() != str(params["order_number"]).strip()
+            or str(row.get("SKU")).strip() != str(params["sku"]).strip()
+            or row.get("Source") != "Manual"
+        ):
+            return False
+        self.main_window.analysis_results_df = df.drop(df.index[position]).reset_index(drop=True)
+        if not self._restore_statuses_by_position(affected_rows_before):
+            self.main_window.analysis_results_df = df
+            return False
+        self._forget_manual_addition(params.get("added_at"))
+        return True
+
+    def _forget_manual_addition(self, added_at) -> None:
+        """Drop the undone line from the session's manual_additions.json."""
+        path = Path(self.main_window.session_path) / "manual_additions.json"
+        try:
+            if not path.exists():
+                return
+            entries = json.loads(path.read_text(encoding="utf-8"))
+            kept = [e for e in entries if e.get("timestamp") != added_at]
+            if len(kept) != len(entries):
+                atomic_write_json(path, kept, indent=2)
+        except Exception:
+            self.log.exception("Failed to update manual additions after undo")
 
     def _get_history_path(self) -> Path | None:
         """Get path to this PC's undo history, operations_history_<PC>.json.

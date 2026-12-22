@@ -83,10 +83,10 @@ def test_remove_line_refuses_a_line_that_moved(main_window, index, sku):
 def test_an_internal_tag_lands_on_every_line_and_undo_takes_it_back(main_window):
     main_window.analysis_results_df = _frame()
     main_window.actions_handler.add_internal_tag("1001", " rush ")
-    assert all("rush" in t for t in _tags(main_window, "1001"))
+    assert all("RUSH" in t for t in _tags(main_window, "1001"))  # typed: capitals
     ok, _message = main_window.undo_manager.undo()
     assert ok
-    assert all("rush" not in t for t in _tags(main_window, "1001"))
+    assert all("RUSH" not in t for t in _tags(main_window, "1001"))
 
 
 def test_removing_an_internal_tag(main_window):
