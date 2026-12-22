@@ -16,11 +16,15 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDateEdit,
     QDoubleSpinBox,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidgetItem,
     QPushButton,
     QSpinBox,
+    QStyle,
+    QStyleOptionButton,
+    QWidget,
 )
 
 from gui.theme_manager import (
@@ -37,7 +41,7 @@ from gui.theme_manager import (
     type_style,
 )
 from shared.fonts import load_bundled_fonts
-from shared.theme import build_stylesheet, get_theme
+from shared.theme import build_stylesheet, get_theme, set_button_role
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -395,3 +399,28 @@ def test_tabular_actually_equalises_inter_numeral_widths():
     aligned = {QFontMetricsF(tabular).horizontalAdvance(d) for d in "0123456789"}
     assert len(proportional) > 1, "Inter's numerals are unexpectedly monospaced already"
     assert len(aligned) == 1, "tnum did not equalise the numeral advances"
+
+
+@pytest.mark.parametrize("role", ["primary", "secondary", "ghost", "danger"])
+def test_a_focused_button_keeps_room_for_its_text(qtbot, qapp, role):
+    """shared/theme.py's focus padding assumes 6/12; the density sheet is tighter."""
+    before = qapp.styleSheet()
+    qapp.setStyleSheet(build_stylesheet(get_theme("light")) + density_stylesheet())
+    try:
+        box = QWidget()
+        qtbot.addWidget(box)
+        button = QPushButton("Затваряне", box)
+        set_button_role(button, role)
+        QHBoxLayout(box).addWidget(button)
+        box.show()
+        box.activateWindow()
+        button.setFocus()
+        qtbot.waitUntil(button.hasFocus)
+        option = QStyleOptionButton()
+        button.initStyleOption(option)
+        room = button.style().subElementRect(
+            QStyle.SubElement.SE_PushButtonContents, option, button
+        )
+        assert room.width() >= button.fontMetrics().horizontalAdvance(button.text())
+    finally:
+        qapp.setStyleSheet(before)
