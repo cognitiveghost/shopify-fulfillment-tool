@@ -246,6 +246,16 @@ def test_every_stamped_ref_is_read_back(speedy_pdf, tmp_path):
         ("реф1:\n#123", "#123"),
         ("реф1:\nAB12", None),  # the next line is not the reference
         ("реф1: #ORDER 10234", None),
+        ("реф1: EU2 10234   реф2: Крем", None),  # two parts: not cut to the first
+        ("реф1: 10234-AB-", None),
+        ("реф1: 10234-В", None),
+        ("реф1: 10234–5", None),
+        ("реф1: 10234.", "#10234"),
+        ("реф1: 10234 Крем", "#10234"),  # as read before
+        ("TRK#\nREF: 10234\nREF: ORDER 10235", None),
+        ("TRK#\nREF: 10234 (10235)", None),
+        ("TRK#\nREF: (214) 555-1234", None),
+        ("TRK#\nREF: 10234 INV: 5", "#10234"),
         ("реф1: AB12В", None),  # a Cyrillic letter: not cut short
         ("TRK# 1234\nREF: 10234\nINV:", "#10234"),
         ("ORIGIN ID:ARGA\nREF: ORD-10234 (214) 555-1234", "ORD-10234"),

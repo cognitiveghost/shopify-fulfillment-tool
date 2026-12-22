@@ -37,17 +37,17 @@ logger = logging.getLogger(__name__)
 # A reference: ASCII letters and digits (Code128 takes nothing else), joined by - . _ /
 _TOKEN = r"#?[A-Za-z0-9]+(?:[-._/][A-Za-z0-9]+)*"
 _SPACE = r"[^\S\n]*"  # never onto the next line: that is the next field
-# Speedy: `реф2:` may follow on the same line. A reference of digits may also sit on the line below.
+# Speedy. Digits alone may be followed by anything after a space, or sit on the line below. A reference with
+# letters or separators must end the line or be followed by `реф2:`, so it is never cut short.
 REF_RE = re.compile(
-    rf"реф\s*1\s*:(?:{_SPACE}({_TOKEN})(?![^\s,;])|\s*(#?[0-9]+))", re.IGNORECASE
-)
-# DHL and FedEx. The value must end the line or be followed by a phone number in brackets or another field:
-# "REF: ORDER 10234" is unclear and is not cut down to its first word.
-FIELD_REF_RE = re.compile(
-    rf"\bREF(?:{_SPACE}CODE)?{_SPACE}:{_SPACE}({_TOKEN})"
-    rf"(?={_SPACE}(?:$|\()|[^\S\n]+[A-Za-z]+:)",
+    rf"реф\s*1\s*:(?:{_SPACE}({_TOKEN})(?={_SPACE}(?:$|реф))|\s*(#?[0-9]+)(?=[,;.]?(?:\s|$)|реф))",
     re.IGNORECASE | re.MULTILINE,
 )
+# DHL and FedEx: the rest of the line after `REF:`. _field_value takes off what is not the reference.
+FIELD_REF_RE = re.compile(rf"\bREF(?:{_SPACE}CODE)?{_SPACE}:([^\n]*)", re.IGNORECASE)
+# What may share the line: the next field, then a phone number with its area code in brackets.
+_NEXT_FIELD_RE = re.compile(r"(?:^|\s)[A-Za-z]+:.*")
+_BRACKET_PHONE_RE = re.compile(r"\(\d{2,4}\)[\s\d.-]{5,}$")
 _PHONE_RE = re.compile(r"\d{3}[-.]\d{3}[-.]\d{4}")
 # What says a page is a FedEx or DHL label, so a "Ref:" on any other paper is not stamped.
 COURIER_RE = re.compile(r"TRK#|ORIGIN ID:|ACTWGT:|FEDEX|DHL|EXPRESS WORLDWIDE|WAYBILL", re.IGNORECASE)
@@ -59,13 +59,20 @@ def normalise_ref(raw: str) -> str:
     return "#" + raw if raw[0].isdigit() else raw
 
 
+def _field_value(rest: str) -> str:
+    return _BRACKET_PHONE_RE.sub("", _NEXT_FIELD_RE.sub("", rest.strip()).strip()).strip()
+
+
 def find_reference(text: str) -> str | None:
     """The label's reference, or None when there is none or it is unclear."""
     speedy = REF_RE.search(text)
     if speedy:
         found = {speedy.group(1) or speedy.group(2)}
     elif COURIER_RE.search(text):
-        found = {value for value in FIELD_REF_RE.findall(text) if not _PHONE_RE.fullmatch(value)}
+        found = {value for value in map(_field_value, FIELD_REF_RE.findall(text)) if value}
+        # One REF: that can't be read makes the whole label unclear.
+        if any(not re.fullmatch(_TOKEN, value) or _PHONE_RE.fullmatch(value) for value in found):
+            return None
     else:
         return None
     # A digit is required: a word alone is a label's own text, not an order.
