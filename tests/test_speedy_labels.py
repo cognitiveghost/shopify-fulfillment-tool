@@ -11,14 +11,19 @@ import pytest
 
 from shopify_tool import speedy_labels
 from shopify_tool.label_printing import PRINT_DPI
-from shopify_tool.pdf_processor import STAMPING, InvalidPDFError, ProcessingCancelled
+from shopify_tool.pdf_processor import (
+    CHECKING,
+    STAMPING,
+    InvalidPDFError,
+    ProcessingCancelled,
+    create_reference_overlay,
+    module_dots,
+)
 from shopify_tool.speedy_labels import (
     MM,
     PARCEL_RE,
     REF_RE,
     WAYBILL_RE,
-    create_speedy_strip,
-    module_dots,
     normalise_ref,
     process_speedy_labels,
 )
@@ -44,11 +49,11 @@ def test_synthetic_page_text_matches_all_three_patterns(speedy_pdf, tmp_path):
     assert REF_RE.search(text) and WAYBILL_RE.search(text) and PARCEL_RE.search(text)
 
 
-def test_module_dots_is_whole_dots_between_2_and_4():
-    # Code128 module counts: 112 / 57 / 167
-    assert module_dots("#110114056", 283) == 3  # a real 9-digit REF on the real label width
-    assert module_dots("#2", 283) == 4  # capped at 4
-    assert module_dots("#1234567890123456789", 150) == 2  # floored at 2
+def test_module_dots_is_whole_dots_and_at_most_4():
+    dot = 72 / PRINT_DPI
+    assert module_dots(100, 100 * 3.9 * dot) == 3
+    assert module_dots(100, 100 * 9 * dot) == 4
+    assert module_dots(100, 99 * dot) == 0
 
 
 def test_strip_barcode_block_fits_inside_the_side_margins(tmp_path):
@@ -57,7 +62,7 @@ def test_strip_barcode_block_fits_inside_the_side_margins(tmp_path):
 
     width, height = 283, 417
     strip_pdf = tmp_path / "strip.pdf"
-    strip_pdf.write_bytes(create_speedy_strip("#110114056", width, height).getvalue())
+    strip_pdf.write_bytes(create_reference_overlay("#110114056", width, height).getvalue())
 
     scale = PRINT_DPI / 72  # one printer dot is one pixel
     page = pdfium.PdfDocument(str(strip_pdf))[0]
@@ -222,3 +227,11 @@ def test_sources_are_closed_after_processing(speedy_pdf, tmp_path):
     src = speedy_pdf(tmp_path / "a.pdf", [{}])
     process_speedy_labels([src], str(tmp_path / "out"))
     os.replace(src, src + ".moved")
+
+
+def test_every_stamped_ref_is_read_back(speedy_pdf, tmp_path):
+    src = speedy_pdf(tmp_path / "a.pdf", [{}])
+    stages = []
+    out = process_speedy_labels([src], str(tmp_path / "out"), lambda d, t, s: stages.append(s))
+    assert out["unreadable"] == [] and out["unchecked"] is False
+    assert CHECKING in stages

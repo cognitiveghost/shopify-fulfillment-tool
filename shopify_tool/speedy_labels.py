@@ -15,13 +15,17 @@ from pathlib import Path
 from time import perf_counter
 
 from pypdf import PdfReader, PdfWriter, Transformation
-from reportlab.graphics.barcode.code128 import Code128
-from reportlab.pdfbase.pdfmetrics import stringWidth
-from reportlab.pdfgen import canvas
 
-from shared.atomic_write import replace_with_retry
-from shopify_tool.label_printing import PRINT_DPI
-from shopify_tool.pdf_processor import SAVING, STAMPING, InvalidPDFError
+from shopify_tool.pdf_processor import (
+    MM,
+    SAVING,
+    STAMPING,
+    STRIP_MM,
+    InvalidPDFError,
+    check_strips,
+    create_reference_overlay,
+    write_new_pdf,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -29,67 +33,14 @@ REF_RE = re.compile(r"реф\s*1\s*:\s*(#?[0-9]+)", re.IGNORECASE)
 PARCEL_RE = re.compile(r"^(\d+ - \d{3} \d \d{3} \d{3} \d{3} \d - [\d ]+?)\s*$", re.MULTILINE)
 WAYBILL_RE = re.compile(r"([0-9]+)\s*от\s*([0-9]+)\s*на\s*([0-9](?: ?[0-9]){10})(?![0-9])")
 
-MM = 72 / 25.4
-_REF_FONT, _REF_SIZE = "Helvetica-Bold", 11
-
-
 def normalise_ref(raw: str) -> str:
     return raw if raw.startswith("#") else "#" + raw
-
-
-def _modules(ref: str) -> float:
-    return Code128(ref, barWidth=1, quiet=False).width
-
-
-def module_dots(ref: str, width: float, dpi: int = PRINT_DPI) -> int:
-    """Whole printer dots per Code128 module, 2 to 4, that fit beside the REF text in the side margins."""
-    dot = 72 / dpi
-    text_w = stringWidth(f"REF: {ref}", _REF_FONT, _REF_SIZE)
-    avail = width - 6 * MM - text_w - 4 * MM
-    return max(2, min(4, int(avail / ((_modules(ref) + 20) * dot))))
-
-
-def create_speedy_strip(ref: str, width: float, height: float, strip_mm: float = 16.0, dpi: int = PRINT_DPI) -> BytesIO:
-    """One-page PDF of the label size with only the bottom strip drawn: separator, `REF: ref` and the Code128."""
-    strip = strip_mm * MM
-    dot = 72 / dpi
-    module_w = module_dots(ref, width, dpi) * dot
-    text = f"REF: {ref}"
-    text_w = stringWidth(text, _REF_FONT, _REF_SIZE)
-    bc_w = _modules(ref) * module_w
-    x0 = (width - (text_w + 4 * MM + bc_w)) / 2
-
-    sep_y = strip - 1.5
-    bar_bottom = 2 * MM
-    bar_h = sep_y - 2.5 * MM - bar_bottom
-
-    buf = BytesIO()
-    c = canvas.Canvas(buf, pagesize=(width, height))
-    c.setLineWidth(0.8)
-    c.line(4, sep_y, width - 4, sep_y)
-    c.setFont(_REF_FONT, _REF_SIZE)
-    c.drawString(x0, bar_bottom + bar_h / 2 - _REF_SIZE * 0.35, text)
-    Code128(ref, barWidth=module_w, barHeight=bar_h, quiet=False).drawOn(c, x0 + text_w + 4 * MM, bar_bottom)
-    c.showPage()
-    c.save()
-    buf.seek(0)
-    return buf
-
-
-def _next_output_path(out_dir: Path) -> Path:
-    stamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
-    path, n = out_dir / f"speedy_{stamp}_processed.pdf", 2
-    while path.exists():
-        path, n = out_dir / f"speedy_{stamp}_processed_{n}.pdf", n + 1
-    return path
 
 
 def process_speedy_labels(
     pdf_paths: list[str],
     output_dir: str,
     progress_callback=None,
-    strip_mm: float = 16.0,
-    dpi: int = PRINT_DPI,
 ) -> dict:
     """Squeeze each Speedy label that has a реф1 and add the REF strip, in pick order. Spec §4.3, §4.4."""
     started = perf_counter()
@@ -101,7 +52,8 @@ def process_speedy_labels(
             raise InvalidPDFError(f"Cannot read {Path(p).name}: {e}") from e
 
     total = sum(len(pages) for _, pages in sources)
-    strip = strip_mm * MM
+    strip = STRIP_MM * MM
+    ref_pages: dict[int, str] = {}
     writer = PdfWriter()
     seen_parcels: set[str] = set()
     shipments: dict[tuple[str, str], int] = {}
@@ -141,26 +93,24 @@ def process_speedy_labels(
             squeeze = Transformation().translate(-x0, -y0).scale(1, (h - strip) / h).translate(0, strip)
             out_page = writer.add_blank_page(w, h)
             out_page.merge_transformed_page(page, squeeze)
-            out_page.merge_page(PdfReader(create_speedy_strip(ref, w, h, strip_mm, dpi)).pages[0])
+            out_page.merge_page(PdfReader(create_reference_overlay(ref, w, h)).pages[0])
+            ref_pages[len(writer.pages) - 1] = ref
             stamped += 1
 
             waybill = WAYBILL_RE.search(text)
             if waybill:
                 shipments.setdefault((ref, waybill.group(3).replace(" ", "")), int(waybill.group(2)))
 
+    made = BytesIO()
+    writer.write(made)
+    failed = check_strips(made.getvalue(), ref_pages, total, progress_callback)
+
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     if progress_callback:
         progress_callback(total, total, SAVING)
-    out_path = _next_output_path(out_dir)
-    tmp_path = out_path.with_name(out_path.name + ".tmp")
-    try:
-        with open(tmp_path, "wb") as f:
-            writer.write(f)
-        replace_with_retry(tmp_path, out_path)
-    except BaseException:
-        tmp_path.unlink(missing_ok=True)
-        raise
+    stamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
+    out_path = write_new_pdf(out_dir / f"speedy_{stamp}_processed.pdf", made.getvalue())
 
     return {
         "mode": "speedy",
@@ -171,5 +121,7 @@ def process_speedy_labels(
         "no_ref": no_ref,
         "duplicates": duplicates,
         "shipments": [(ref, waybill, parcels) for (ref, waybill), parcels in shipments.items()],
+        "unreadable": sorted({ref_pages[i] for i in failed or []}),
+        "unchecked": failed is None,
         "processing_time": perf_counter() - started,
     }

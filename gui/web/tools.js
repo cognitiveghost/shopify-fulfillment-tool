@@ -279,9 +279,11 @@ function foot(tool, card) {
   const qr = card.qr_button && card.qr_button.label ? printButton(tool, "qr", card.qr_button) : "";
   return `<div class="tool-foot">
     <span class="tool-reason${card.tone ? ` ${esc(card.tone)}` : ""}">${esc(card.reason)}</span>
-    ${qr}
-    ${printButton(tool, "labels", card.print_button)}
-    <button class="btn primary" type="button" data-act="run" data-tool="${tool}" data-key="${tool}-run"${off(!card.can_run)}>${TOOLS[tool].action()}</button>
+    <span class="tool-actions">
+      ${qr}
+      ${printButton(tool, "labels", card.print_button)}
+      <button class="btn primary" type="button" data-act="run" data-tool="${tool}" data-key="${tool}-run"${off(!card.can_run)}>${TOOLS[tool].action()}</button>
+    </span>
   </div>`;
 }
 

@@ -141,29 +141,26 @@ class TestCreateReferenceOverlayBarcode:
         assert len(reader.pages) == 1
 
     def test_barcode_module_width_is_whole_dots_at_print_dpi(self, monkeypatch):
-        # 0.8pt (the old value) is 2.26 dots at 203 DPI -- a fractional dot
-        # count where rasterization rounds bars inconsistently, blurring
-        # the barcode into a near-solid block. barWidth must land on a
-        # clean whole-dot count.
+        # A fractional dot count makes the printer round neighbouring bars
+        # differently, and the barcode does not scan.
         from reportlab.graphics.barcode import code128
 
         from shopify_tool.label_printing import PRINT_DPI
 
-        calls = []
-        original_init = code128.Code128.__init__
+        drawn = []
+        original_draw_on = code128.Code128.drawOn
 
-        def spy_init(self, value, **kwargs):
-            calls.append(kwargs.get("barWidth"))
-            return original_init(self, value, **kwargs)
+        def spy_draw_on(self, canv, x, y, **kwargs):
+            drawn.append(self.barWidth)
+            return original_draw_on(self, canv, x, y, **kwargs)
 
-        monkeypatch.setattr(code128.Code128, "__init__", spy_init)
+        monkeypatch.setattr(code128.Code128, "drawOn", spy_draw_on)
 
         pdf_processor.create_reference_overlay("REF-001", 288, 432)
 
-        assert len(calls) == 1
-        module_dots = calls[0] * PRINT_DPI / 72
+        module_dots = drawn[0] * PRINT_DPI / 72
         assert module_dots == pytest.approx(round(module_dots))
-        assert module_dots >= 3
+        assert module_dots >= 2
 
 
 class TestCreateReferenceOverlayLayout:
@@ -221,10 +218,9 @@ class TestCreateReferenceOverlayLayout:
 
         assert len(line_calls) == 1
         x1, y1, x2, y2 = line_calls[0]
-        strip_height = page_height * (1 - pdf_processor._CONTENT_SCALE)
         # Horizontal line at the top of the reference strip -- the boundary
-        # between the shrunk courier content and the added strip.
-        assert y1 == pytest.approx(strip_height)
+        # between the squeezed courier content and the added strip.
+        assert y1 == pytest.approx(pdf_processor.STRIP_MM * pdf_processor.MM - 1.5)
         assert y1 == pytest.approx(y2)
         assert x2 > x1
 
@@ -401,6 +397,7 @@ class TestProgressAndCancel:
             (2, 2, pdf_processor.READING),
             (1, 2, pdf_processor.STAMPING),
             (2, 2, pdf_processor.STAMPING),
+            (1, 1, pdf_processor.CHECKING),
             (2, 2, pdf_processor.SAVING),
         ]
 

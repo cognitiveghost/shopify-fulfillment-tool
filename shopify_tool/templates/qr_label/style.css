@@ -34,12 +34,10 @@ body { width: 68mm; font-family: "JetBrains Mono", monospace; }
 
 .seq { font-size: 4.4mm; font-weight: bold; line-height: 1.1; }
 .courier {
-  font-size: 5.8mm;
   font-weight: bold;
-  line-height: 1.1;
-  white-space: nowrap;
+  line-height: 1.25; /* what label_tools.fit_font_block sizes for */
   overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
   min-width: 0;
   width: 100%;
 }
@@ -63,9 +61,9 @@ body { width: 68mm; font-family: "JetBrains Mono", monospace; }
 .qr { width: 20mm; height: 20mm; margin-top: 0.4mm; }
 
 .order-number {
-  font-size: 5mm;
   font-weight: bold;
   line-height: 1.1;
+  white-space: nowrap;
   margin-top: 0.4mm;
   text-align: center;
 }

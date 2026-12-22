@@ -415,7 +415,7 @@ def _dhl(**over):
             True,
         ),
         (
-            {"result": {"list": "DHL", "labels": 120, "failed": 0, "qr_failed": True}},
+            {"result": {"list": "DHL", "labels": 120, "failed": 0, "pdf": "DHL_barcodes.pdf", "qr_failed": True}},
             "Barcode labels written. The QR labels failed; details are in Logs.",
             "warning",
             True,

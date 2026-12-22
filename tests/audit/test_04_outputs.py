@@ -356,7 +356,7 @@ def test_reference_strip_barcode_encodes_the_reference_exactly(monkeypatch):
     monkeypatch.setattr(pdf_processor.code128, "Code128", spy)
     for ref in ("#107480", "00042", "123456"):
         pdf_processor.create_reference_overlay(ref, 288, 432)
-    assert seen == ["#107480", "00042", "123456"]
+    assert list(dict.fromkeys(seen)) == ["#107480", "00042", "123456"]
 
 
 def test_postone_id_beats_the_name_fallback(tmp_path):
