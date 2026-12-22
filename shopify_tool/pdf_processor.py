@@ -13,6 +13,7 @@ import csv
 import logging
 import re
 import time
+import uuid
 from collections import Counter
 from collections.abc import Callable
 from datetime import datetime
@@ -28,7 +29,7 @@ from reportlab.pdfgen import canvas
 from shared.atomic_write import replace_with_retry
 from shared.i18n import _
 from shopify_tool.label_check import unreadable_pages
-from shopify_tool.label_printing import PRINT_DPI
+from shopify_tool.label_printing import PDFIUM_LOCK, PRINT_DPI
 
 logger = logging.getLogger(__name__)
 
@@ -241,9 +242,7 @@ def process_reference_labels(
         if progress_callback:
             progress_callback(total_pages, total_pages, SAVING)
 
-        output_file = Path(output_dir) / generate_output_filename()
-
-        write_pdf(output_file, made.getvalue())
+        output_file = write_new_pdf(Path(output_dir) / generate_output_filename(), made.getvalue())
 
         processing_time = time.time() - start_time
 
@@ -267,8 +266,8 @@ def process_reference_labels(
             'processing_time': processing_time
         }
 
-    except PDFProcessorError:
-        # Re-raise our custom errors
+    except (PDFProcessorError, OSError):
+        # OSError: the folder can't be written, which the caller words itself.
         raise
     except Exception as e:
         # Catch all other errors
@@ -316,13 +315,32 @@ def check_strips(pdf: bytes, ref_pages: dict[int, str], total: int, progress_cal
 
 def write_pdf(path: Path, data: bytes) -> None:
     """Writes beside the target and swaps in, so a dropped share leaves no half file."""
-    tmp = path.with_name(path.name + ".tmp")
+    # Its own temp name: two PCs may be writing the same file.
+    tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")
     try:
         tmp.write_bytes(data)
         replace_with_retry(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
+
+
+def write_new_pdf(path: Path, data: bytes) -> Path:
+    """write_pdf under the first free name from path on (name, name_2, ...),
+    so no run replaces an earlier one, its own or another PC's."""
+    free, n = path, 2
+    while True:
+        try:
+            free.open("xb").close()  # claims the name
+            break
+        except FileExistsError:
+            free, n = path.with_name(f"{path.stem}_{n}{path.suffix}"), n + 1
+    try:
+        write_pdf(free, data)
+    except BaseException:
+        free.unlink(missing_ok=True)
+        raise
+    return free
 
 
 def _stamp_reference(out: pikepdf.Pdf, page: pikepdf.Page, ref: str) -> None:
@@ -590,7 +608,8 @@ def _barcode_values(pdf_path: str, indices: list[int]) -> dict[int, list[str]]:
     try:
         import pypdfium2 as pdfium
         import zxingcpp
-        doc = pdfium.PdfDocument(pdf_path)
+        with PDFIUM_LOCK:
+            doc = pdfium.PdfDocument(pdf_path)
     except Exception:
         logger.warning(f"Barcode fallback unavailable for {pdf_path}", exc_info=True)
         return {}
@@ -598,12 +617,18 @@ def _barcode_values(pdf_path: str, indices: list[int]) -> dict[int, list[str]]:
     try:
         for i in indices:
             try:
-                image = doc[i].render(scale=300 / 72, grayscale=True).to_numpy()
+                with PDFIUM_LOCK:
+                    page = doc[i]
+                    bitmap = page.render(scale=300 / 72, grayscale=True)
+                    image = bitmap.to_numpy().copy()
+                    bitmap.close()
+                    page.close()
                 values[i] = [r.text for r in zxingcpp.read_barcodes(image)]
             except Exception as e:
                 logger.warning(f"Barcode read failed on page {i+1}: {e}")
     finally:
-        doc.close()
+        with PDFIUM_LOCK:
+            doc.close()
     return values
 
 

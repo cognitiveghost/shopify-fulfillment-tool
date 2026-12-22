@@ -407,8 +407,14 @@ def barcode_run_warning(result: dict) -> str | None:
         ))
     if result.get("unchecked"):
         parts.append(_("The labels couldn't be checked by reading them back. Details are in Logs."))
+    if result.get("stale_pdf"):
+        parts.append(_("The old barcode PDF couldn't be removed. Don't print it."))
     if result.get("qr_failed"):
-        parts.append(_("Barcode labels written. The QR labels failed; details are in Logs."))
+        parts.append(
+            _("Barcode labels written. The QR labels failed; details are in Logs.")
+            if result.get("pdf")
+            else _("The QR labels failed; details are in Logs.")
+        )
     return " ".join(parts) or None
 
 

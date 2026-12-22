@@ -19,6 +19,7 @@ from blabel import LabelWriter
 from shared.i18n import _n
 from shopify_tool import label_tools
 from shopify_tool.label_check import unreadable_pages
+from shopify_tool.pdf_processor import write_pdf
 
 logger = logging.getLogger(__name__)
 
@@ -334,7 +335,7 @@ def generate_code128_labels_pdf(orders: list[dict[str, Any]], output_pdf: Path) 
         pdf_bytes = writer.write_labels(records, target="@memory")
         _check_page_count(pdf_bytes, len(records))
         output_pdf.parent.mkdir(parents=True, exist_ok=True)
-        output_pdf.write_bytes(pdf_bytes)
+        write_pdf(output_pdf, pdf_bytes)
     except Exception as e:
         raise BarcodeGenerationError(f"Failed to generate barcode labels PDF: {e}") from e
 
@@ -387,7 +388,7 @@ def generate_qr_labels_pdf(orders: list[dict[str, Any]], output_pdf: Path) -> Pa
         pdf_bytes = writer.write_labels(records, target="@memory")
         _check_page_count(pdf_bytes, len(records))
         output_pdf.parent.mkdir(parents=True, exist_ok=True)
-        output_pdf.write_bytes(pdf_bytes)
+        write_pdf(output_pdf, pdf_bytes)
     except Exception as e:
         raise BarcodeGenerationError(f"Failed to generate QR labels PDF: {e}") from e
 
@@ -440,7 +441,8 @@ def generate_list_labels(
         or None, "qr_failed": bool, "too_long": order numbers that fit no
         barcode label (they still get a QR label), "unreadable" and
         "qr_unreadable": order numbers whose label did not read back,
-        "unchecked": the read-back check could not run}
+        "unchecked": the read-back check could not run, "stale_pdf": an earlier
+        barcode PDF that should be gone is still there}
 
     Raises:
         BarcodeGenerationError: If the barcode PDF cannot be rendered. A QR
@@ -492,6 +494,7 @@ def generate_list_labels(
         "unreadable": [],
         "qr_unreadable": [],
         "unchecked": False,
+        "stale_pdf": False,
     }
     logger.info(
         f"Barcode generation for packing list {list_stem!r}: "
@@ -518,7 +521,11 @@ def generate_list_labels(
         outcome["pdf"] = str(generate_code128_labels_pdf(printable, barcode_path))
         check(barcode_path, printable, "unreadable")
     elif successful:
-        barcode_path.unlink(missing_ok=True)  # an earlier run's labels are not these orders'
+        try:
+            barcode_path.unlink(missing_ok=True)  # an earlier run's labels are not these orders'
+        except OSError:
+            logger.exception(f"Could not remove the old barcode labels {barcode_path}")
+            outcome["stale_pdf"] = True
 
     if qr and successful:
         if progress:

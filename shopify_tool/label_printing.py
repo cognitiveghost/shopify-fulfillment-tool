@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 from pathlib import Path
 
 import pypdfium2 as pdfium
@@ -25,12 +26,18 @@ logger = logging.getLogger(__name__)
 # no dithering) rather than left for the head to interpret.
 PRINT_DPI = 203
 
+# PDFium is not thread-safe, and the label checks run on worker threads beside
+# raw printing. Every use of pypdfium2 in this app holds this lock.
+PDFIUM_LOCK = threading.RLock()
+
 
 def _fit_to_label(page, dpi: int, size_mm: tuple[float, float]) -> Image.Image:
     """page rendered greyscale, centred on a white label of size_mm."""
     target = tuple(round(mm / 25.4 * dpi) for mm in size_mm)
     width, height = (side * dpi / 72 for side in page.get_size())
-    turn = (width > height) != (target[0] > target[1])
+    upright = min(target[0] / width, target[1] / height)
+    turned = min(target[0] / height, target[1] / width)
+    turn = turned > upright * 1.001  # only when it prints larger that way
     if turn:
         width, height = height, width
     fit = min(target[0] / width, target[1] / height)
@@ -60,14 +67,16 @@ def rasterize_pdf(
     every page onto it, keeping the page's shape as the driver path does. A
     page lying the other way from the label is turned a quarter first.
     """
-    pdf = pdfium.PdfDocument(str(pdf_path))
-    images = []
-    for page in pdf:
-        if target_size_mm is None:
-            image = page.render(scale=dpi / 72, grayscale=True).to_pil()
-        else:
-            image = _fit_to_label(page, dpi, target_size_mm)
-        images.append(image.convert("1", dither=Image.Dither.NONE))
+    with PDFIUM_LOCK:
+        pdf = pdfium.PdfDocument(str(pdf_path))
+        images = []
+        for page in pdf:
+            if target_size_mm is None:
+                image = page.render(scale=dpi / 72, grayscale=True).to_pil()
+            else:
+                image = _fit_to_label(page, dpi, target_size_mm)
+            images.append(image.convert("1", dither=Image.Dither.NONE))
+        pdf.close()
     return images
 
 

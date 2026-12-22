@@ -103,3 +103,41 @@ def test_raw_print_keeps_the_page_shape(tmp_path, page_mm):
     assert image.size == (799, 1199)
     left, top, right, bottom = Image.eval(image.convert("L"), lambda v: 255 - v).getbbox()
     assert (right - left) == pytest.approx(bottom - top, abs=2)  # the square stays square
+
+
+def test_a_page_that_cannot_be_read_calls_no_label_bad():
+    assert unreadable_pages(_code_pdf("#1"), {0: "#1", 5: "#2"}) is None
+
+
+def test_a_square_page_is_not_turned(tmp_path):
+    path = tmp_path / "p.pdf"
+    c = canvas.Canvas(str(path), pagesize=(100 * mm, 100 * mm))
+    c.rect(5 * mm, 85 * mm, 40 * mm, 10 * mm, fill=1)  # wide, at the top
+    c.showPage()
+    c.save()
+
+    image = label_printing.rasterize_pdf(path, target_size_mm=(150, 100))[0]
+
+    left, top, right, bottom = Image.eval(image.convert("L"), lambda v: 255 - v).getbbox()
+    assert right - left > bottom - top
+
+
+def test_a_second_output_of_the_same_name_replaces_nothing(tmp_path):
+    first = pdf_processor.write_new_pdf(tmp_path / "labels.pdf", b"one")
+    second = pdf_processor.write_new_pdf(tmp_path / "labels.pdf", b"two")
+    assert (first.read_bytes(), second.read_bytes()) == (b"one", b"two")
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["labels.pdf", "labels_2.pdf"]
+
+
+def test_an_old_pdf_held_open_does_not_stop_the_qr_labels(tmp_path, monkeypatch):
+    stale = barcode_processor.barcode_pdf_path(tmp_path, "DHL")
+    stale.write_bytes(b"old")
+
+    def held(*_a, **_k):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(type(stale), "unlink", held)
+    outcome = barcode_processor.generate_list_labels(
+        _lines("#ABCDEFGHIJ-KLMNOPQRST-UVWXYZ"), tmp_path, "DHL", qr=True
+    )
+    assert outcome["stale_pdf"] is True and outcome["qr_pdf"]

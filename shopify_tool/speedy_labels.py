@@ -24,7 +24,7 @@ from shopify_tool.pdf_processor import (
     InvalidPDFError,
     check_strips,
     create_reference_overlay,
-    write_pdf,
+    write_new_pdf,
 )
 
 logger = logging.getLogger(__name__)
@@ -35,14 +35,6 @@ WAYBILL_RE = re.compile(r"([0-9]+)\s*от\s*([0-9]+)\s*на\s*([0-9](?: ?[0-9]){
 
 def normalise_ref(raw: str) -> str:
     return raw if raw.startswith("#") else "#" + raw
-
-
-def _next_output_path(out_dir: Path) -> Path:
-    stamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
-    path, n = out_dir / f"speedy_{stamp}_processed.pdf", 2
-    while path.exists():
-        path, n = out_dir / f"speedy_{stamp}_processed_{n}.pdf", n + 1
-    return path
 
 
 def process_speedy_labels(
@@ -117,8 +109,8 @@ def process_speedy_labels(
     out_dir.mkdir(parents=True, exist_ok=True)
     if progress_callback:
         progress_callback(total, total, SAVING)
-    out_path = _next_output_path(out_dir)
-    write_pdf(out_path, made.getvalue())
+    stamp = datetime.now().astimezone().strftime("%Y%m%d_%H%M%S")
+    out_path = write_new_pdf(out_dir / f"speedy_{stamp}_processed.pdf", made.getvalue())
 
     return {
         "mode": "speedy",

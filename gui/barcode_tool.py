@@ -293,7 +293,9 @@ class BarcodeTool(QObject):
             self._lists = [
                 replace(
                     entry,
-                    has_labels=entry.has_labels or bool(outcome["pdf"]),
+                    has_labels=bool(outcome["pdf"])
+                    # No barcode fit: the old PDF was removed, unless that failed.
+                    or (entry.has_labels and (outcome["stale_pdf"] or not outcome["too_long"])),
                     has_qr=entry.has_qr or bool(outcome["qr_pdf"]),
                 )
                 if entry.name == name
@@ -320,9 +322,13 @@ class BarcodeTool(QObject):
     def _on_error(self, error_info) -> None:
         _exctype, value, _traceback_str = error_info
         logger.error("Barcode generation failed", exc_info=value)
-        show_error(
-            self._host, _("The barcode PDF wasn't created"), _("Details are in Logs.")
-        )
+        if isinstance(value.__cause__, OSError):
+            what_to_do = _(
+                "Close the label PDF if it is open, check the server connection, then try again."
+            )
+        else:
+            what_to_do = _("Details are in Logs.")
+        show_error(self._host, _("The barcode PDF wasn't created"), what_to_do)
 
     def _on_finished(self) -> None:
         self._run = None

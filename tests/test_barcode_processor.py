@@ -335,6 +335,7 @@ class TestGenerateListLabels:
             "unreadable": [],
             "qr_unreadable": [],
             "unchecked": False,
+            "stale_pdf": False,
         }
         assert len(pypdf.PdfReader(outcome["pdf"]).pages) == 2
         assert said == ["Writing 2 barcode labels…", "Checking 2 labels…"]
