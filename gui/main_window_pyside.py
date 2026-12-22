@@ -442,6 +442,7 @@ class MainWindow(QMainWindow):
         setup.folderRequested.connect(lambda kind: self.file_handler.select_folder(kind))
         setup.clearRequested.connect(lambda kind: self.file_handler.clear_file(kind))
         setup.fixRequested.connect(self._fix_file_problem)
+        setup.warningsAccepted.connect(lambda kind: getattr(self, f"{kind}_slot").acknowledge())
         setup.memoryToggled.connect(self._on_inventory_memory_toggled)
         setup.strategyChosen.connect(self._on_analysis_mode_changed)
         setup.runRequested.connect(lambda: self.run_analysis_button.click())

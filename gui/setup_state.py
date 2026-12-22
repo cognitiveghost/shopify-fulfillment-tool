@@ -13,6 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from shared.i18n import N_, _, month_abbr
+from shopify_tool import preflight
 from shopify_tool.core import ANALYSIS_STEPS
 
 FILE_HEADER = {
@@ -37,6 +38,79 @@ _DELIMITERS = {
 }
 _STRATEGY = {"multi_first": N_("Multi-item first"), "fifo": N_("Oldest first")}
 _DASH = "—"
+
+
+def _rows_text(finding) -> str:
+    shown = ", ".join(str(r) for r in finding.rows)
+    return shown + (", …" if finding.count > len(finding.rows) else "")
+
+
+def finding_problem(finding) -> tuple[str, str, str]:
+    """(title, text, fix page) for a finding that stops the run."""
+    code = finding.code
+    if code == preflight.EMPTY_FILE:
+        return (
+            _("The orders file has no orders"),
+            _("It has a header row and nothing under it. Export the orders again."),
+            "",
+        )
+    if code == preflight.DUPLICATE_COLUMNS:
+        return (
+            _("Repeated column headers"),
+            _(
+                "These columns appear more than once, or are mapped to the same field: {columns}.",
+                columns=", ".join(f"“{c}”" for c in finding.columns),
+            ),
+            MAPPING_PAGE["orders"],
+        )
+    if code == preflight.NO_ORDER_NUMBERS:
+        return (
+            _("No order numbers"),
+            _(
+                "Every order number in the file is empty. Check that the right column is mapped to the order number."
+            ),
+            MAPPING_PAGE["orders"],
+        )
+    return (
+        _("This looks like the stock file"),
+        _(
+            "It has the stock columns and no order number column. Load it as the stock file, and pick the orders export here."
+        ),
+        "",
+    )
+
+
+def finding_line(finding) -> str:
+    """One sentence for a finding that only warns."""
+    code, count = finding.code, finding.count
+    rows = _rows_text(finding)
+    if code == preflight.BAD_QUANTITY:
+        return _(
+            "Lines with a quantity that is not a number: {count} (rows {rows})",
+            count=count,
+            rows=rows,
+        )
+    if code == preflight.NON_POSITIVE_QUANTITY:
+        return _(
+            "Lines with a quantity of zero or less: {count} (rows {rows})",
+            count=count,
+            rows=rows,
+        )
+    if code == preflight.EMPTY_ORDER_NUMBER:
+        return _(
+            "Lines with no order number: {count} (rows {rows})", count=count, rows=rows
+        )
+    if code == preflight.DUPLICATE_LINES:
+        return _(
+            "Lines that repeat an order and SKU already listed: {count} (rows {rows})",
+            count=count,
+            rows=rows,
+        )
+    if code == preflight.ALREADY_LOADED:
+        return _("An earlier session already used a file with exactly this content")
+    if code == preflight.STALE_EXPORT:
+        return _("This export is {hours} hours old", hours=count)
+    return _("No line has an order number and a quantity above zero")
 
 
 def _noop() -> None:
@@ -65,6 +139,13 @@ class FileSlot:
     problem: dict | None = None  # {"title", "text", "fix_page", "fix_label"}
     missing_columns: list = field(default_factory=list)
     present_columns: list = field(default_factory=list)
+    findings: list = field(default_factory=list)  # warnings from the pre-flight check
+    acknowledged: bool = False  # "Continue anyway" pressed for these warnings
+
+    @property
+    def warnings_cleared(self) -> bool:
+        """Nothing to look at, or it was looked at and the person went on."""
+        return not self.findings or self.acknowledged
 
     def _reset(self, path) -> None:
         self.path = Path(path) if path is not None else None
@@ -79,6 +160,8 @@ class FileSlot:
         self.problem = None
         self.missing_columns = []
         self.present_columns = []
+        self.findings = []
+        self.acknowledged = False
 
     def set_loaded(
         self, path, *, rows=None, keys=None, delimiter="", parts=(), note="", name=""
@@ -94,6 +177,17 @@ class FileSlot:
         if name:
             self.name = name
         self.on_change()
+
+    def set_warnings(self, findings) -> None:
+        """The file loaded, but the check found things the person should see."""
+        self.findings = list(findings)
+        self.acknowledged = False
+        self.on_change()
+
+    def acknowledge(self) -> None:
+        if self.findings and not self.acknowledged:
+            self.acknowledged = True
+            self.on_change()
 
     def set_invalid(
         self, path, missing, present, names=None, *, rows=None, delimiter=""
@@ -222,6 +316,9 @@ def _card(slot: FileSlot, covered: bool) -> dict:
             "note": "",
             "stats": [],
             "problem": {},
+            "warnings": [],
+            "needs_ack": False,
+            "ack_label": "",
         }
     delimiter = _(_DELIMITERS.get(slot.delimiter, slot.delimiter))
     problem = slot.problem or {}
@@ -243,6 +340,9 @@ def _card(slot: FileSlot, covered: bool) -> dict:
             if problem
             else {}
         ),
+        "warnings": [finding_line(f) for f in slot.findings],
+        "needs_ack": bool(slot.findings) and not slot.acknowledged,
+        "ack_label": _("Continue anyway"),
     }
 
 
@@ -282,7 +382,8 @@ def setup_state(
     stock_problem = stock.path is not None and not stock.is_valid
     memory_covers = memory.on and memory.skus > 0 and stock.path is None
     stock_ok = stock.is_valid or memory_covers
-    ready = orders.is_valid and stock_ok
+    unchecked = orders.is_valid and not orders.warnings_cleared
+    ready = orders.is_valid and stock_ok and not unchecked
     analysed = session is not None and session.analysed is not None
 
     order_count, line_count = _num(orders.keys), _num(orders.rows)
@@ -304,6 +405,8 @@ def setup_state(
             stock=stock_phrase,
             strategy=strategy_words,
         )
+    elif unchecked:
+        headline = _("The orders file has warnings to look at before this can run")
     elif orders.is_valid:
         headline = _(
             "{orders} orders, {lines} lines, waiting for the stock file",
@@ -347,6 +450,8 @@ def setup_state(
         reason = _("Fix the orders file to run.")
     elif stock_problem:
         reason = _("Fix the stock file to run.")
+    elif unchecked:
+        reason = _("Read the orders file's warnings, then press Continue anyway.")
     elif not orders.is_valid and not stock_ok:
         reason = _("Load the orders and stock files to run.")
     elif not orders.is_valid:

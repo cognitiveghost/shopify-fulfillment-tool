@@ -120,6 +120,13 @@
 .file-card .banner { margin: 0 12px 12px; border-radius: var(--kit-radius); }
 .problem-title { font-weight: 700; color: var(--status-danger); }
 .file-card .banner .btn.link { align-self: flex-start; }
+.file-card .banner.warning {
+  background: var(--status-warning-bg);
+  border-color: var(--status-warning);
+}
+.banner.warning > .glyph { width: 18px; height: 18px; color: var(--status-warning); }
+.file-card .banner.warning .btn { align-self: flex-start; }
+.warning-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
 
 /* --- options ------------------------------------------------------------- */
 
