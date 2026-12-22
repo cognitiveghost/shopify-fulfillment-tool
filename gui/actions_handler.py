@@ -365,6 +365,7 @@ class ActionsHandler(QObject):
                 self._update_undo_button()
             # run_full_analysis just rewrote current_state.pkl; without this
             # the first edit after every analysis is refused as stale.
+            self.mw._unsaved_change = None  # the run replaced what was unsaved
             if self.mw.session_path:
                 try:
                     self.mw._state_stamp = session_state.state_stamp(self.mw.session_path)

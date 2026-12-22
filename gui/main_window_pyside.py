@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 from gui.actions_handler import ActionsHandler
 from gui.client_settings_dialog import ArchivedClientsDialog
-from gui.components import ConfirmDialog, show_error, toast
+from gui.components import ConfirmDialog, ErrorBanner, show_error, toast
 from gui.components.commandbar import BarState
 from gui.file_handler import FileHandler
 from gui.log_buffer import ACTIVITY, EXECUTION
@@ -1105,6 +1105,7 @@ class MainWindow(QMainWindow):
             return
         except Exception:
             logger.exception("Failed to save session state")
+            self._unsaved_change = str(self.session_path)
             show_error(
                 self,
                 _("Your last change wasn't saved"),
@@ -1112,6 +1113,13 @@ class MainWindow(QMainWindow):
                   "everything on screen. Details are in Logs."),
             )
             return
+
+        # The whole frame is on disk now, so it holds the change that failed.
+        if getattr(self, "_unsaved_change", None) == str(self.session_path):
+            self._unsaved_change = None
+            banner = ErrorBanner.for_window(self)
+            if banner is not None and banner.headline() == _("Your last change wasn't saved"):
+                banner.dismiss()
 
         # One snapshot for every job: they run later, on the queue's thread,
         # and never read the window.
@@ -1243,6 +1251,7 @@ class MainWindow(QMainWindow):
         # Before the read: a write landing between the two makes the next
         # save refuse needlessly, never overwrite (ADR 0011).
         self._state_stamp = session_state.state_stamp(session_path)
+        self._unsaved_change = None
 
         # Priority 1: Try loading from current_state.pkl
         pickle_error = None
@@ -1362,6 +1371,7 @@ class MainWindow(QMainWindow):
         self.analysis_stats = None
         self.lot_table = None
         self._state_stamp = None
+        self._unsaved_change = None
         self._list_fingerprints = {}
         self.orders_file_path = None
         self.stock_file_path = None
@@ -1438,6 +1448,7 @@ class MainWindow(QMainWindow):
             if session_info:
                 self._restore_session_inputs(session_path)
                 self._state_stamp = scratch._state_stamp
+                self._unsaved_change = None
 
                 if loaded:
                     self.analysis_results_df = scratch.analysis_results_df

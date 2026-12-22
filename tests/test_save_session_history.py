@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pandas as pd
 
+from gui import main_window_pyside
 from gui.main_window_pyside import MainWindow
 from shared.atomic_write import atomic_write_json
 from shopify_tool import fulfillment_history
@@ -86,3 +87,31 @@ def test_save_session_state_survives_history_failure(tmp_path, monkeypatch):
     mw = _mw(tmp_path, _df("Fulfillable"))
     MainWindow.save_session_state(mw)
     assert (Path(mw.session_path) / "analysis" / "current_state.pkl").exists()
+
+
+def test_a_later_save_clears_the_not_saved_warning(tmp_path, monkeypatch):
+    banner = Mock()
+    monkeypatch.setattr(main_window_pyside.ErrorBanner, "for_window", lambda _w: banner)
+    monkeypatch.setattr(
+        main_window_pyside, "show_error",
+        lambda _w, headline, _todo: banner.headline.configure_mock(return_value=headline),
+    )
+    save = main_window_pyside.session_state.save_state
+    monkeypatch.setattr(main_window_pyside.session_state, "save_state", Mock(side_effect=OSError))
+    mw = _mw(tmp_path, _df("Fulfillable"))
+    MainWindow.save_session_state(mw)
+    banner.dismiss.assert_not_called()
+
+    monkeypatch.setattr(main_window_pyside.session_state, "save_state", save)
+    MainWindow.save_session_state(mw)
+    banner.dismiss.assert_called_once()
+
+
+def test_a_save_leaves_any_other_warning_up(tmp_path, monkeypatch):
+    banner = Mock()
+    banner.headline.return_value = "Another PC changed this session"
+    monkeypatch.setattr(main_window_pyside.ErrorBanner, "for_window", lambda _w: banner)
+    mw = _mw(tmp_path, _df("Fulfillable"))
+    mw._unsaved_change = mw.session_path
+    MainWindow.save_session_state(mw)
+    banner.dismiss.assert_not_called()
