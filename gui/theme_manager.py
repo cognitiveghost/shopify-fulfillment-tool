@@ -304,4 +304,13 @@ def density_stylesheet() -> str:
             padding: {profile.padding_v}px {profile.padding_h}px;
             font-size: {type_style("body").size_pt}pt;
         }}
+        /* shared/theme.py's focus padding gives back 1px of 6/12. Against this
+           tighter box it is too wide and cuts the label, so give it back here. */
+        QPushButton:focus, QPushButton[role="secondary"]:focus,
+        QPushButton[role="danger"]:focus {{
+            padding: {profile.padding_v - 1}px {profile.padding_h - 1}px;
+        }}
+        QPushButton[role="ghost"]:focus {{
+            padding: {profile.padding_v - 2}px {profile.padding_h - 2}px;
+        }}
     """
