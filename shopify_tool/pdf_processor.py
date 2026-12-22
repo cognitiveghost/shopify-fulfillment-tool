@@ -710,7 +710,7 @@ def reference_sort_key(ref) -> tuple:
 
 def _ref_list(refs, cap=5):
     shown = ", ".join(refs[:cap])
-    return shown + (f" (+{len(refs) - cap} more)" if len(refs) > cap else "")
+    return shown + (_(" and {more} more", more=len(refs) - cap) if len(refs) > cap else "")
 
 
 def check_warning(result) -> list[str]:
