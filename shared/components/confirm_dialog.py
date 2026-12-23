@@ -33,6 +33,8 @@ class ConfirmDialog(QDialog):
         super().__init__(parent)
         self.setWindowTitle(title)
         self.setModal(True)
+        # Narrower, and Windows cuts the title in the title bar.
+        self.setMinimumWidth(400)
 
         layout = QVBoxLayout(self)
         # Fonts are baked here rather than re-run on a theme change: a modal

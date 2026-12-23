@@ -10,6 +10,7 @@ from shopify_tool.csv_utils import normalize_sku, order_number_sort_key, order_t
 from shopify_tool.stock_ledger import (
     FULFILLABLE,
     NOT_FULFILLABLE,
+    bad_quantity_skus,
     drawing_rows,
     is_fulfillable,
     shortfall,
@@ -693,9 +694,14 @@ def _simulate_stock_allocation(
     # not be silently treated as needing zero units -- groupby.sum() skips
     # NaN, so an order whose only line item is invalid would otherwise look
     # like a legitimate zero-quantity order and get marked Fulfillable.
-    # A negative quantity is as invalid: drawing it would add stock.
+    # A negative quantity is as invalid: drawing it would add stock. So is a
+    # fraction: the lists and the stock export would each round it their own way.
     invalid_qty_rows = orders_for_simulation[
-        (orders_for_simulation["Quantity"].isna() | (orders_for_simulation["Quantity"] < 0))
+        (
+            orders_for_simulation["Quantity"].isna()
+            | (orders_for_simulation["Quantity"] < 0)
+            | (orders_for_simulation["Quantity"] % 1 > 0)
+        )
         & ~orders_for_simulation["Order_Number"].isin(held_orders)
     ]
     invalid_qty_by_order: dict[str, list[str]] = (
@@ -1736,6 +1742,14 @@ def toggle_order_fulfillment(df, order_number):
     if is_fulfillable(df, order_number):
         new_status = NOT_FULFILLABLE
     else:
+        invalid = bad_quantity_skus(df, order_number)
+        if invalid:
+            return (
+                False,
+                "Cannot force fulfill. Missing or invalid quantity for SKUs: "
+                + ", ".join(map(str, invalid)),
+                df,
+            )
         lacking = shortfall(df, order_number)
         if lacking:
             return (

@@ -13,7 +13,9 @@ APP_BG = ROOT / "locales" / "bg.json"
 
 SHARED_PY = [p for p in c.files(ROOT / "shared", "*.py") if p.name != "i18n_check.py"]
 APP_PY = c.files(ROOT / "gui", "*.py") + [ROOT / "gui_main.py"] + [
-    ROOT / "shopify_tool" / name for name in ("core.py", "barcode_processor.py", "pdf_processor.py")
+    ROOT / "shopify_tool" / name for name in (
+        "core.py", "barcode_processor.py", "pdf_processor.py", "profile_manager.py", "undo_manager.py",
+    )
 ]
 APP_HTML = c.files(ROOT / "gui" / "web", "*.html")
 APP_JS = c.files(ROOT / "gui" / "web", "*.js")

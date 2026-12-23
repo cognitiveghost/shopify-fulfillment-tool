@@ -243,7 +243,9 @@ class SettingsWindow(QDialog):
             self.config_data["set_decoders"] = {}
 
         self.setWindowTitle(_("Client settings · {client_id}", client_id=self.client_id))
-        self.setMinimumSize(1100, 600)
+        # Never larger than the screen: at 125% a 1366x768 one has about 1090x580.
+        available = (parent.screen() if parent else QApplication.primaryScreen()).availableGeometry()
+        self.setMinimumSize(min(1100, available.width() - 40), min(600, available.height() - 80))
         self.setModal(True)
         self.setWindowFlags(self.windowFlags() | Qt.WindowMaximizeButtonHint)
 

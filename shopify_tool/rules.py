@@ -1266,7 +1266,17 @@ class RuleEngine:
                     import numpy as np
                     result = val1 / val2.replace(0, np.nan)
 
-                df.loc[matches, target] = result
+                if target == "Quantity":
+                    # A line can't ship less than nothing or part of a unit:
+                    # such a result leaves the line as ordered.
+                    refused = result.notna() & ((result < 0) | (result % 1 > 0))
+                    if refused.any():
+                        logger.warning(
+                            f"[RULE ENGINE] CALCULATE left {int(refused.sum())} quantities as "
+                            "ordered: the result was negative or not a whole number"
+                        )
+                        result = result[~refused]
+                df.loc[result.index, target] = result
                 valid = result.notna().sum()
                 logger.info(f"[RULE ENGINE] CALCULATE {operation}: {field1}, {field2} -> {target} ({valid}/{matches.sum()} valid)")
 

@@ -39,7 +39,7 @@ from .tag_manager import parse_tags
 
 SYSTEM_TAGS = ["Repeat", "Priority", "Error"]
 
-HISTORY_WARNING = (
+HISTORY_WARNING = N_(
     "Fulfillment history couldn't be read, so this run didn't check or record repeats. "
     "Fix or restore fulfillment_history.csv in the client folder. Details are in Logs."
 )
@@ -398,6 +398,19 @@ def validate_csv_headers(file_path, required_columns, delimiter=","):
             f"Unexpected error validating CSV headers for {file_path}",
         )
         return False, [f"An unexpected error occurred: {e}"]
+
+
+def is_utf8_text(file_path) -> bool:
+    """False only when the file can be read and is not UTF-8 (cp1251 from Excel, say)."""
+    try:
+        with open(file_path, encoding="utf-8-sig") as handle:
+            while handle.read(1 << 20):
+                pass
+    except UnicodeDecodeError:
+        return False
+    except OSError:
+        return True  # another problem, and the reader that follows names it
+    return True
 
 
 def read_csv_headers(file_path, delimiter=",") -> list[str]:
@@ -1351,7 +1364,9 @@ def _save_results_and_reports(
         output_file_path = os.path.join(output_dir_path, "fulfillment_analysis.xlsx")
 
     # Save Excel report with multiple sheets
-    with atomic_binary(output_file_path) as handle, pd.ExcelWriter(handle, engine="xlsxwriter") as writer:
+    with atomic_binary(output_file_path) as handle, pd.ExcelWriter(
+        handle, engine="xlsxwriter", engine_kwargs={"options": {"strings_to_formulas": False}}
+    ) as writer:
         final_df.to_excel(writer, sheet_name="fulfillment_analysis", index=False)
         summary_present_df.to_excel(writer, sheet_name="Summary_Present", index=False)
 
@@ -1389,6 +1404,14 @@ def _save_results_and_reports(
     # so a build error fails the run and leaves the previous run's files in place.
     if use_session_mode and analysis_data is None:
         analysis_data = _create_analysis_data_for_packing(final_df)
+
+    # From here to the end the run writes several files. The mark stays when the
+    # app is killed part way, and opening the session then says so.
+    if use_session_mode:
+        try:
+            session_manager.update_session_info(working_path, {"analysis_saving": True})
+        except Exception:
+            logger.warning("Could not mark the analysis as being saved", exc_info=True)
 
     # Record this session's orders in fulfillment history. Before the stats
     # file is written, so it carries any warning.
@@ -1547,6 +1570,12 @@ def _save_results_and_reports(
         except Exception as e:
             logger.warning(f"Failed to save inventory memory: {e}")
             stats["memory_warning"] = MEMORY_WARNING
+
+    if use_session_mode and not stats.get("export_unsaved"):
+        try:
+            session_manager.update_session_info(working_path, {"analysis_saving": False})
+        except Exception:
+            logger.warning("Could not clear the analysis-being-saved mark", exc_info=True)
 
     # Return appropriate path based on mode
     if use_session_mode:

@@ -695,7 +695,9 @@ class CommandBar(QWidget):
     def set_client_loading(self, loading: bool, name: str = "") -> None:
         """While a client's settings load: no session can be started or opened."""
         self._client_loading = loading
-        self.loading_label.setText(_("Loading {name}…", name=name) if loading else "")
+        # A very long client name widened the window past the screen.
+        short = name if len(name) <= 40 else name[:39] + "…"
+        self.loading_label.setText(_("Loading {name}…", name=short) if loading else "")
         self.loading_label.setVisible(loading)
         self._refresh()
 

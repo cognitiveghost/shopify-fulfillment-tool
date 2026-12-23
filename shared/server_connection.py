@@ -259,7 +259,9 @@ def prompt_for_recovery_path(parent, attempted_path: str, org: str) -> bool:
     (caller should retry building ProfileManager), False if Exit (caller
     exits as before).
     """
-    dialog = QDialog(parent)
+    # Over a window that isn't showing, Windows gives a dialog no taskbar button.
+    dialog = QDialog(parent if parent is not None and parent.isVisible() else None)
+    dialog.setWindowFlag(Qt.WindowType.Window)
     dialog.setWindowTitle(_("Cannot Connect to Server"))
     dialog.setMinimumWidth(480)
 

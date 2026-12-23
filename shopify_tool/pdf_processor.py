@@ -23,10 +23,13 @@ from pathlib import Path
 import pikepdf
 from pypdf import PdfReader
 from reportlab.graphics.barcode import code128
+from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.pdfmetrics import stringWidth
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
 from shared.atomic_write import replace_with_retry
+from shared.fonts import FONTS_DIR
 from shared.i18n import _, _n
 from shopify_tool.label_check import unreadable_pages
 from shopify_tool.label_printing import PDFIUM_LOCK, PRINT_DPI
@@ -824,6 +827,27 @@ def reference_fits(ref: str, page_width: float) -> bool:
     return _strip_dots(ref, page_width)[0] >= 2
 
 
+def _text_only_overlay(text: str, page_width: float, page_height: float) -> BytesIO:
+    """The strip for a reference Code-128 can't carry (Cyrillic): the text alone.
+
+    Helvetica has no Cyrillic and printed black boxes, so this one uses Inter.
+    """
+    if "Inter-Bold" not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont("Inter-Bold", str(FONTS_DIR / "Inter-Bold.ttf")))
+    strip = STRIP_MM * MM
+    size = min(_REF_SIZE, _REF_SIZE * (page_width - 2 * _REF_MARGIN) / stringWidth(text, "Inter-Bold", _REF_SIZE))
+    buf = BytesIO()
+    c = canvas.Canvas(buf, pagesize=(page_width, page_height))
+    c.setLineWidth(0.8)
+    c.line(4, strip - 1.5, page_width - 4, strip - 1.5)
+    c.setFont("Inter-Bold", size)
+    c.drawCentredString(page_width / 2, (strip - 1.5) / 2 - size * 0.35, text)
+    c.showPage()
+    c.save()
+    buf.seek(0)
+    return buf
+
+
 def create_reference_overlay(reference_number: str, page_width: float, page_height: float) -> BytesIO:
     """One-page PDF of the label size with only the bottom strip drawn.
 
@@ -832,6 +856,8 @@ def create_reference_overlay(reference_number: str, page_width: float, page_heig
     written as text only, and the read-back check reports it.
     """
     strip = STRIP_MM * MM
+    if not reference_number.isascii():
+        return _text_only_overlay(f"REF: {reference_number}", page_width, page_height)
     dot = 72 / PRINT_DPI
     text = f"REF: {reference_number}"
     text_w = stringWidth(text, _REF_FONT, _REF_SIZE)

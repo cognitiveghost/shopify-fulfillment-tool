@@ -121,6 +121,14 @@ class FileHandler:
 
         setattr(self.mw, f"{kind}_file_path", path)
         self.log.info(f"{kind} file selected: {path}")
+        if not core.is_utf8_text(path):
+            self._fail(
+                kind,
+                path,
+                _(_UNREADABLE_TITLE[kind]),
+                _("It isn't saved as UTF-8. Save it as CSV UTF-8, then replace it."),
+            )
+            return
         if kind == "orders":
             # For column discovery in Client settings; a failure here must not
             # fail the load.

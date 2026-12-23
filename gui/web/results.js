@@ -455,6 +455,12 @@ function renderExport() {
 function renderStates() {
   const none = state.records.length === 0;
   const noMatch = !none && state.view.length === 0;
+  // A run that has been emptied by removals is not one that never ran.
+  const emptied = none && Boolean(state.bridge && state.bridge.analysed);
+  els.emptyTitle.textContent = emptied ? t("No orders left") : t("Nothing analysed yet");
+  els.emptyText.textContent = emptied
+    ? t("Every order was removed from this run. Undo brings back the last removal.")
+    : t("Load the orders and stock files in Setup, then run the analysis. Every order it finds lands here.");
   els.empty.hidden = !none;
   els.noMatch.hidden = !noMatch;
   if (noMatch) els.noMatchText.textContent = filterSentence();
@@ -975,7 +981,7 @@ function bind() {
     chipRow: "chiprow", viewsButton: "views-button", viewsMenu: "views-menu", saveView: "save-view",
     clearAll: "clear-all", count: "count", screenMenu: "screen-menu", exportBtn: "export",
     tableArea: "table-area", table: "table", scroller: "scroller", header: "header", rows: "rows",
-    empty: "results-empty", noMatch: "results-no-match", noMatchClear: "no-match-clear", noMatchText: "no-match-text",
+    empty: "results-empty", emptyTitle: "empty-title", emptyText: "empty-text", noMatch: "results-no-match", noMatchClear: "no-match-clear", noMatchText: "no-match-text",
     themeVars: "theme-vars",
     columnsButton: "columns-button", pane: "pane", paneStrip: "pane-strip",
     paneShow: "pane-show", columnsPanel: "columns-panel",

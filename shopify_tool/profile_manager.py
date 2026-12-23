@@ -28,6 +28,7 @@ from typing import Any, ClassVar
 
 from shared.atomic_write import atomic_write_json
 from shared.file_lock import FileLockError, locked_file
+from shared.i18n import _
 from shared.logger import setup_logging
 from shared.server_connection import (
     is_test_build,
@@ -272,18 +273,18 @@ class ProfileManager:
                 If invalid: (False, "error description")
         """
         if not client_id:
-            return False, "Client ID cannot be empty"
+            return False, _("Client ID cannot be empty")
 
         if len(client_id) > 20:
-            return False, "Client ID too long (max 20 characters)"
+            return False, _("Client ID too long (max 20 characters)")
 
         if not re.match(r"^[A-Z0-9_]+$", client_id.upper()):
-            return False, "Client ID can only contain letters, numbers, and underscore"
+            return False, _("Client ID can only contain letters, numbers, and underscore")
 
         if client_id.upper().startswith("CLIENT_"):
             return (
                 False,
-                "Don't include 'CLIENT_' prefix, it will be added automatically",
+                _("Don't include 'CLIENT_' prefix, it will be added automatically"),
             )
 
         # Windows reserved names
@@ -302,7 +303,7 @@ class ProfileManager:
             "LPT4",
         ]
         if client_id.upper() in reserved:
-            return False, f"'{client_id}' is a reserved system name"
+            return False, _("'{client_id}' is a reserved system name", client_id=client_id)
 
         return True, ""
 

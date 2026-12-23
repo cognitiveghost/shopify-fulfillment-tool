@@ -1413,6 +1413,7 @@ class MainWindow(QMainWindow):
             _("Your last change wasn't saved"),
             _("This analysis wasn't saved"),
             _("The analysis finished with a problem"),
+            _("The analysis didn't finish"),
         ):
             banner.dismiss()
 
@@ -1559,8 +1560,19 @@ class MainWindow(QMainWindow):
                         role="info",
                     )
 
+                # An edit writes memory past this window's copy: without this
+                # Setup names the session of the last client load.
+                self.sync_inventory_memory()
                 # Update UI state
                 self.update_ui_state()
+
+                if session_info.get("analysis_saving"):
+                    show_error(
+                        self,
+                        _("This analysis wasn't saved"),
+                        _("The last run of this session was interrupted while it was "
+                          "saving. Run the analysis again."),
+                    )
 
         except Exception:
             logger.exception("Failed to load session")

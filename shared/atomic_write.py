@@ -58,7 +58,11 @@ def atomic_write_json(path, data, *, indent=2, ensure_ascii=False, retries=3, re
             # error, or close another thread's newly opened file.
             with os.fdopen(fd, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=indent, ensure_ascii=ensure_ascii)
-            replace_with_retry(tmp_path, path)
+            try:
+                replace_with_retry(tmp_path, path)
+            except PermissionError as e:
+                # Name the file someone has open, not the temp file.
+                raise PermissionError(e.errno, e.strerror, str(path)) from e
             return
         except Exception as e:
             last_exc = e

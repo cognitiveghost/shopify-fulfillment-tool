@@ -118,6 +118,7 @@ class ResultsBridge(PageBridge):
     """The results document's one channel object (Bundles 11 and 12)."""
 
     ordersChanged = Signal()
+    analysedChanged = Signal()
     summaryChanged = Signal()
     exportEnabledChanged = Signal()
     columnsChanged = Signal()
@@ -165,6 +166,7 @@ class ResultsBridge(PageBridge):
         self._orders: list = []
         self._summary: dict = {}
         self._export_enabled = False
+        self._analysed = False
         self._selection: list[str] = []
         self._columns: dict = {**normalize_column_settings(None), "extras": []}
         self._tag_categories: dict = {}
@@ -200,6 +202,12 @@ class ResultsBridge(PageBridge):
         return self._orders
 
     orders = Property("QVariantList", _get_orders, notify=ordersChanged)
+
+    def _get_analysed(self) -> bool:
+        return self._analysed
+
+    # True with no orders too: a run emptied by removals is not one that never ran.
+    analysed = Property(bool, _get_analysed, notify=analysedChanged)
 
     def _get_summary(self) -> dict:
         return self._summary
@@ -412,6 +420,8 @@ class ResultsBridge(PageBridge):
         if extras != self._columns["extras"]:
             self._columns = {**self._columns, "extras": extras}
             self.columnsChanged.emit()
+        self._analysed = df is not None and "Order_Number" in df.columns
+        self.analysedChanged.emit()
         self.summaryChanged.emit()
         self.ordersChanged.emit()
 
