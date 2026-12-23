@@ -14,6 +14,7 @@ from gui.tools_state import barcode_run_warning
 from shared.i18n import N_, _, _n
 from shopify_tool import report_jobs
 from shopify_tool.barcode_processor import (
+    barcode_pdf_path,
     barcodes_dir,
     generate_list_labels,
     packing_list_orders,
@@ -165,18 +166,26 @@ def panel_payload(panel: ExportPanel, df, busy: bool) -> dict:
     for kind, configs in ((LISTS, panel.lists), (STOCK, panel.stock)):
         rows = []
         for index, config in enumerate(configs):
-            taken = apply_report_filters(ready, config.get("filters", []))
-            written = exclude_skus(taken, config.get("exclude_skus")) if kind == LISTS else taken
             ticked = (kind, index) in panel.ticked
-            if ticked and kind == LISTS:
-                filtered.append((taken, written))
-            count = len(_keys(written))
+            # One config the filters choke on must not cost the panel the others.
+            try:
+                taken = apply_report_filters(ready, config.get("filters", []))
+                written = exclude_skus(taken, config.get("exclude_skus")) if kind == LISTS else taken
+                count = len(_keys(written))
+                orders = _n("{count} order", "{count} orders", count, count=count)
+                words = filter_words(config.get("filters"))
+            except Exception:
+                logger.exception("Could not count the report %s", config.get("name"))
+                orders, words = "", _("Count unavailable")
+            else:
+                if ticked and kind == LISTS:
+                    filtered.append((taken, written))
             rows.append(
                 {
                     "index": index,
                     "name": str(config.get("name") or _("Unnamed Report")),
-                    "words": filter_words(config.get("filters")),
-                    "orders": _n("{count} order", "{count} orders", count, count=count),
+                    "words": words,
+                    "orders": orders,
                     "ticked": ticked,
                 }
             )
@@ -204,22 +213,24 @@ def export_with_labels(batch, session_path, analysis_df, tag_categories, session
     outcomes = report_jobs.generate_reports(
         batch, session_path, analysis_df, tag_categories, session_id, session_manager
     )
-    labels = {}
+    labels = {}  # by the list's file: two reports may share a name
     base = fulfillable_only(analysis_df)
     for outcome in outcomes:
         if outcome.report_type != LISTS or outcome.failed or outcome.removed_empty:
             continue
+        stem = Path(outcome.output_file).stem
         try:
             listed = packing_list_orders(Path(outcome.output_file))
             rows = base[base["Order_Number"].map(order_text).isin(listed)].copy()
-            stem = Path(outcome.output_file).stem
-            labels[outcome.name] = generate_list_labels(rows, barcodes_dir(session_path, stem), stem)
-        except PermissionError as error:
-            logger.exception("Barcode labels for %s are held open", outcome.name)
-            labels[outcome.name] = {"error": Path(error.filename).name if error.filename else ""}
-        except Exception:
+            labels[outcome.output_file] = generate_list_labels(rows, barcodes_dir(session_path, stem), stem)
+        except Exception as error:
             logger.exception("Barcode labels for %s failed", outcome.name)
-            labels[outcome.name] = {"error": ""}
+            # The renderer wraps what went wrong; a held file is its cause.
+            cause = error if isinstance(error, PermissionError) else error.__cause__
+            held = ""
+            if isinstance(cause, PermissionError):
+                held = Path(cause.filename or barcode_pdf_path(barcodes_dir(session_path, stem), stem)).name
+            labels[outcome.output_file] = {"error": held}
     return outcomes, labels
 
 
@@ -242,7 +253,7 @@ def result_rows(outcomes, labels: dict) -> list:
                 text += f" + {Path(outcome.packaging_file).name}"
         rows.append({"name": outcome.name, "ok": not outcome.failed, "text": text})
 
-        made = labels.get(outcome.name)
+        made = labels.get(outcome.output_file) if outcome.report_type == LISTS else None
         if made is None:
             continue
         if "error" in made:

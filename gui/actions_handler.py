@@ -71,6 +71,7 @@ class ActionsHandler(QObject):
         self._reports_worker = None
         self._export = None  # the open export panel, export_state.ExportPanel
         self._export_running = None  # the panel whose job is running
+        self._export_session = None  # the session that job writes into
         # Set by Cancel on the UI thread, read by the run at each step.
         self._cancel = threading.Event()
         self.analysis_progress.connect(self._on_analysis_progress)
@@ -741,8 +742,12 @@ class ActionsHandler(QObject):
             self.close_export()
             return
         self.mw.results_bridge.set_export_panel(
-            export_state.panel_payload(panel, df, self._reports_worker is not None)
+            export_state.panel_payload(panel, df, self._export_busy())
         )
+
+    def _export_busy(self) -> bool:
+        """A report job or an analysis run: either way the files must wait."""
+        return self._reports_worker is not None or bool(getattr(self.mw, "_analysis_running", False))
 
     def close_export(self) -> None:
         if self._export is None:
@@ -772,12 +777,11 @@ class ActionsHandler(QObject):
     def run_export(self) -> None:
         """Export what is ticked."""
         panel = self._export
-        if panel is None or self._reports_worker is not None:
+        if panel is None or self._export_busy():
             return
         batch = panel.batch()
         if not batch:
             return
-        panel.results = []
         self._remember_setting("export_labels", panel.labels, False)
         labels = panel.labels and any(c["report_type"] == export_state.LISTS for c in batch)
         self._generate_reports(batch, panel.session_path, with_labels=labels)
@@ -793,7 +797,7 @@ class ActionsHandler(QObject):
         # Again here: another PC may have held an order while the panel was open.
         if self._refuse_stale_export():
             return
-        if self._reports_worker is not None:
+        if self._export_busy():
             self._results_toast(_("Reports are still being generated"))
             return
 
@@ -809,6 +813,9 @@ class ActionsHandler(QObject):
         worker.signals.finished.connect(self._on_reports_finished)
         self._reports_worker = worker
         self._export_running = self._export
+        self._export_session = session_path
+        if self._export is not None:
+            self._export.results = []
         self.mw.threadpool.start(worker)
         self.refresh_export()
 
@@ -819,7 +826,14 @@ class ActionsHandler(QObject):
         in_panel = panel is not None and panel is self._export_running
         if in_panel:
             panel.results = export_state.result_rows(outcomes, labels)
-        self._on_reports_generated(outcomes, quiet=in_panel)
+        # Quiet only while the panel is in front of the operator.
+        quiet = in_panel and self.mw.main_tabs.currentIndex() == 1
+        # The job can outlast its session: what it wrote says nothing about another one.
+        same = str(self.mw.session_path) == str(self._export_session)
+        self._on_reports_generated(outcomes, quiet=quiet, record=same)
+        if same:
+            # An edit made while the files were written found no fingerprint to compare.
+            self.mw._withdraw_out_of_date_lists()
 
     def _remember_setting(self, key: str, value, default) -> None:
         """Keep one of the panel's choices for the client's next export.
@@ -859,7 +873,7 @@ class ActionsHandler(QObject):
         self.log.info(f"Generating {report_config.get('report_type')}: {report_name}")
         self.mw.log_activity("Report", f"Generating report: {report_name}")
 
-    def _on_reports_generated(self, outcomes, quiet=False) -> None:
+    def _on_reports_generated(self, outcomes, quiet=False, record=True) -> None:
         """Announce a batch's results, on the GUI thread.
 
         `quiet` when the export panel lists them itself: no toasts or dialogs.
@@ -899,7 +913,7 @@ class ActionsHandler(QObject):
             self.mw.log_activity("Report", f"Generated: {outcome.name}")
             wrote_packing_list |= outcome.report_type == "packing_lists"
             # What the list was written from, so an edit can tell it is out of date (AUDIT-10-4).
-            fingerprints = getattr(self.mw, "_list_fingerprints", None)
+            fingerprints = getattr(self.mw, "_list_fingerprints", None) if record else None
             if fingerprints is not None and outcome.report_type == "packing_lists" and outcome.output_file:
                 stem = Path(outcome.output_file).stem
                 if outcome.removed_empty:

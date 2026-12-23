@@ -878,6 +878,8 @@ class UIManager:
 
         if hasattr(self.mw, "results_bridge"):
             self.set_export_enabled(not is_busy and is_data_loaded)
+        if hasattr(self.mw, "actions_handler"):
+            self.mw.actions_handler.refresh_export()  # its Export waits too
 
         self.log.debug(
             f"UI busy state set to: {is_busy}, data_loaded: {is_data_loaded}"

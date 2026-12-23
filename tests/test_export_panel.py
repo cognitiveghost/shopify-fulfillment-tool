@@ -101,8 +101,8 @@ def test_labels_are_made_only_for_lists_that_were_written(tmp_path):
         tmp_path, _df(), {}, "s", None,
     )
     assert [o.failed for o in outcomes] == [False, True]
-    assert list(labels) == ["DHL"]
-    assert Path(labels["DHL"]["pdf"]).exists()
+    assert [Path(k).stem for k in labels] == ["DHL"]
+    assert Path(next(iter(labels.values()))["pdf"]).exists()
 
 
 def test_failing_labels_leave_the_list_written(tmp_path, monkeypatch):
@@ -233,6 +233,46 @@ def test_the_report_job_is_looked_up_when_run(exporting, qtbot, monkeypatch):
     window.actions_handler.open_export_panel()
     window.actions_handler.run_export()
     qtbot.waitUntil(lambda: bool(seen), timeout=10000)
+
+
+def test_one_broken_filter_does_not_cost_the_others():
+    broken = {"name": "OLD", "filters": [{"field": "SKU", "operator": "in", "value": ["A", "B"]}]}
+    data = panel_payload(_panel([broken, DHL]), _df(), busy=False)
+    assert [r["words"] for r in data["lists"]] == ["Count unavailable", "Courier is DHL"]
+    assert data["enabled"]
+
+
+def test_an_analysis_run_holds_the_export_back(exporting):
+    window, _ = exporting
+    handler = window.actions_handler
+    handler.open_export_panel()
+    window._analysis_running = True
+    window.ui_manager.set_ui_busy(True)
+    assert _shown(window)["enabled"] is False
+    handler.run_export()
+    assert handler._reports_worker is None
+    window._analysis_running = False
+
+
+def test_a_hold_made_during_the_export_withdraws_the_list(exporting, qtbot):
+    window, path = exporting
+    handler = window.actions_handler
+    handler.open_export_panel()
+    handler.run_export()
+    window.analysis_results_df.loc[0, "Order_Fulfillment_Status"] = "Not Fulfillable"
+    qtbot.waitUntil(lambda: handler._reports_worker is None, timeout=30000)
+    qtbot.waitUntil(lambda: not (path / "packing_lists" / "DHL.json").exists(), timeout=10000)
+
+
+def test_a_job_that_outlasts_its_session_records_nothing_in_another(exporting, qtbot):
+    window, _ = exporting
+    handler = window.actions_handler
+    handler.open_export_panel()
+    handler.run_export()
+    window.session_path = "elsewhere"
+    window._list_fingerprints = {}
+    qtbot.waitUntil(lambda: handler._reports_worker is None, timeout=30000)
+    assert window._list_fingerprints == {}
 
 
 # --- the page ---------------------------------------------------------------

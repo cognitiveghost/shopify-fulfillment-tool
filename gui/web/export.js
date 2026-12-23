@@ -152,7 +152,9 @@ function renderExportPanel() {
   body.scrollTop = data.results.length && !hadResults ? 0 : top;
   if (focused) {
     const again = document.getElementById(focused);
-    if (again && !again.disabled) again.focus({ preventScroll: true });
+    // Export is disabled while it runs: keep the focus inside, so Escape works.
+    const target = again && !again.disabled ? again : close;
+    target.focus({ preventScroll: true });
   }
 }
 
