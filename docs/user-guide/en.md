@@ -98,12 +98,13 @@ Click ⋯, then **Client sites…**. The window shows Shopify, PostOne and DPD f
 
 ### 7. Make the packing lists and stock exports
 
-1. On the **Results** tab, click **Export**. The **Generate Reports** window opens.
-2. Tick each packing list under **PACKING LISTS**. Tick each stock export under **STOCK EXPORTS**. The preview shows how many orders and rows match.
-3. Under **Packaging write-off**, choose one option: **Leave packaging materials out**, **Include them in the stock export** or **Write them to a file of their own**.
-4. Click **Generate Selected Reports**.
+1. On the **Results** tab, click **Export**. The export panel opens on the right. Every packing list and stock export is ticked and shows how many orders it holds, with its filter under its name.
+2. Untick what you don't need. The line under the packing lists says whether every ready order is on one of them. **Show** lists the orders that are on none.
+3. Under **Packaging**, choose **Leave out** (no packaging materials), **Include** (in the stock export) or **Own file** (a file of their own).
+4. Tick **Make barcode labels too** if you want one label PDF for each packing list.
+5. Click **Export**. The panel lists what happened to each file. If one couldn't be written, close it in the other program and export again. Close the panel with **×**.
 
-![The Generate Reports window with packing lists and stock exports listed and the preview showing 8 orders](img/en/reports.png)
+![The export panel beside the orders, with packing lists and a stock export ticked](img/en/reports.png)
 
 The packing lists are saved in the session's `packing_lists` folder. Stock exports are saved in its `stock_exports` folder. Packing Tool reads the packing lists from that folder.
 

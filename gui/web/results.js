@@ -64,6 +64,7 @@ const state = {
   paneForced: false,
   tab: "orders", // or "skus", the Short SKUs tab (skus.js)
   sku: null, // the SKU the pane shows there
+  offList: new Set(), // the Ready orders on no ticked list, for the export panel's Show
   columnsOpen: false,
 };
 
@@ -165,6 +166,7 @@ const CHIP_KEYS = {
   courier: () => t("Courier"),
   tag: () => t("Tag"),
   short: () => t("Short SKU"), // set by "Show in orders", not in the menu
+  offlist: () => t("Packing lists"), // set by the export panel's "Show"
 };
 
 // What a chip or menu item says. Courier and tag values are names from the data,
@@ -172,6 +174,7 @@ const CHIP_KEYS = {
 function chipValue(chip) {
   if (chip.kind === "courier") return courierName(chip.value);
   if (chip.kind === "tag" || chip.kind === "short") return chip.value;
+  if (chip.kind === "offlist") return t("not on a ticked list");
   // A status or flag shows the word its own table gives its value.
   const table = chip.kind === "status" ? STATUS_CHIPS : FLAGS;
   return table.find((c) => c.value === chip.value).label();
@@ -267,6 +270,7 @@ function matches(record) {
     const row = skuRow(c.value);
     if (!row || !row.orders.some((b) => str(b.number) === record.key)) return false;
   }
+  if (of("offlist").length && !state.offList.has(record.key)) return false;
   if (tags.length && !tags.some((c) => own.includes(c.value))) return false;
   return true;
 }
@@ -427,7 +431,7 @@ function renderStatus() {
 // How many filters are on, "Starts with" included: it is inside the menu, so
 // the button is the only thing that shows it.
 function activeFilterCount() {
-  return state.chips.filter((c) => c.kind !== "status" && c.kind !== "short").length + (state.prefix ? 1 : 0);
+  return state.chips.filter((c) => c.kind !== "status" && c.kind !== "short" && c.kind !== "offlist").length + (state.prefix ? 1 : 0);
 }
 
 function renderFiltersButton() {
@@ -443,7 +447,7 @@ function renderFiltersButton() {
 // One chip per kind: "Courier: DPD, Speedy". The status switch shows itself.
 function renderChips() {
   els.chips.textContent = "";
-  for (const kind of ["courier", "tag", "flag", "short"]) {
+  for (const kind of ["courier", "tag", "flag", "short", "offlist"]) {
     const chips = state.chips.filter((c) => c.kind === kind);
     if (!chips.length) continue;
     const box = el("span", "chip-filter");
@@ -465,7 +469,7 @@ function renderChips() {
   }
   els.chipRow.hidden = onSkus() || !(state.chips.length || state.query);
   // A saved view doesn't keep a short SKU, so it isn't offered over one.
-  els.saveView.hidden = !state.chips.length || state.chips.some((c) => c.kind === "short");
+  els.saveView.hidden = !state.chips.length || state.chips.some((c) => c.kind === "short" || c.kind === "offlist");
 }
 
 function renderCount() {
@@ -834,6 +838,7 @@ function refreshColumns() {
 }
 
 function slotMode() {
+  if (exportOpen()) return "export";
   if (onSkus() ? !currentSku() : !state.records.length) return "none";
   return state.paneHidden || (state.narrow && !state.paneForced) ? "rail" : "pane";
 }
@@ -842,6 +847,7 @@ function renderSlot() {
   const mode = slotMode();
   els.tableArea.dataset.slot = mode;
   els.pane.hidden = mode !== "pane";
+  els.exportPanel.hidden = mode !== "export";
   els.paneStrip.hidden = mode !== "rail";
   // The column manager is a popover of its own; it only needs a session.
   if (mode === "none" || onSkus()) state.columnsOpen = false;
@@ -858,6 +864,7 @@ function renderSlot() {
   label.textContent = t("Columns") + " ";
   els.columnsButton.title = t("Columns");
   els.columnsButton.append(label, count);
+  if (mode === "export") renderExportPanel();
   if (mode === "pane") {
     if (onSkus()) renderSkuPane();
     else renderPane();
@@ -1116,6 +1123,7 @@ function bind() {
     selectionHold: "selection-hold", selectionTag: "selection-tag", selectionExport: "selection-export",
     selectionRemove: "selection-remove", selectionExclude: "selection-exclude", selectionClear: "selection-clear",
     selectionMenu: "selection-menu",
+    exportPanel: "export-panel",
     skuTable: "sku-table", skuNote: "sku-note", copySkus: "copy-skus", noMatchTitle: "no-match-title",
     toast: "toast", toastText: "toast-text", toastBadge: "toast-badge",
     toastUndo: "toast-undo", toastDismiss: "toast-dismiss",
@@ -1164,6 +1172,7 @@ function bind() {
   }).observe(els.tableArea);
   bindPane();
   bindSkus();
+  bindExport();
   bindColumns();
   bindSelectionBar();
   bindToast();
@@ -1201,11 +1210,13 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     els.search.focus();
   });
   bridge.columnsChanged.connect(onColumns);
+  bridge.exportPanelChanged.connect(onExportPanel);
   bridge.sessionEpochChanged.connect(resetView);
   bridge.toastRaised.connect((text, undoable) => raiseToast(text, undoable));
   bridge.undoAvailableChanged.connect(updateToastUndo);
   state.columnSettings = Object.assign(state.columnSettings, bridge.columns || {});
   onOrders();
+  onExportPanel(); // opened before the page connected
   window.resultsBridge = bridge;
   reportPaints(bridge);
   document.documentElement.dataset.bridge = "ready";

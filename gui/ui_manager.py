@@ -674,7 +674,7 @@ class UIManager:
         self.mw.generate_reports_button_tab2.setEnabled(False)
         self.mw.generate_reports_button_tab2.clicked.connect(
             lambda: (
-                self.mw.actions_handler.open_generate_reports_dialog()
+                self.mw.actions_handler.open_export_panel()
                 if hasattr(self.mw, "actions_handler")
                 else None
             )
@@ -689,6 +689,12 @@ class UIManager:
         self.mw.results_bridge = bridge
         bridge.selectionChanged.connect(self.mw.selection_helper.set_selected_orders)
         bridge.exportRequested.connect(self.mw.generate_reports_button_tab2.click)
+        # Looked up when asked: the handler is built after this page.
+        bridge.exportCloseRequested.connect(lambda: self.mw.actions_handler.close_export())
+        bridge.exportTickRequested.connect(lambda *a: self.mw.actions_handler.set_export_tick(*a))
+        bridge.exportWriteoffRequested.connect(lambda mode: self.mw.actions_handler.set_export_writeoff(mode))
+        bridge.exportLabelsRequested.connect(lambda on: self.mw.actions_handler.set_export_labels(on))
+        bridge.exportRunRequested.connect(lambda: self.mw.actions_handler.run_export())
         # A QMenu is a top-level popup, so it paints above the web view.
         bridge.screenMenuRequested.connect(
             lambda: self.mw.results_menu.popup(QCursor.pos())

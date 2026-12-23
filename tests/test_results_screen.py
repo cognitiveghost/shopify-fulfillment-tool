@@ -96,7 +96,7 @@ def test_export_clicks_generate_reports_only_while_enabled(main_window, monkeypa
     calls = []
     monkeypatch.setattr(
         main_window.actions_handler,
-        "open_generate_reports_dialog",
+        "open_export_panel",
         lambda: calls.append(1),
     )
     main_window.ui_manager.set_export_enabled(False)

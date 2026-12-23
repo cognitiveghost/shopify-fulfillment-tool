@@ -108,12 +108,12 @@ def test_generate_reports_is_refused_when_stale(main_window, told, monkeypatch):
     _another_pc_saves(path, _orders("Not Fulfillable", "Fulfillable"))
     loaded = []
     # Stands in for everything after the check; returning None also stops a
-    # regression from opening the modal dialog and hanging the test.
+    # regression from opening the panel.
     monkeypatch.setattr(
         main_window.profile_manager, "load_shopify_config", lambda *a: loaded.append(a)
     )
 
-    main_window.actions_handler.open_generate_reports_dialog()
+    main_window.actions_handler.open_export_panel()
 
     assert told == ["Another PC changed this session"]
     assert loaded == []

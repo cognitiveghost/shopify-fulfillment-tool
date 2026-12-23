@@ -33,7 +33,7 @@ def test_no_dialog_hand_rolls_its_footer_buttons():
 
 def test_the_guard_scans_a_nonempty_set_of_dialogs():
     """A scan that finds no files to check passes vacuously forever."""
-    assert len(_dialog_files()) >= 6
+    assert len(_dialog_files()) >= 5
 
 
 def test_the_guard_regex_matches_the_pattern_it_polices():

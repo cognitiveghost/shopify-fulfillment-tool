@@ -360,6 +360,7 @@ class MainWindow(QMainWindow):
                 # Disable report buttons until new analysis
                 if hasattr(self, "results_bridge"):
                     self.ui_manager.set_export_enabled(False)
+                    self.actions_handler.close_export()
 
                 self.log_activity("Client", f"Switched to CLIENT_{client_id}")
             else:
@@ -1461,6 +1462,8 @@ class MainWindow(QMainWindow):
             self.undo_manager.reset_for_session()
         if hasattr(self, "results_bridge"):
             self.results_bridge.forget_view()
+        if hasattr(self, "actions_handler"):
+            self.actions_handler.close_export()
         self._update_all_views()
 
     def load_existing_session(self, session_path: str):
@@ -1632,6 +1635,11 @@ class MainWindow(QMainWindow):
             )
         except Exception:
             logger.exception("Failed to refresh the results document")
+        try:
+            if hasattr(self, "actions_handler"):
+                self.actions_handler.refresh_export()
+        except Exception:
+            logger.exception("Failed to refresh the export panel")
         finally:
             # Never skipped: a failed push must not leave the window stuck busy.
             self.ui_manager.set_ui_busy(False)

@@ -145,6 +145,13 @@ class ResultsBridge(PageBridge):
     viewsChanged = Signal()
     catalogChanged = Signal()
     skusChanged = Signal()
+    exportPanelChanged = Signal()
+    # Python-facing: the export panel's controls.
+    exportCloseRequested = Signal()
+    exportTickRequested = Signal(str, int, bool)
+    exportWriteoffRequested = Signal(str)
+    exportLabelsRequested = Signal(bool)
+    exportRunRequested = Signal()
     # Python-facing: the side panel's Add product box and the saved views.
     catalogRequested = Signal()
     productAddRequested = Signal(str, str, int)
@@ -177,6 +184,7 @@ class ResultsBridge(PageBridge):
         self._views: list = []
         self._catalog: list = []
         self._skus: dict = {}
+        self._export_panel: dict = {}
         self._note = ""
 
     def attach_note(self, note: str, show) -> None:
@@ -262,6 +270,12 @@ class ResultsBridge(PageBridge):
     # {"rows": [...]} for the Short SKUs tab; {} without stock numbers, no tab.
     skus = Property("QVariantMap", _get_skus, notify=skusChanged)
 
+    def _get_export_panel(self) -> dict:
+        return self._export_panel
+
+    # gui/export_state.panel_payload, or {} while the panel is closed.
+    exportPanel = Property("QVariantMap", _get_export_panel, notify=exportPanelChanged)
+
     # --- in: JS -> Python --------------------------------------------------
 
     @Slot()
@@ -293,6 +307,26 @@ class ResultsBridge(PageBridge):
     @Slot()
     def openExport(self) -> None:
         self.exportRequested.emit()
+
+    @Slot()
+    def closeExport(self) -> None:
+        self.exportCloseRequested.emit()
+
+    @Slot(str, int, bool)
+    def setExportTick(self, kind, index, on) -> None:
+        self.exportTickRequested.emit(str(kind), int(index), bool(on))
+
+    @Slot(str)
+    def setExportWriteoff(self, mode) -> None:
+        self.exportWriteoffRequested.emit(str(mode))
+
+    @Slot(bool)
+    def setExportLabels(self, on) -> None:
+        self.exportLabelsRequested.emit(bool(on))
+
+    @Slot()
+    def runExport(self) -> None:
+        self.exportRunRequested.emit()
 
     @Slot()
     def openScreenMenu(self) -> None:
@@ -437,6 +471,10 @@ class ResultsBridge(PageBridge):
         # Before the orders: the page draws once, on ordersChanged.
         self.skusChanged.emit()
         self.ordersChanged.emit()
+
+    def set_export_panel(self, payload: dict) -> None:
+        self._export_panel = payload
+        self.exportPanelChanged.emit()
 
     def set_export_enabled(self, enabled: bool) -> None:
         enabled = bool(enabled)

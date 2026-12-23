@@ -122,6 +122,7 @@
   grid-template-columns: minmax(0, 1fr);
   overflow: hidden;
 }
+.split[data-slot="export"],
 .split[data-slot="pane"] { grid-template-columns: minmax(0, 1fr) 340px; }
 .split[data-slot="rail"] { grid-template-columns: minmax(0, 1fr) 40px; }
 .split[data-slot="none"] .slot { display: none; }
@@ -355,6 +356,29 @@
 .sku-order { font-family: var(--font-family-mono); font-weight: 700; white-space: nowrap; }
 .sku-customer { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sku-quantity { font-family: var(--font-family-mono); color: var(--text-secondary); }
+
+/* --- export panel: in the pane's place while it is open ----------------- */
+
+#export-panel[hidden] { display: none; }
+#export-panel .pane-body > * { flex: none; }
+#export-panel .pane-title { font-weight: 700; }
+.export-heading { font-size: var(--type-caption-size); font-weight: 700; color: var(--text-secondary); }
+.export-row { display: flex; align-items: flex-start; gap: var(--spacing-sm); cursor: pointer; }
+.export-row > input { flex: none; margin-top: 3px; }
+.export-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.export-name > strong { display: block; }
+.export-words { font-size: var(--type-caption-size); color: var(--text-secondary); }
+.export-count { white-space: nowrap; color: var(--text-secondary); }
+.export-coverage { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); font-weight: 700; }
+.export-coverage.complete { color: var(--status-success); }
+.export-note { margin: 0; color: var(--text-secondary); }
+.export-results { list-style: none; margin: 0; padding: 0; border: 1px solid var(--border-subtle); border-radius: var(--kit-radius); }
+.export-results li { padding: 6px 10px; border-bottom: 1px solid var(--border-subtle); overflow-wrap: anywhere; }
+.export-results li:last-child { border-bottom: 0; }
+.export-results strong { display: block; }
+.export-results li.failed > strong { color: var(--status-danger); }
+#export-panel .segmented { align-self: flex-start; flex-wrap: wrap; }
+#export-run { flex: 1; justify-content: center; }
 
 /* --- states -------------------------------------------------------------------- */
 
