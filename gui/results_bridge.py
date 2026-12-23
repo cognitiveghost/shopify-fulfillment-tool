@@ -29,6 +29,7 @@ from gui.orders_view import (
 from gui.web_page import THEME_MARKER, WEB_DIR, PageBridge, mount_page  # noqa: F401
 from shared.i18n import _
 from shopify_tool import self_check as sc
+from shopify_tool.short_skus import short_skus
 
 # THEME_MARKER and WEB_DIR are re-exported: tests and tools import them here.
 PAGE = WEB_DIR / "results.html"
@@ -143,6 +144,7 @@ class ResultsBridge(PageBridge):
     undoAvailableChanged = Signal()
     viewsChanged = Signal()
     catalogChanged = Signal()
+    skusChanged = Signal()
     # Python-facing: the side panel's Add product box and the saved views.
     catalogRequested = Signal()
     productAddRequested = Signal(str, str, int)
@@ -174,6 +176,7 @@ class ResultsBridge(PageBridge):
         self._session_epoch = 0
         self._views: list = []
         self._catalog: list = []
+        self._skus: dict = {}
         self._note = ""
 
     def attach_note(self, note: str, show) -> None:
@@ -252,6 +255,12 @@ class ResultsBridge(PageBridge):
 
     # The stock file's products, read when the Add product box opens.
     catalog = Property("QVariantList", _get_catalog, notify=catalogChanged)
+
+    def _get_skus(self) -> dict:
+        return self._skus
+
+    # {"rows": [...]} for the Short SKUs tab; {} without stock numbers, no tab.
+    skus = Property("QVariantMap", _get_skus, notify=skusChanged)
 
     # --- in: JS -> Python --------------------------------------------------
 
@@ -411,6 +420,8 @@ class ResultsBridge(PageBridge):
         """
         self._orders = order_payload(df)
         self._summary = results_summary(df)
+        rows = short_skus(df, self._orders)
+        self._skus = {} if rows is None else {"rows": rows}
         if self._summary and checks is not None:
             self._summary["checks"] = checks_view(checks)
         extras = []
@@ -423,6 +434,8 @@ class ResultsBridge(PageBridge):
         self._analysed = df is not None and "Order_Number" in df.columns
         self.analysedChanged.emit()
         self.summaryChanged.emit()
+        # Before the orders: the page draws once, on ordersChanged.
+        self.skusChanged.emit()
         self.ordersChanged.emit()
 
     def set_export_enabled(self, enabled: bool) -> None:

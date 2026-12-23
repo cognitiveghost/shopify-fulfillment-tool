@@ -439,7 +439,7 @@ def test_the_filter_bar_reads_status_search_filters_views_then_columns_and_expor
         )
     )
     assert order[0] == "status-seg"
-    assert order[-4:] == ["checks-mark", "columns-anchor", "screen-menu", "export"]
+    assert order[-5:] == ["checks-mark", "columns-anchor", "screen-menu", "copy-skus", "export"]
     assert _eval(qtbot, view, "document.getElementById('chiprow').previousElementSibling.id") == "filterbar"
 
 

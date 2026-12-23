@@ -59,7 +59,7 @@ def _keys(df: pd.DataFrame) -> pd.Series:
     return df["Order_Number"].astype(str).str.strip().fillna("")
 
 
-def _sku_lines(df: pd.DataFrame) -> pd.Series:
+def sku_lines(df: pd.DataFrame) -> pd.Series:
     if "Has_SKU" in df.columns:
         return df["Has_SKU"].fillna(False).astype(bool)
     if "SKU" in df.columns:
@@ -76,7 +76,7 @@ def fulfillable_orders(df) -> set:
     if df is None or df.empty or "Order_Fulfillment_Status" not in df.columns:
         return set()
     keys = _keys(df)
-    sku = _sku_lines(df)
+    sku = sku_lines(df)
     deciding = sku | ~sku.groupby(keys).transform("any")
     blocked = (deciding & df["Order_Fulfillment_Status"].ne(FULFILLABLE)).groupby(keys).any()
     return set(blocked.index[~blocked])
@@ -100,7 +100,7 @@ def unlisted_skus(df, order_numbers) -> list[str]:
     if not _has_ledger(df):
         return []
     listed = df["Final_Stock"].notna().groupby(df["SKU"]).any()
-    wanted = _keys(df).isin({_key(o) for o in order_numbers}) & _sku_lines(df)
+    wanted = _keys(df).isin({_key(o) for o in order_numbers}) & sku_lines(df)
     return sorted({str(sku) for sku in df.loc[wanted, "SKU"] if not listed.get(sku, False)})
 
 
@@ -108,14 +108,14 @@ def drawing_rows(df) -> pd.Series:
     """Row mask: the SKU lines of fulfillable orders, the rows R2 draws from."""
     if df is None or df.empty or "Order_Fulfillment_Status" not in df.columns:
         return pd.Series(False, index=getattr(df, "index", None), dtype=bool)
-    return _sku_lines(df) & in_fulfillable_order(df)
+    return sku_lines(df) & in_fulfillable_order(df)
 
 
 def stock_left(df, excluding=None) -> dict:
     """R2 per listed SKU. `excluding`: an order whose own draw is released."""
     if not _has_ledger(df):
         return {}
-    rows = df[_sku_lines(df)]
+    rows = df[sku_lines(df)]
     by_sku = rows["SKU"]
     listed = rows["Final_Stock"].notna().groupby(by_sku).any()
     opening = pd.to_numeric(rows.groupby("SKU")["Stock"].first(), errors="coerce").fillna(0)
@@ -135,7 +135,7 @@ def _invalid_quantity(qty):
 
 def bad_quantity_skus(df, order_number) -> list:
     """SKUs of this order whose quantity no run could ship."""
-    rows = df[_sku_lines(df)]
+    rows = df[sku_lines(df)]
     rows = rows[_keys(rows) == _key(order_number)]
     qty = pd.to_numeric(rows["Quantity"], errors="coerce")
     return list(dict.fromkeys(rows["SKU"][_invalid_quantity(qty)]))
@@ -143,7 +143,7 @@ def bad_quantity_skus(df, order_number) -> list:
 
 def _needs_by_order(df) -> dict:
     """{order key: {SKU: quantity}} for the SKU lines, in one pass."""
-    rows = df[_sku_lines(df)]
+    rows = df[sku_lines(df)]
     qty = pd.to_numeric(rows["Quantity"], errors="coerce")
     groups = [_keys(rows), rows["SKU"]]
     # A quantity that is not a whole number, or is negative, is no quantity: the

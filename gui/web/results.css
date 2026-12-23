@@ -311,6 +311,51 @@
 .cell.col-select { left: 0; padding: 0; text-align: center; }
 .cell.col-status { left: 36px; }
 
+/* --- short SKUs: a short list, so every row is in the document ------------- */
+
+.sku-table { height: 100%; overflow: auto; }
+.sku-table[hidden] { display: none; }
+.sku-table:focus { outline: none; }
+.sku-table:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sku-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(130px, 1.2fr) minmax(120px, 2fr) repeat(3, minmax(72px, 0.7fr)) repeat(2, minmax(96px, 0.9fr));
+  min-width: 728px;
+  border-bottom: 1px solid var(--border-subtle);
+  cursor: pointer;
+}
+.sku-row .cell { line-height: calc(var(--table-head-height) - 1px); }
+.sku-row:hover { background: var(--hover); }
+.sku-row.cursor { background: var(--selection-bg); }
+.sku-row.cursor::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--selection-border);
+}
+.sku-head {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-header);
+  background: var(--surface-raised);
+  cursor: default;
+}
+.sku-head:hover { background: var(--surface-raised); }
+.sku-head .cell { font-family: inherit; font-size: var(--type-caption-size); font-weight: 700; color: var(--text-secondary); white-space: normal; line-height: 14px; align-self: center; }
+.sku-row:not(.sku-head) .sku-code, .sku-row:not(.sku-head) .sku-only { font-weight: 700; }
+.sku-row:not(.sku-head) .sku-short { font-weight: 700; color: var(--status-danger); }
+.sku-head { min-height: var(--table-head-height); }
+.sku-product, .sku-sentence { margin: 0; }
+.sku-orders, .sku-product, .sku-sentence { flex: none; }
+.sku-product { color: var(--text-secondary); }
+.sku-orders { list-style: none; margin: 0; padding: 0; }
+.sku-orders li { display: flex; gap: var(--spacing-sm); padding: 5px 0; border-bottom: 1px solid var(--border-subtle); }
+.sku-order { font-family: var(--font-family-mono); font-weight: 700; white-space: nowrap; }
+.sku-customer { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sku-quantity { font-family: var(--font-family-mono); color: var(--text-secondary); }
+
 /* --- states -------------------------------------------------------------------- */
 
 .table-wrap > .state { position: absolute; inset: 0; }
