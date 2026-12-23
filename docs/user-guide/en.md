@@ -52,7 +52,7 @@ Press **Ctrl+K**, or **Find an order** in the top bar, and type the order number
 
 ![The Find an order box listing the sessions that have an order](img/en/find-order.png)
 
-- **Enter** or a click opens that session with the cursor on the order. **Esc** closes the box.
+- A click opens that session with the cursor on the order. **Enter** does the same when the number matches exactly, or when you picked the row with the arrow keys. **Esc** closes the box.
 - Type at least three characters to see numbers that only start like that.
 - The first search reads every session, so it takes longer on a slow server. Results appear while it reads.
 
