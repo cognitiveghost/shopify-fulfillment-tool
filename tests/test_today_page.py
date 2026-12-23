@@ -236,3 +236,58 @@ def test_the_rail_shows_how_many_need_you(win):
     from PySide6.QtWidgets import QLabel
 
     assert win.nav_rail.button(TODAY).findChild(QLabel).text() == "2"
+
+
+def test_a_row_does_nothing_while_an_analysis_runs(win, qtbot):
+    _click(win, "A")
+    _wait_open(qtbot, win)
+    win._analysis_running = True
+
+    _click(win, "B")
+
+    assert (win.current_client_id, win.session_path) == ("A", win.paths["A"])
+    win._analysis_running = False
+
+
+def test_a_run_that_ends_after_its_session_was_left_is_dropped(win, qtbot):
+    _click(win, "B")
+    _wait_open(qtbot, win)
+    win.actions_handler._run_session = win.paths["A"]
+
+    win.actions_handler.on_analysis_complete((True, "report", object(), {}))
+
+    assert win.analysis_results_df is None
+
+
+def test_a_second_press_while_the_client_loads_keeps_one_load(win, qtbot, monkeypatch):
+    switched = []
+    real = win._switch_client
+    monkeypatch.setattr(win, "_switch_client", lambda c: switched.append(c) or real(c))
+
+    _click(win, "B")
+    _click(win, "B")
+    _wait_open(qtbot, win)
+
+    assert switched == ["B"]
+    assert win.session_path == win.paths["B"]
+
+
+def test_rows_follow_a_changed_server_path(win, tmp_path_factory, monkeypatch):
+    other = tmp_path_factory.mktemp("other")
+    _share(other, clients=("Z",))
+    monkeypatch.setenv("FULFILLMENT_SERVER_PATH", str(other))
+
+    win.recheck_connection()
+    win.today_page.refresh()
+
+    assert [r["client"] for r in _rows(win)] == ["Client Z"]
+    assert str(other) in str(win.session_manager.sessions_root)
+
+
+def test_a_share_that_drops_while_listing_clients_keeps_the_rows(win, monkeypatch):
+    monkeypatch.setattr("gui.today_page._reachable", lambda base: False)
+
+    win.today_page.refresh()
+
+    state = win.today_page.bridge.state
+    assert state["offline"] and len(state["rows"]) == 2

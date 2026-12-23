@@ -116,3 +116,10 @@ def test_a_lost_server_keeps_the_rows_and_says_when_they_were_read():
 def test_action_for_matches_the_row():
     assert action_for(session(), NOW) == "run"
     assert action_for(session(lists=2, done=1), NOW) == ""
+
+
+def test_tracking_added_today_counts_as_finished_today():
+    entry = shipped(name="late", idle=3 * D)
+    entry["tracked_at"] = (NOW - H).isoformat()
+
+    assert [r["session"] for r in make({"A": [entry]})["finished"]] == ["late"]

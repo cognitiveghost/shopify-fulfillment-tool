@@ -135,8 +135,9 @@ def _label(status: str) -> str:
 
 
 def _finished_at(entry: dict) -> datetime | None:
-    # Closing a session stamps status_updated_at, not last_updated.
-    stamps = [last_activity(entry), parse_created_at(entry.get("status_updated_at"))]
+    # Closing stamps status_updated_at, and tracking only shipments.csv.
+    stamps = [last_activity(entry)]
+    stamps += [parse_created_at(entry.get(key)) for key in ("status_updated_at", "tracked_at")]
     return max((s for s in stamps if s is not None), default=None)
 
 

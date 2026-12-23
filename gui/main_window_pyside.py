@@ -752,9 +752,11 @@ class MainWindow(QMainWindow):
             if not self.confirm_leaving_unsaved():
                 return
             self.ui_manager.close_site_browser()
+            self._pending_open = None
             self._reset_session_state(wait=False)
             self.session_path = None
             self.current_client_id = None
+            self._loaded_client_id = None
             self.command_bar.set_current_client("")
             self.command_bar.set_client_loading(False)
             self.command_bar.set_recent_sessions([])
@@ -1497,12 +1499,12 @@ class MainWindow(QMainWindow):
             return
         self._open_session(session_path)
 
-    def _open_session(self, session_path: str, then=None, must_exist: bool = False) -> None:
+    def _open_session(self, session_path: str, then=None, must_exist: bool = False) -> bool:
         """load_existing_session without the question about unsaved work."""
         config = dict(self.active_profile_config or {})
         client = self.current_client_id
         extra = {"then": then, "must_exist": True} if must_exist else {}
-        self.run_session_job(
+        return self.run_session_job(
             lambda: self._read_session_for_open(session_path, config),
             lambda payload: self._on_session_read(client, session_path, payload, **extra),
             self._on_session_read_failed,
@@ -1516,6 +1518,13 @@ class MainWindow(QMainWindow):
         another client picked meanwhile, or a session folder that is gone stops
         it: a session is never opened under the wrong client.
         """
+        if self._analysis_running:
+            toast(self, _("Wait for the analysis to finish, or cancel it on Setup."), role="info")
+            return
+        if self._pending_open and self._pending_open[0] == client_id == self.current_client_id:
+            # Its load is already under way: only what to open changes.
+            self._pending_open = (client_id, session_path, then)
+            return
         if not self.confirm_leaving_unsaved():
             return
         self._pending_open = None
@@ -1525,13 +1534,15 @@ class MainWindow(QMainWindow):
         self._pending_open = (client_id, session_path, then)
         # Announces nothing: announcing would ask about unsaved work again.
         self.command_bar.revert_to(client_id)
-        self.ui_manager._populate_overflow(self.command_bar)
         self._switch_client(client_id)
+        self.ui_manager._populate_overflow(self.command_bar)
 
     def _run_pending_open(self, client_id: str) -> None:
         pending, self._pending_open = self._pending_open, None
-        if pending and pending[0] == client_id == self._loaded_client_id:
-            self._open_session(pending[1], pending[2], must_exist=True)
+        if not (pending and pending[0] == client_id == self._loaded_client_id):
+            return
+        if not self._open_session(pending[1], pending[2], must_exist=True):
+            toast(self, _("The session wasn't opened: the app was busy. Try again."), role="info")
 
     def open_from_today(self, client_id: str, session_path: str, action: str) -> None:
         """A Today row's button. Run analysis opens Setup and starts nothing."""
@@ -1541,6 +1552,8 @@ class MainWindow(QMainWindow):
         self.open_client_session(client_id, session_path, then)
 
     def new_session_from_today(self) -> None:
+        if self.current_client_id and self.current_client_id != self._loaded_client_id:
+            return  # its client is still loading
         if not self.current_client_id:
             # A session belongs to a client: ask which.
             self.command_bar.client_selector.showPopup()

@@ -8,6 +8,7 @@ for a slow share.
 """
 
 import logging
+import os
 import threading
 import time
 from datetime import datetime
@@ -35,11 +36,33 @@ class _Reads(QObject):
     done = Signal(int, bool)  # run, the server was lost
 
 
+def _stamp_tracking(sessions) -> None:
+    """When tracking was added: shipments.csv writes don't touch session_info.json."""
+    for entry in sessions:
+        if entry.get("tracked_orders"):
+            try:
+                changed = os.stat(os.path.join(entry["session_path"], "shipments.csv")).st_mtime
+            except OSError:
+                continue
+            entry["tracked_at"] = datetime.fromtimestamp(changed).astimezone().isoformat()
+
+
 def _reachable(base) -> bool:
     try:
         return (base / "Clients").is_dir()
     except OSError:
         return False
+
+
+def _list_sessions(session_manager, client_id: str) -> list[dict]:
+    """list_client_sessions, but raising where it would answer [] to a failed read."""
+    sessions = session_manager.list_client_sessions(client_id)
+    if not sessions:
+        try:
+            os.stat(session_manager.sessions_root / f"CLIENT_{client_id}")
+        except FileNotFoundError:
+            pass  # no session was ever made for this client
+    return sessions
 
 
 def read_all(profile_manager, session_manager, reads, run: int, stop: threading.Event) -> None:
@@ -50,14 +73,19 @@ def read_all(profile_manager, session_manager, reads, run: int, stop: threading.
     try:
         base = profile_manager.base_path
         # Not list_clients(): it answers [] when the share can't be read.
+        # scandir, so a share that drops raises instead of reading as "not a folder".
         try:
-            client_ids = sorted(
-                d.name[len("CLIENT_"):]
-                for d in (base / "Clients").iterdir()
-                if d.name.startswith("CLIENT_") and d.is_dir()
-            )
+            with os.scandir(base / "Clients") as entries:
+                client_ids = sorted(
+                    d.name[len("CLIENT_"):]
+                    for d in entries
+                    if d.name.startswith("CLIENT_") and d.is_dir()
+                )
         except OSError:
             logger.warning("Today: the client list couldn't be read", exc_info=True)
+            lost = True
+            return
+        if not _reachable(base):
             lost = True
             return
         reads.listed.emit(run, str(base), client_ids)
@@ -68,8 +96,9 @@ def read_all(profile_manager, session_manager, reads, run: int, stop: threading.
             try:
                 config = profile_manager.load_client_config(client_id) or {}
                 name = config.get("client_name") or client_id
-                sessions = session_manager.list_client_sessions(client_id)
+                sessions = _list_sessions(session_manager, client_id)
                 _read_tracking(sessions, stop=stop.is_set)
+                _stamp_tracking(sessions)
             except Exception:
                 logger.warning("Today: CLIENT_%s couldn't be read", client_id, exc_info=True)
                 sessions = None
@@ -169,10 +198,13 @@ class TodayPage(QWidget):
 
     def refresh(self) -> None:
         """Read every client again. One run at a time; the old rows stay meanwhile."""
-        if not self._connected or (self._thread is not None and self._thread.is_alive()):
+        if not self._connected:
             return
         base = str(self.profile_manager.base_path)
+        if base == self._base and self._thread is not None and self._thread.is_alive():
+            return
         if base != self._base:
+            self._stop.set()  # a read of the old server has nothing left to say
             # Another server: none of these rows belong to it.
             self._base, self._clients, self._names, self._updated = base, {}, {}, None
         self._run += 1
