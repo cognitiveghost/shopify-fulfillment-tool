@@ -155,3 +155,19 @@ def test_float_noise_does_not_stop_a_quantity_rule():
     }
 
     assert RuleEngine([rule]).apply(df)["Quantity"].tolist() == [7.0]
+
+
+def test_the_dropdown_paints_its_own_selected_row_in_both_themes(qapp):
+    from gui.components.commandbar import CommandBar
+    from gui.theme_manager import get_theme_manager
+
+    bar = CommandBar()
+    bar.set_clients(["M"])
+    bar.client_selector.showPopup()
+    popup = bar.client_selector.popup
+    theme = get_theme_manager().get_current_theme()
+
+    assert f"item:selected {{ background-color: {theme.accent_fill}; color: {theme.on_accent}; }}" in (
+        popup.styleSheet()
+    )
+    bar.client_selector.hidePopup()

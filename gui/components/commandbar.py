@@ -168,6 +168,10 @@ class _ClientPopup(QFrame):
         self.setStyleSheet(
             f"_ClientPopup {{ background-color: {theme.surface};"
             f" border: 1px solid {theme.border}; }}"
+            # Said here: the Windows 11 style marks a selected row with a faint
+            # tint, and the text meant for an accent fill vanished into it.
+            f" QListView::item:selected {{ background-color: {theme.accent_fill};"
+            f" color: {theme.on_accent}; }}"
         )
 
     def _pickable(self, index) -> bool:
@@ -304,7 +308,7 @@ class _ClientRowDelegate(QStyledItemDelegate):
         selected = bool(option.state & QStyle.State_Selected)
         painter.save()
         painter.setPen(
-            opt.palette.highlightedText().color()
+            QColor(theme.on_accent)
             if selected
             else QColor(theme.text)
         )

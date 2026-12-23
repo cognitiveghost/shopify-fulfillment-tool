@@ -377,7 +377,9 @@ def order_payload(df: pd.DataFrame) -> list[dict]:
         for line in entry["lines"]:
             line["Short"] = line.get("SKU") is not None and str(line["SKU"]) in short
         # Derived per order, for the results document (Bundle 12 spec §4.1).
-        entry["Units"] = int(units.get(key, 0))
+        count = float(units.get(key, 0))
+        # A blocked 1.5 reads as 1.5, not 1.
+        entry["Units"] = int(count) if count.is_integer() else count
         entry["Created_At"] = _iso_or_none(entry.get("Created_At"))
         entry["Tag_List"] = parse_tags(entry.get("Internal_Tags"))
         entry["Unknown_SKU"] = bool(unknown_sku.get(key, False))
