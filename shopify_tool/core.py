@@ -17,7 +17,12 @@ from shared.i18n import N_
 
 from . import analysis, fulfillment_history, preflight, self_check, session_state
 from .atomic_file import atomic_binary
-from .csv_utils import AUTO_DELIMITER, normalize_sku, resolve_delimiter
+from .csv_utils import (
+    AUTO_DELIMITER,
+    normalize_sku,
+    numbers_if_lossless,
+    resolve_delimiter,
+)
 from .packed_orders import load_session_signals, union_history_with_packed
 from .rules import RuleEngine
 from .session_manager import SessionManagerError, session_input_path, store_input
@@ -587,20 +592,8 @@ def read_orders_csv(path, column_mappings: dict, delimiter: str = AUTO_DELIMITER
     )
     for column in number_columns:
         if column in orders.columns:
-            orders[column] = _numbers_if_lossless(orders[column])
+            orders[column] = numbers_if_lossless(orders[column])
     return orders
-
-
-def _numbers_if_lossless(column: pd.Series) -> pd.Series:
-    """The text column as int64 when every cell is a number written plainly, else as it is.
-
-    "0007101" as a number is another order, "7101"; twenty digits overflow; and
-    a blank cell would turn the rest into "7101.0".
-    """
-    # 18 digits: the most that always fits int64.
-    if column.str.strip().str.fullmatch(r"0|[1-9][0-9]{0,17}", na=False).all():
-        return column.str.strip().astype("int64")
-    return column
 
 
 def _load_and_validate_files(

@@ -18,6 +18,7 @@ from blabel import LabelWriter
 
 from shared.i18n import _n
 from shopify_tool import label_tools
+from shopify_tool.csv_utils import order_text
 from shopify_tool.label_check import unreadable_pages
 from shopify_tool.pdf_processor import write_pdf
 
@@ -403,15 +404,16 @@ def generate_qr_labels_pdf(orders: list[dict[str, Any]], output_pdf: Path) -> Pa
 # === ONE PACKING LIST, START TO FINISH ===
 
 def packing_list_orders(xlsx_path) -> frozenset:
-    """The order numbers a packing list workbook holds, as pandas reads them.
+    """The order numbers a packing list workbook holds, each as order_text.
 
     Raises:
         ValueError: If the sheet has no Order_Number column.
     """
-    frame = pd.read_excel(xlsx_path)
+    # As text: "0007101" in the workbook must not come back as 7101.
+    frame = pd.read_excel(xlsx_path, dtype={"Order_Number": str})
     if "Order_Number" not in frame.columns:
         raise ValueError(f"Packing list has no Order_Number column: {xlsx_path}")
-    return frozenset(frame["Order_Number"].dropna().unique())
+    return frozenset(map(order_text, frame["Order_Number"].dropna().unique()))
 
 
 def barcode_label_count(orders_df: pd.DataFrame) -> int:

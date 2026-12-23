@@ -1,9 +1,11 @@
 """Order numbers and quantities as the orders file writes them (overnight R1-1 to R1-3)."""
 
 import pandas as pd
+import pytest
 
 from shopify_tool import analysis, core, stock_ledger
-from shopify_tool.csv_utils import merge_csv_files
+from shopify_tool.barcode_processor import packing_list_orders
+from shopify_tool.csv_utils import merge_csv_files, order_text
 
 MAPPINGS = {
     "orders": {
@@ -124,3 +126,42 @@ def test_an_order_netting_to_zero_is_still_blocked(tmp_path):
     final = _run(orders, [("Q", 10)])
 
     assert set(final["Order_Fulfillment_Status"]) == {"Not Fulfillable"}
+
+
+@pytest.mark.parametrize("numbers", [["0007101", "7101"], ["7101", "7102"], ["1002.1", "#1003"]])
+def test_packing_list_workbook_matches_the_analysis(tmp_path, numbers):
+    path = tmp_path / "list.xlsx"
+    pd.DataFrame({"Order_Number": numbers}).to_excel(path, index=False)
+
+    assert packing_list_orders(path) == frozenset(numbers)
+
+
+def test_workbook_from_the_released_version_still_matches(tmp_path):
+    """Its frame held 7101.0 beside a blank cell; the workbook holds a number."""
+    path = tmp_path / "list.xlsx"
+    pd.DataFrame({"Order_Number": [7101.0]}).to_excel(path, index=False)
+
+    assert packing_list_orders(path) == {order_text(7101.0)} == {"7101"}
+
+
+def test_an_order_packed_under_the_old_spelling_is_still_a_repeat(tmp_path):
+    path = _orders_file(tmp_path, [("7101", "A", 1), ("", "B", 1)])
+    history = pd.DataFrame(
+        {"Order_Number": ["7101.0"], "Execution_Date": ["2026-12-20"], "Session": ["s"], "Source": ["packed"]}
+    )
+    frame = pd.DataFrame([("A", 5), ("B", 5)], columns=["Sku", "Qty"])
+
+    final, _stats = analysis.run_analysis(
+        frame, core.read_orders_csv(path, MAPPINGS), history, MAPPINGS, {}
+    )
+
+    assert "Repeat" in set(final["System_note"])
+
+
+def test_merge_treats_spacing_and_decimals_as_one_order(tmp_path):
+    first = _orders_file(tmp_path, [(" 7101", "LZ", 1), ("7102.0", "LZ", 1)], "a.csv")
+    second = _orders_file(tmp_path, [("7101", "LZ", 1), ("7102", "LZ", 1)], "b.csv")
+
+    merged, skipped = merge_csv_files([str(first), str(second)], ",", "orders", owner_key="Name")
+
+    assert (len(merged), skipped) == (2, 2)

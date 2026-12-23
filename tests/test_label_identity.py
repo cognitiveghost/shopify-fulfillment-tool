@@ -60,3 +60,16 @@ def test_an_id_like_run_inside_a_longer_code_does_not_block_the_name(tmp_path):
     mapping = _mapping(tmp_path, ("R1111111111", "TRK000001", "#1001", "Maria Petrova"))
 
     assert match_reference("XP12345678901234\nMaria Petrova", mapping)["ref"] == "#1001"
+
+
+def test_phone_numbers_and_postal_codes_are_not_postone_ids(tmp_path):
+    mapping = _mapping(tmp_path, ("R1111111111", "TRK000001", "#1001", "Maria Petrova"))
+
+    for text in ("GSM P 0888123456", "R1234567890BG"):
+        assert match_reference(f"{text}\nMaria Petrova", mapping)["ref"] == "#1001"
+
+
+def test_a_listed_id_after_an_unknown_one_keeps_the_name_match(tmp_path):
+    mapping = _mapping(tmp_path, ("P8732810087", "TRK000001", "#1001", "Maria Petrova"))
+
+    assert match_reference("P1234567890 P8732810087\nMaria Petrova", mapping)["ref"] == "#1001"

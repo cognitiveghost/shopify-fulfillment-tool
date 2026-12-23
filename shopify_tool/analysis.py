@@ -6,7 +6,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from shopify_tool.csv_utils import normalize_sku, order_number_sort_key
+from shopify_tool.csv_utils import normalize_sku, order_number_sort_key, order_text
 from shopify_tool.stock_ledger import (
     FULFILLABLE,
     NOT_FULFILLABLE,
@@ -894,7 +894,7 @@ def _detect_repeated_orders(
     [Order_Number, Execution_Date, Session, Source]. Only rows with Source "packed"
     count, in any live session, this one included. History rows never count, so an
     order another session only analysed or listed is not a repeat. A frame without a
-    Source column flags nothing. Order numbers compare as `str(x).strip()` on both
+    Source column flags nothing. Order numbers compare as `order_text(x)` on both
     sides, so numeric and text forms match.
 
     `current_session` and `today` no longer change the result; callers still pass them.
@@ -906,9 +906,9 @@ def _detect_repeated_orders(
 
     if history_df is None or history_df.empty or "Source" not in history_df.columns:
         return pd.Series("", index=final_df.index)
-    keys = history_df["Order_Number"].astype(str).str.strip()
+    keys = history_df["Order_Number"].astype(str).map(order_text)
     repeated_orders = set(keys[history_df["Source"] == "packed"])
-    repeated = np.where(final_df["Order_Number"].astype(str).str.strip().isin(repeated_orders), "Repeat", "")
+    repeated = np.where(final_df["Order_Number"].astype(str).map(order_text).isin(repeated_orders), "Repeat", "")
 
     logger.debug(f"Found {(repeated == 'Repeat').sum()} repeated orders")
     return pd.Series(repeated, index=final_df.index)
