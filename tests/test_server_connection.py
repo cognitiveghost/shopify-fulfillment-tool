@@ -201,6 +201,7 @@ def test_a_test_build_leaves_the_saved_path_alone(test_build):
 def test_a_test_build_can_be_seeded_from_its_own_variable(test_build, monkeypatch, tmp_path):
     monkeypatch.setenv(sc.TEST_SERVER_ENV_VAR, str(tmp_path / "seeded"))
     assert sc.enable_test_build_mode("dev") == str(tmp_path / "seeded")
+    assert not (tmp_path / "seeded").exists()  # a mistyped one shows Cannot Connect
 
 
 def test_a_test_build_makes_its_own_folder(test_build):

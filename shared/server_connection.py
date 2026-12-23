@@ -56,14 +56,15 @@ def enable_test_build_mode(version: str) -> str | None:
     global _test_server_path
     if not getattr(sys, "frozen", False) or version != "dev":
         return None
-    _test_server_path = os.environ.get(TEST_SERVER_ENV_VAR) or str(
-        Path.home() / TEST_SERVER_DIR_NAME
-    )
-    # The apps never make a server folder, but a test build's own is made here.
-    try:
-        os.makedirs(_test_server_path, exist_ok=True)
-    except OSError:
-        pass  # the connection check reports it
+    seeded = os.environ.get(TEST_SERVER_ENV_VAR)
+    _test_server_path = seeded or str(Path.home() / TEST_SERVER_DIR_NAME)
+    # The apps never make a server folder. A test build's default one is the
+    # exception; one a tester named must exist, as a real server must.
+    if not seeded:
+        try:
+            os.makedirs(_test_server_path, exist_ok=True)
+        except OSError:
+            pass  # the connection check reports it
     return _test_server_path
 
 
