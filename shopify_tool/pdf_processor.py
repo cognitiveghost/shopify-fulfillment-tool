@@ -582,6 +582,12 @@ def match_reference(page_text: str, mapping: dict) -> dict | None:
     found = [n for n in found if not any(n != o and n in o for o in found)]
     if len(found) == 1 and len(mapping['by_name'][found[0]]) == 1:
         data = mapping['by_name'][found[0]][0]
+        # A page naming another shipment's PostOne ID is not this row's parcel,
+        # whoever it is addressed to.
+        if (postone_id and re.search(rf"(?<![A-Z0-9]){postone_id[0]}\s*{postone_id[1:]}(?!\d)", page_text)
+                and any(p['ref'] == data['ref'] for p in mapping['by_postone'].values())):
+            logger.info(f"Name fallback refused: page ID {postone_id} is not in the CSV")
+            return None
         logger.debug(f"Matched by Name: {found[0]} → {data['ref']} (unverified)")
         return {'ref': data['ref'], 'verified': False, 'method': 'name'}
     if found:
