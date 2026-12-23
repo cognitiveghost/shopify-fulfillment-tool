@@ -95,14 +95,23 @@ def _resize(qtbot, view, width, height):
     )
 
 
+def _open_filters(qtbot, view):
+    _eval(
+        qtbot,
+        view,
+        "if (document.getElementById('filter-menu').hidden)"
+        " document.getElementById('filters-button').click(); true",
+    )
+
+
 def _choose_filter(qtbot, view, kind, value):
-    """Status is the segmented switch; courier, tag and flag tick in their menu."""
+    """Status is the segmented switch; courier, tag and flag tick in the Filters menu."""
     if kind == "status":
         selector = f'#status-seg [data-status="{value}"]'
         _eval(qtbot, view, f"document.querySelector({json.dumps(selector)}).click(); true")
         return
-    _eval(qtbot, view, f"document.getElementById('filter-{kind}').click(); true")
-    selector = f'#filter-menu .menu-item[data-value="{value}"]'
+    _open_filters(qtbot, view)
+    selector = f'#filter-menu .menu-item[data-kind="{kind}"][data-value="{value}"]'
     _eval(qtbot, view, f"document.querySelector({json.dumps(selector)}).click(); true")
 
 
@@ -298,8 +307,8 @@ def test_the_default_columns_in_order(qtbot, doc):
         "Customer",
         "Units",
         "Courier",
-        "Tags",
         "Missing",
+        "Tags",
     ]
 
 
@@ -430,7 +439,7 @@ def test_the_filter_bar_reads_status_search_filters_views_then_columns_and_expor
         )
     )
     assert order[0] == "status-seg"
-    assert order[-3:] == ["columns-anchor", "screen-menu", "export"]
+    assert order[-4:] == ["checks-mark", "columns-anchor", "screen-menu", "export"]
     assert _eval(qtbot, view, "document.getElementById('chiprow').previousElementSibling.id") == "filterbar"
 
 
@@ -478,7 +487,7 @@ def test_no_match_says_what_is_filtering(qtbot, doc):
 
 def test_the_filter_menu_ticks_several_values_and_stays_open(qtbot, doc):
     view, _ = doc
-    _eval(qtbot, view, "document.getElementById('filter-courier').click(); true")
+    _open_filters(qtbot, view)
     assert _text(qtbot, view, "#filter-menu [data-value='DHL'] .menu-hint") == "78"
     _choose_filter(qtbot, view, "courier", "DHL")
     _choose_filter(qtbot, view, "courier", "DPD")
@@ -809,11 +818,13 @@ def two_orders(qtbot):
 
 
 def _starts_with(qtbot, view, on):
+    _open_filters(qtbot, view)
+    selector = "#filter-menu .menu-item[data-kind=\"prefix\"]"
     _eval(
         qtbot,
         view,
-        "var c = document.getElementById('search-prefix');"
-        f" c.checked = {str(on).lower()}; c.dispatchEvent(new Event('change')); true",
+        f"var i = document.querySelector('{selector}');"
+        f" if (i.getAttribute('aria-checked') !== '{str(on).lower()}') i.click(); true",
     )
 
 
@@ -872,3 +883,49 @@ def test_the_pane_footer_stays_on_one_row_for_a_forty_order_session(qtbot, doc):
         " return Math.round(r.top + r.height / 2); })).size",
     )
     assert rows == 1
+
+
+def test_the_one_filters_button_counts_what_is_on_and_clear_keeps_starts_with(qtbot, doc):
+    view, _ = doc
+    _choose_filter(qtbot, view, "courier", "DPD")
+    _choose_filter(qtbot, view, "tag", "vip")
+    _choose_filter(qtbot, view, "flag", "lines3")
+    _starts_with(qtbot, view, True)
+    assert _text(qtbot, view, "#filters-button .segment-count") == "4"
+    assert _eval(qtbot, view, "document.querySelectorAll('#filter-menu .menu-group').length") == 3
+    assert _eval(qtbot, view, "document.querySelectorAll('#chips .chip-filter').length") == 3
+    _eval(qtbot, view, "document.getElementById('clear-all').click(); true")
+    _count_is(qtbot, view, "312 orders")
+    assert _text(qtbot, view, "#filters-button .segment-count") == "1"
+
+
+def test_a_saved_view_leaves_starts_with_as_it_is(qtbot, doc):
+    """A view never stored the search mode: applying an old one must not change it."""
+    view, bridge = doc
+    _starts_with(qtbot, view, True)
+    bridge.set_views([{"name": "Old", "status": "", "courier": ["DPD"], "tag": [], "flag": []}])
+    _eval(qtbot, view, "document.getElementById('views-button').click(); true")
+    _until_js(qtbot, view, "document.querySelectorAll('#views-menu .view-apply').length === 1")
+    _eval(qtbot, view, "document.querySelector('#views-menu .view-apply').click(); true")
+    _count_is(qtbot, view, "78 of 312 orders")
+    assert _eval(qtbot, view, "state.prefix") is True
+
+
+def test_tags_that_do_not_fit_are_counted_and_all_listed_in_the_tooltip(qtbot, two_orders):
+    tags = ["MASK_II", "BOX", "INTERNATIONAL", "LUX", "PRIORITY"]
+    _eval(
+        qtbot,
+        two_orders,
+        f"state.records[0].o.Tag_List = {json.dumps(tags)}; state.tagsRoom = 140; render(); true",
+    )
+    cell = "document.querySelector('#rows .row .col-internal_tags')"
+    shown = _eval(qtbot, two_orders, f"{cell}.querySelectorAll('.tag').length")
+    shown = int(shown)
+    assert 1 <= shown < len(tags)
+    assert _eval(qtbot, two_orders, f"{cell}.querySelector('.tag-more').textContent") == f"+{len(tags) - shown}"
+    assert _eval(qtbot, two_orders, f"{cell}.title") == ", ".join(tags)
+    assert _eval(qtbot, two_orders, "searchText(state.records[0].o).includes('priority')") is True
+    # One tag wider than the column is cut, and the count stays.
+    _eval(qtbot, two_orders, "state.tagsRoom = 40; render(); true")
+    assert _eval(qtbot, two_orders, f"{cell}.querySelector('.tag.clip') !== null") is True
+    assert _eval(qtbot, two_orders, f"{cell}.querySelector('.tag-more').textContent") == "+4"

@@ -331,5 +331,14 @@ def test_the_self_check_line_opens_its_details_and_hides_without_one(qtbot, page
     assert "(A)" in _eval(qtbot, view, "document.querySelector('#checks li').textContent")
     assert _eval(qtbot, view, "document.getElementById('table-area').getBoundingClientRect().bottom <= window.innerHeight")
 
+    # A data warning keeps the banner even when every check passed.
+    bridge.set_orders(frame, checks={
+        "failed": [], "warnings": [{"code": "blank_stock", "count": 1, "examples": ["B"]}],
+    })
+    _until_js(qtbot, view, "document.querySelector('#checks.success li') !== null")
+    assert _eval(qtbot, view, "document.getElementById('checks-mark').hidden") is True
+
     bridge.set_orders(frame, checks={"failed": [], "warnings": []})
-    _until_js(qtbot, view, "document.querySelector('#checks.success summary') !== null")
+    _until_js(qtbot, view, "document.getElementById('checks-mark').hidden === false")
+    assert _eval(qtbot, view, "document.getElementById('checks').hidden") is True
+    assert _eval(qtbot, view, "document.getElementById('checks-mark').textContent") == "Checks passed"

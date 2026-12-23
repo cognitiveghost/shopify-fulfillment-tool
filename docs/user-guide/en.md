@@ -54,7 +54,7 @@ A session holds one day's orders for one client.
 
 ### 5. Run the analysis
 
-1. Check the **Run summary** card on the right. It shows the orders and lines, the stock used and the strategy.
+1. Check the **Run summary** card on the right. It says how many orders and lines the run takes, which stock and which strategy.
 2. Click **Run analysis**. You can also press **Ctrl+R**.
 3. Wait. The Setup page shows the step the run is on. When the run finishes, the **Results** tab opens.
 
@@ -65,9 +65,10 @@ Click **Results** in the sidebar. The table has one row for each order.
 - **Ready** means the whole order can ship. **Blocked** means at least one SKU line is short, so the whole order waits. Excel files and Settings still call it **Fulfillable**.
 - The buttons **All**, **Ready** and **Blocked** show how many orders there are of each. Click one to see only those.
 - To find an order, type in the search box **Order, customer or SKU**.
-- To narrow the list, click **Courier**, **Tags** or **Flags** and tick as many as you need. The flags are **Repeat**, **Unknown SKU**, **Low stock** and **3 or more lines**. To keep the choice for later, click **Save as view**; find it again under **Views**.
+- To narrow the list, click **Filters** and tick as many as you need under **Courier**, **Tags** or **Flags**. The number on the button shows how many are on. Tick **Starts with** to match only the beginning of a number, name or SKU. The flags are **Repeat**, **Unknown SKU**, **Low stock** and **3 or more lines**. To keep the choice for later, click **Save as view**; find it again under **Views**.
 - To choose and order the columns, click **Columns**. **Status** and **Order** always stay first.
-- Click a row. The **Order detail** pane on the right says whether the order can ship and, if it cannot, why.
+- Click a row. The **Order detail** pane on the right says whether the order can ship and, if it cannot, why. An order short of stock shows one line for each missing SKU. The copy button beside the order number copies it.
+- **Checks passed** at the end of the filter bar means the last run's self-check found nothing. A banner over the table means it did: open it to read what.
 - To hold a ready order, click **Hold** in the detail pane. To mark a blocked order as ready, click **Mark ready**.
 - Tick the boxes at the start of several rows to act on those orders together. The buttons appear under the table.
 - To make packing lists and stock exports, click **Export**. See section 7.

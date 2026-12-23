@@ -39,12 +39,12 @@ const STRATEGIES = [
   {
     value: "multi_first",
     title: () => t("Multi-item first"),
-    text: () => t("Fills orders that can go out whole before partial ones. A few old orders wait longer for stock instead."),
+    text: () => t("Whole orders go first. Some old ones wait."),
   },
   {
     value: "fifo",
     title: () => t("Oldest first"),
-    text: () => t("Fills strictly by order date, whatever it contains. No order waits behind a newer one; more leave part-filled."),
+    text: () => t("By order date only. More stay part-filled."),
   },
 ];
 
@@ -229,12 +229,6 @@ function optionsCard(s) {
 
 function summaryCard(s) {
   const run = s.run;
-  const rows = s.summary.rows
-    .map(
-      (r) =>
-        `<div class="summary-row"><span class="summary-k">${esc(r.k)}</span><span class="summary-v${r.muted ? " muted" : ""}">${esc(r.v)}</span></div>`,
-    )
-    .join("");
   let progress = "";
   if (run.running) {
     const bars = Array.from(
@@ -259,7 +253,6 @@ function summaryCard(s) {
       <span class="summary-label">${t("Run summary")}</span>
       <span class="summary-headline${s.summary.ready ? " ready" : ""}">${esc(s.summary.headline)}</span>
     </div>
-    <div class="summary-rows">${rows}</div>
     ${progress}
     <div class="summary-actions">
       <button class="btn primary" type="button" data-act="run" data-key="run"${off(!run.enabled)}>${run.running ? t("Running…") : t("Run analysis")}</button>
