@@ -370,6 +370,7 @@ class ActionsHandler(QObject):
             # the first edit after every analysis is refused as stale.
             self.mw._unsaved_change = None  # the run replaced what was unsaved
             self.mw._unsaved_run = None
+            self.mw._interrupted_run = None
             stats_warned = stats or {}
             if self.mw.session_path and stats_warned.get("export_unsaved"):
                 self.mw._unsaved_run = str(self.mw.session_path)

@@ -1175,9 +1175,18 @@ class MainWindow(QMainWindow):
         # The browser's Blocked column reads these counts (AUDIT-05-6).
         session_manager = getattr(self, "session_manager", None)
         if session_manager is not None:
+            # The state is on disk now, so a mark the run couldn't clear goes too.
+            # Not for a session opened as interrupted, or a run Packer never got:
+            # an edit doesn't write analysis_data.json.
+            whole = session_path not in (
+                getattr(self, "_unsaved_run", None), getattr(self, "_interrupted_run", None),
+            )
+            mark = {"analysis_saving": False} if whole else {}
             submit_or_run(
                 queue, session_path, SESSION_INFO,
-                lambda: session_manager.update_session_info(session_path, session_state.order_counts(df)),
+                lambda: session_manager.update_session_info(
+                    session_path, {**session_state.order_counts(df), **mark}
+                ),
             )
 
         # getattr: tests call this unbound on a plain namespace (see the queue note above).
@@ -1441,6 +1450,7 @@ class MainWindow(QMainWindow):
         self._state_stamp = None
         self._unsaved_change = None
         self._unsaved_run = None
+        self._interrupted_run = None
         self._dismiss_unsaved_warnings()
         self._list_fingerprints = {}
         self.orders_file_path = None
@@ -1567,11 +1577,12 @@ class MainWindow(QMainWindow):
                 self.update_ui_state()
 
                 if session_info.get("analysis_saving"):
+                    self._interrupted_run = str(session_path)
                     show_error(
                         self,
                         _("This analysis wasn't saved"),
-                        _("The last run of this session was interrupted while it was "
-                          "saving. Run the analysis again."),
+                        _("The last run of this session didn't finish saving. If another "
+                          "PC is running it now, wait and reopen. If not, run the analysis again."),
                     )
 
         except Exception:

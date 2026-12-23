@@ -60,7 +60,7 @@ _UNDO_LABELS = {
 def _shown(operation: dict) -> str:
     label = _UNDO_LABELS.get(operation.get("type"))
     if not label or _(label) == label:  # English: the description says more
-        return operation["description"]
+        return operation.get("description", "Unknown operation")
     params = operation.get("params") or {}
     return _(label, order=params.get("order_number", params.get("order_num", "")))
 
@@ -195,7 +195,7 @@ class UndoManager:
             Description string or None if no undo available
         """
         if self.can_undo():
-            return self.operations[self.current_position - 1].get("description", "Unknown operation")
+            return _shown(self.operations[self.current_position - 1])
         return None
 
     def undo(self) -> tuple[bool, str]:

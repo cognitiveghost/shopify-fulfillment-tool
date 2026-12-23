@@ -1269,6 +1269,8 @@ class RuleEngine:
                 if target == "Quantity":
                     # A line can't ship less than nothing or part of a unit:
                     # such a result leaves the line as ordered.
+                    # 69.3 / 9.9 is 7.000000000000001, and that is seven.
+                    result = result.mask((result - result.round()).abs() < 1e-6, result.round())
                     refused = result.notna() & ((result < 0) | (result % 1 > 0))
                     if refused.any():
                         logger.warning(

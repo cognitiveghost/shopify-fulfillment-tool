@@ -136,3 +136,22 @@ def test_the_session_fallback_counts_the_orders_in_analysis_data(tmp_path):
 
 def test_a_reserved_client_id_is_refused():
     assert ProfileManager.validate_client_id("CON") == (False, "'CON' is a reserved system name")
+
+
+def test_float_noise_does_not_stop_a_quantity_rule():
+    df = pd.DataFrame({"Quantity": [1.0], "Total": [69.3], "Price": [9.9]})
+    rule = {
+        "name": "r",
+        "steps": [
+            {
+                "conditions": [{"field": "Price", "operator": "equals", "value": "9.9"}],
+                "match": "ALL",
+                "actions": [
+                    {"type": "CALCULATE", "operation": "divide", "field1": "Total",
+                     "field2": "Price", "target": "Quantity"}
+                ],
+            }
+        ],
+    }
+
+    assert RuleEngine([rule]).apply(df)["Quantity"].tolist() == [7.0]

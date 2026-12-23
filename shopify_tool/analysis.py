@@ -6,6 +6,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
+from shared.i18n import _
 from shopify_tool.csv_utils import normalize_sku, order_number_sort_key, order_text
 from shopify_tool.stock_ledger import (
     FULFILLABLE,
@@ -1746,16 +1747,16 @@ def toggle_order_fulfillment(df, order_number):
         if invalid:
             return (
                 False,
-                "Cannot force fulfill. Missing or invalid quantity for SKUs: "
-                + ", ".join(map(str, invalid)),
+                _("Cannot force fulfill. Missing or invalid quantity for SKUs: {skus}",
+                  skus=", ".join(map(str, invalid))),
                 df,
             )
         lacking = shortfall(df, order_number)
         if lacking:
             return (
                 False,
-                "Cannot force fulfill. Insufficient stock for SKUs: "
-                + ", ".join(map(str, lacking)),
+                _("Cannot force fulfill. Insufficient stock for SKUs: {skus}",
+                  skus=", ".join(map(str, lacking))),
                 df,
             )
         new_status = FULFILLABLE

@@ -1571,7 +1571,7 @@ def _save_results_and_reports(
             logger.warning(f"Failed to save inventory memory: {e}")
             stats["memory_warning"] = MEMORY_WARNING
 
-    if use_session_mode and not stats.get("export_unsaved"):
+    if use_session_mode and not (stats.get("export_unsaved") or stats.get("state_unsaved")):
         try:
             session_manager.update_session_info(working_path, {"analysis_saving": False})
         except Exception:
