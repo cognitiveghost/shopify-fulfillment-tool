@@ -35,6 +35,7 @@ from shopify_tool.barcode_processor import (
     packing_list_orders,
     qr_pdf_path,
 )
+from shopify_tool.csv_utils import order_text
 from shopify_tool.report_filters import fulfillable_only
 
 logger = logging.getLogger(__name__)
@@ -246,7 +247,8 @@ class BarcodeTool(QObject):
             return
         folder = barcodes_dir(self._session, entry.name)
         base = fulfillable_only(frame)
-        rows = base[base["Order_Number"].isin(self._orders.get(entry.name, frozenset()))].copy()
+        listed = self._orders.get(entry.name, frozenset())
+        rows = base[base["Order_Number"].map(order_text).isin(listed)].copy()
         if rows.empty:
             logger.warning(f"No Fulfillable orders left for packing list {entry.name!r}")
             return

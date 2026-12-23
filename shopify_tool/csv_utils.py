@@ -27,6 +27,29 @@ def order_number_sort_key(s) -> int:
     return int(nums[-1]) if nums else 0
 
 
+def order_text(value) -> str:
+    """An order number as text, for comparing one file with another.
+
+    Surrounding space goes, and so does the ".0" that a number column with a
+    blank cell used to add: 7101.0, "7101.0" and " 7101" are all "7101".
+    Leading zeros stay: "0007101" is another order.
+    """
+    return re.sub(r"^([0-9]+)\.0$", r"\1", str(value).strip())
+
+
+def numbers_if_lossless(column: pd.Series) -> pd.Series:
+    """The text column as int64 when every cell is a number written plainly, else as it is.
+
+    "0007101" as a number is another order, "7101"; twenty digits overflow; and
+    a blank cell would turn the rest into "7101.0".
+    """
+    text = column.str.strip()
+    # 18 digits: the most that always fits int64.
+    if text.str.fullmatch(r"0|[1-9][0-9]{0,17}", na=False).all():
+        return text.astype("int64")
+    return column
+
+
 def detect_csv_delimiter(file_path: str, encoding: str = 'utf-8-sig') -> tuple[str, str]:
     """
     Automatically detect CSV delimiter.
@@ -321,6 +344,9 @@ def merge_csv_files(
     frames = []
     owned: set = set()
     skipped: set = set()
+    if owner_key and kind == "orders":
+        # As numbers, "0007101" would be merged as order "7101".
+        dtype_dict = {**(dtype_dict or {}), owner_key: str}
     for filepath in ranked:
         try:
             df = pd.read_csv(
@@ -340,7 +366,7 @@ def merge_csv_files(
             if kind == "orders":
                 # A blank order number continues the order above it, so a
                 # skipped order's later lines go with it.
-                keys = keys.ffill()
+                keys = keys.map(order_text, na_action="ignore").ffill()
             else:
                 # "501" and "501.0" are one SKU.
                 keys = keys.map(normalize_sku, na_action="ignore")

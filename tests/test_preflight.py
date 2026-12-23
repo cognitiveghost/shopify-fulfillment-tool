@@ -257,4 +257,4 @@ def test_numeric_order_numbers_with_a_blank_first_line_still_analyse(tmp_path):
     stock = write(tmp_path / "s.csv", "Артикул,Наличност\nA,3\n")
     orders_df, stock_df = _load_and_validate_files(str(stock), str(orders), ",", ",", config())
     final = analyse(orders_df, stock_df, config()).final_df
-    assert sorted(final["Order_Number"].astype(str)) == ["(no order number)", "1001.0"]
+    assert sorted(final["Order_Number"].astype(str)) == ["(no order number)", "1001"]

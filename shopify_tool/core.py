@@ -17,7 +17,12 @@ from shared.i18n import N_
 
 from . import analysis, fulfillment_history, preflight, self_check, session_state
 from .atomic_file import atomic_binary
-from .csv_utils import AUTO_DELIMITER, normalize_sku, resolve_delimiter
+from .csv_utils import (
+    AUTO_DELIMITER,
+    normalize_sku,
+    numbers_if_lossless,
+    resolve_delimiter,
+)
 from .packed_orders import load_session_signals, union_history_with_packed
 from .rules import RuleEngine
 from .session_manager import SessionManagerError, session_input_path, store_input
@@ -572,14 +577,23 @@ def read_orders_csv(path, column_mappings: dict, delimiter: str = AUTO_DELIMITER
     """An orders CSV read the way a run reads it: SKU columns as text, BOM-safe, delimiter resolved.
 
     The one place the orders file is parsed, so a replay of a stored session reads its orders
-    exactly as the run did.
+    exactly as the run did. Order numbers that a number would rewrite stay text.
     """
-    return pd.read_csv(
+    dtype = _get_sku_dtype_dict(column_mappings, "orders")
+    number_columns = [
+        column for column, name in column_mappings.get("orders", {}).items()
+        if name == "Order_Number" and column not in dtype
+    ]
+    orders = pd.read_csv(
         path,
         delimiter=resolve_delimiter(str(path), delimiter, "orders"),
         encoding="utf-8-sig",
-        dtype=_get_sku_dtype_dict(column_mappings, "orders"),
+        dtype={**dtype, **dict.fromkeys(number_columns, str)},
     )
+    for column in number_columns:
+        if column in orders.columns:
+            orders[column] = numbers_if_lossless(orders[column])
+    return orders
 
 
 def _load_and_validate_files(

@@ -53,6 +53,7 @@ from shopify_tool import (
     session_state,
 )
 from shopify_tool.analysis import recalculate_statistics
+from shopify_tool.csv_utils import numbers_if_lossless
 from shopify_tool.groups_manager import GroupsManager
 from shopify_tool.profile_manager import ProfileManager, ProfileManagerError
 from shopify_tool.session_manager import SessionManager, session_input_path
@@ -1348,7 +1349,9 @@ class MainWindow(QMainWindow):
 
         # Load DataFrame from Excel. A failure propagates: the analysis exists
         # but can't be read, and the caller says so.
-        df = pd.read_excel(report_file)
+        df = pd.read_excel(report_file, dtype={"Order_Number": str})
+        if "Order_Number" in df.columns:
+            df["Order_Number"] = numbers_if_lossless(df["Order_Number"])
 
         # Recalculate statistics (no saved stats for original report)
         self.analysis_stats = recalculate_statistics(df)

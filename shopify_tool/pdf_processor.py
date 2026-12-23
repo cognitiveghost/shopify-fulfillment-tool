@@ -582,6 +582,13 @@ def match_reference(page_text: str, mapping: dict) -> dict | None:
     found = [n for n in found if not any(n != o and n in o for o in found)]
     if len(found) == 1 and len(mapping['by_name'][found[0]]) == 1:
         data = mapping['by_name'][found[0]][0]
+        # A page naming only PostOne IDs the CSV lacks is not this row's parcel,
+        # whoever it is addressed to.
+        ids = _standalone_postone_ids(page_text)
+        if (ids and not ids & mapping['by_postone'].keys()
+                and any(p['ref'] == data['ref'] for p in mapping['by_postone'].values())):
+            logger.info(f"Name fallback refused: page ID {', '.join(sorted(ids))} is not in the CSV")
+            return None
         logger.debug(f"Matched by Name: {found[0]} → {data['ref']} (unverified)")
         return {'ref': data['ref'], 'verified': False, 'method': 'name'}
     if found:
@@ -652,6 +659,14 @@ def _barcode_pass(pdf_path: str, page_data_list: list, mapping: dict) -> None:
         found = match_barcodes(values.get(p['original_order'], []), mapping)
         if found:
             p.update(ref=found['ref'], verified=found['verified'], method=found['method'])
+
+
+# Not a phone number ("P 0888123456"), and not the start of a longer code ("R1234567890BG").
+_POSTONE_ID_RE = re.compile(r"(?<![A-Z0-9])([RP])(?:(\d{10})|\s+([1-9]\d{9}))(?![A-Z0-9])")
+
+
+def _standalone_postone_ids(text: str) -> set[str]:
+    return {m[1] + (m[2] or m[3]) for m in _POSTONE_ID_RE.finditer(text)}
 
 
 def extract_postone_number(text: str) -> str | None:

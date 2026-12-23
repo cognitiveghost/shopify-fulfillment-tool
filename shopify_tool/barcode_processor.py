@@ -18,6 +18,7 @@ from blabel import LabelWriter
 
 from shared.i18n import _n
 from shopify_tool import label_tools
+from shopify_tool.csv_utils import order_text
 from shopify_tool.label_check import unreadable_pages
 from shopify_tool.pdf_processor import write_pdf
 
@@ -76,9 +77,8 @@ def sanitize_order_number(order_number: str) -> str:
     """
     Clean order number for Code-128 barcode encoding.
 
-    Preserves alphanumeric characters, hyphens, underscores, and the '#' prefix
-    used by Shopify order numbers (e.g. #1029392, #BG10129). Code-128 mode B
-    supports the full printable ASCII range so '#' encodes reliably.
+    Code-128 carries the whole printable ASCII range, so nothing printable is
+    dropped: without its ".", order "#1002.1" would be order "#10021".
 
     Args:
         order_number: Raw order number
@@ -97,12 +97,18 @@ def sanitize_order_number(order_number: str) -> str:
             f"Order number '{order_number}' has characters a Code-128 barcode can't carry"
         )
 
-    clean = ''.join(c for c in order_number if c.isalnum() or c in ['-', '_', '#'])
+    clean = ''.join(c for c in order_number if c.isprintable()).strip()
 
-    if not clean:
+    if not _scanned_as(clean).strip("#"):
         raise InvalidOrderNumberError(f"Order number '{order_number}' contains no valid characters")
 
     return clean
+
+
+def _scanned_as(value: str) -> str:
+    """What is left of a value once a scan is compared: letters, digits, "-", "_"
+    and "#". Packing Tool drops everything else."""
+    return "".join(c for c in value if c.isalnum() or c in "-_#")
 
 
 def format_tags_for_barcode(internal_tag) -> str:
@@ -255,13 +261,12 @@ def generate_barcodes_batch(
             "error": None
         })
 
-    # Distinct order numbers that encode to one value would scan as each
-    # other, here and in Packing Tool, which normalises harder still.
-    # Refuse all of them rather than let a scan pick one (AUDIT-04-5).
+    # Distinct order numbers that Packing Tool reads as one value would scan
+    # as each other. Refuse all of them rather than let a scan pick one (AUDIT-04-5).
     by_value: dict[str, list[dict]] = {}
     for r in results:
         if r["success"]:
-            by_value.setdefault(r["safe_order_number"], []).append(r)
+            by_value.setdefault(_scanned_as(r["safe_order_number"]), []).append(r)
     for value, group in by_value.items():
         if len(group) < 2:
             continue
@@ -399,15 +404,16 @@ def generate_qr_labels_pdf(orders: list[dict[str, Any]], output_pdf: Path) -> Pa
 # === ONE PACKING LIST, START TO FINISH ===
 
 def packing_list_orders(xlsx_path) -> frozenset:
-    """The order numbers a packing list workbook holds, as pandas reads them.
+    """The order numbers a packing list workbook holds, each as order_text.
 
     Raises:
         ValueError: If the sheet has no Order_Number column.
     """
-    frame = pd.read_excel(xlsx_path)
+    # As text: "0007101" in the workbook must not come back as 7101.
+    frame = pd.read_excel(xlsx_path, dtype={"Order_Number": str})
     if "Order_Number" not in frame.columns:
         raise ValueError(f"Packing list has no Order_Number column: {xlsx_path}")
-    return frozenset(frame["Order_Number"].dropna().unique())
+    return frozenset(map(order_text, frame["Order_Number"].dropna().unique()))
 
 
 def barcode_label_count(orders_df: pd.DataFrame) -> int:

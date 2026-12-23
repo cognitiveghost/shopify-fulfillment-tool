@@ -134,9 +134,9 @@ def _needs_by_order(df) -> dict:
     rows = df[_sku_lines(df)]
     qty = pd.to_numeric(rows["Quantity"], errors="coerce")
     groups = [_keys(rows), rows["SKU"]]
-    # A quantity that is not a number is no quantity, not zero: the need stays
-    # NaN, and _short never lets such a line be covered.
-    invalid = qty.isna().groupby(groups, sort=False).any()
+    # A quantity that is not a number, or is negative, is no quantity: the need
+    # stays NaN, and _short never lets such a line be covered.
+    invalid = (qty.isna() | (qty < 0)).groupby(groups, sort=False).any()
     needs = {}
     for (order, sku), q in qty.groupby(groups, sort=False).sum().items():
         needs.setdefault(order, {})[sku] = float("nan") if invalid[(order, sku)] else q

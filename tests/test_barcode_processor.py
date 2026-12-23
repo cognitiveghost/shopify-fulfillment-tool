@@ -26,8 +26,9 @@ class TestSanitizeOrderNumber:
         ("#1029392", "#1029392"),
         ("BG-10129", "BG-10129"),
         ("ORDER_001", "ORDER_001"),
-        ("#12 34", "#1234"),      # internal space stripped
-        ("Ord#5!", "Ord#5"),      # punctuation stripped
+        ("#12 34", "#12 34"),     # dropping it would make order #1234
+        ("#1002.1", "#1002.1"),
+        ("  #5\t\n", "#5"),         # unprintable and outer space dropped
     ])
     def test_preserves_shopify_safe_characters(self, raw, expected):
         assert sanitize_order_number(raw) == expected
@@ -99,7 +100,7 @@ class TestGenerateBarcodesBatch:
     def test_successful_row_has_safe_order_number(self):
         results = generate_barcodes_batch(self._df(Order_Number="#1029392!!"))
         assert results[0]["success"] is True
-        assert results[0]["safe_order_number"] == "#1029392"
+        assert results[0]["safe_order_number"] == "#1029392!!"
 
     def test_invalid_order_number_reports_failure_not_exception(self):
         results = generate_barcodes_batch(self._df(Order_Number="!!!"))
