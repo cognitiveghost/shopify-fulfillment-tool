@@ -78,8 +78,18 @@ function verdictCopy(o) {
     return { role: "warning", title: t("Marked ready by hand"), source: "hand",
       text: t("The run could not ship it. {problems} Someone marked it ready anyway.", { problems: sentences }) };
   }
+  // Items added after the run carry no run note, so ask the live counts too. A
+  // held order draws nothing, so Final_Stock is what it has to fit into.
+  const need = new Map();
+  for (const line of o.lines || []) need.set(line.SKU, (need.get(line.SKU) || 0) + (num(line.Quantity) || 0));
+  const out = [...need.keys()].filter((sku) => {
+    const left = num((o.lines || []).find((l) => l.SKU === sku).Final_Stock);
+    return left !== null && need.get(sku) > 0 && need.get(sku) > left;
+  });
   return { role: "warning", title: t("On hold"), source: "hand",
-    text: t("Nothing in this order is short now. It stays blocked until someone marks it ready.") };
+    text: out.length
+      ? t("There isn't enough stock for {skus}. It stays blocked until someone marks it ready.", { skus: out.join(", ") })
+      : t("Nothing in this order is short now. It stays blocked until someone marks it ready.") };
 }
 
 function paneRecord() {

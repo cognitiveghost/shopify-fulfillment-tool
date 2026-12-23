@@ -129,14 +129,26 @@ def stock_left(df, excluding=None) -> dict:
     return {sku: float(v) for sku, v in left.items()}
 
 
+def _invalid_quantity(qty):
+    return qty.isna() | (qty < 0) | (qty % 1 > 0)
+
+
+def bad_quantity_skus(df, order_number) -> list:
+    """SKUs of this order whose quantity no run could ship."""
+    rows = df[_sku_lines(df)]
+    rows = rows[_keys(rows) == _key(order_number)]
+    qty = pd.to_numeric(rows["Quantity"], errors="coerce")
+    return list(dict.fromkeys(rows["SKU"][_invalid_quantity(qty)]))
+
+
 def _needs_by_order(df) -> dict:
     """{order key: {SKU: quantity}} for the SKU lines, in one pass."""
     rows = df[_sku_lines(df)]
     qty = pd.to_numeric(rows["Quantity"], errors="coerce")
     groups = [_keys(rows), rows["SKU"]]
-    # A quantity that is not a number, or is negative, is no quantity: the need
-    # stays NaN, and _short never lets such a line be covered.
-    invalid = (qty.isna() | (qty < 0)).groupby(groups, sort=False).any()
+    # A quantity that is not a whole number, or is negative, is no quantity: the
+    # need stays NaN, and _short never lets such a line be covered.
+    invalid = _invalid_quantity(qty).groupby(groups, sort=False).any()
     needs = {}
     for (order, sku), q in qty.groupby(groups, sort=False).sum().items():
         needs.setdefault(order, {})[sku] = float("nan") if invalid[(order, sku)] else q

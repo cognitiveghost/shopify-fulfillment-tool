@@ -96,6 +96,12 @@ def finding_line(finding) -> str:
             count=count,
             rows=rows,
         )
+    if code == preflight.FRACTIONAL_QUANTITY:
+        return _(
+            "Lines with a quantity that is not a whole number: {count} (rows {rows})",
+            count=count,
+            rows=rows,
+        )
     if code == preflight.EMPTY_ORDER_NUMBER:
         return _(
             "Lines with no order number: {count} (rows {rows})", count=count, rows=rows

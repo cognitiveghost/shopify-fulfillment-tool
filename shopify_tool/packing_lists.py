@@ -216,7 +216,10 @@ def create_packing_list(analysis_df, output_file, report_name="Packing List",
         print_list = print_list.rename(columns=rename_map)
 
         logger.info("Creating Excel file...")
-        with atomic_binary(output_file) as handle, pd.ExcelWriter(handle, engine="xlsxwriter") as writer:
+        with atomic_binary(output_file) as handle, pd.ExcelWriter(
+            handle, engine="xlsxwriter",
+            engine_kwargs={"options": {"strings_to_formulas": False}},
+        ) as writer:
             sheet_name = os.path.splitext(output_filename)[0]
             print_list.to_excel(writer, sheet_name=sheet_name, index=False)
 

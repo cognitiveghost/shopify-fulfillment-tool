@@ -244,3 +244,37 @@ def test_the_packer_warning_is_not_written_over(window, asked):
     assert banner.headline() == "Check with the packer"
     assert packer in banner.what_to_do()
     assert main_window_pyside.core.STATE_WARNING in banner.what_to_do()
+
+
+def _open(window, monkeypatch):
+    monkeypatch.setattr(window, "run_session_job", lambda fn, ok, err: ok(fn()) or True)
+    window.load_existing_session(window.session_path)
+
+
+def _saving_mark(window):
+    return window.session_manager.get_session_info(window.session_path).get("analysis_saving")
+
+
+def test_a_run_killed_while_saving_says_so_and_an_edit_does_not_hide_it(window, monkeypatch):
+    window.analysis_results_df = window.analysis_results_df.assign(
+        Product_Name="A", System_note="", Stock=1, Final_Stock=0, Shipping_Provider="DHL",
+    )
+    window.save_session_state()  # the state landed, then the app was killed
+    window.write_queue.flush(timeout=10)
+    window.session_manager.update_session_info(window.session_path, {"analysis_saving": True})
+
+    _open(window, monkeypatch)
+
+    assert ErrorBanner.for_window(window).headline() == main_window_pyside._("This analysis wasn't saved")
+    window.save_session_state()
+    window.write_queue.flush(timeout=10)
+    assert _saving_mark(window) is True
+
+
+def test_a_mark_the_run_could_not_clear_goes_with_the_next_saved_edit(window):
+    window.session_manager.update_session_info(window.session_path, {"analysis_saving": True})
+
+    window.save_session_state()
+    window.write_queue.flush(timeout=10)
+
+    assert _saving_mark(window) is False

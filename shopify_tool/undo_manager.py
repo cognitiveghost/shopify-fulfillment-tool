@@ -20,6 +20,7 @@ from typing import Any, ClassVar
 import pandas as pd
 
 from shared.atomic_write import atomic_write_json
+from shared.i18n import N_, _
 from shopify_tool import stock_ledger
 from shopify_tool.stock_ledger import with_stock_left
 
@@ -35,6 +36,33 @@ def _pc_name() -> str:
     """
     name = os.environ.get("COMPUTERNAME") or platform.node() or "unknown"
     return re.sub(r"[^\w-]", "_", name)
+
+
+# What an undo says in another language. The stored description stays English:
+# it is what the log and the history file hold.
+_UNDO_LABELS = {
+    "toggle_status": N_("status of order {order}"),
+    "change_quantity": N_("quantity in order {order}"),
+    "add_internal_tag": N_("tag added to order {order}"),
+    "remove_internal_tag": N_("tag removed from order {order}"),
+    "remove_item": N_("item removed from order {order}"),
+    "remove_order": N_("removal of order {order}"),
+    "add_product": N_("item added to order {order}"),
+    "bulk_change_status": N_("status change of several orders"),
+    "bulk_add_tag": N_("tag added to several orders"),
+    "bulk_remove_tag": N_("tag removed from several orders"),
+    "bulk_remove_sku": N_("SKU removed from several orders"),
+    "bulk_remove_orders_with_sku": N_("removal of orders with a SKU"),
+    "bulk_delete_orders": N_("removal of several orders"),
+}
+
+
+def _shown(operation: dict) -> str:
+    label = _UNDO_LABELS.get(operation.get("type"))
+    if not label or _(label) == label:  # English: the description says more
+        return operation.get("description", "Unknown operation")
+    params = operation.get("params") or {}
+    return _(label, order=params.get("order_number", params.get("order_num", "")))
 
 
 class UndoManager:
@@ -167,7 +195,7 @@ class UndoManager:
             Description string or None if no undo available
         """
         if self.can_undo():
-            return self.operations[self.current_position - 1].get("description", "Unknown operation")
+            return _shown(self.operations[self.current_position - 1])
         return None
 
     def undo(self) -> tuple[bool, str]:
@@ -262,7 +290,7 @@ class UndoManager:
                 # Save updated history
                 self._save_history()
 
-                return True, f"Undone: {operation['description']}"
+                return True, _("Undone: {what}", what=_shown(operation))
             else:
                 return False, f"Failed to undo: {operation['description']}"
 

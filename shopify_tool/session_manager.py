@@ -1035,15 +1035,9 @@ class SessionManager:
                 with open(analysis_data_path, 'r', encoding='utf-8') as f:
                     analysis_data = json.load(f)
 
-                # Count unique orders and total items
-                if isinstance(analysis_data, list):
-                    statistics["total_items"] = len(analysis_data)
-                    # Count unique Order_Number values
-                    order_numbers = set()
-                    for item in analysis_data:
-                        if "Order_Number" in item:
-                            order_numbers.add(item["Order_Number"])
-                    statistics["total_orders"] = len(order_numbers)
+                orders = analysis_data.get("orders", [])
+                statistics["total_orders"] = len(orders)
+                statistics["total_items"] = sum(len(o.get("items", [])) for o in orders)
 
             # Count packing lists
             packing_lists_dir = session_path_obj / "packing_lists"

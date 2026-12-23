@@ -1546,7 +1546,7 @@ def build_palette(theme: ThemeTokens):
     palette.setColor(QPalette.ColorRole.Link, QColor(theme.accent_fill))
     palette.setColor(QPalette.ColorRole.LinkVisited, QColor("#9C27B0"))
     palette.setColor(QPalette.ColorRole.Highlight, QColor(theme.accent_fill))
-    palette.setColor(QPalette.ColorRole.HighlightedText, QColor("#FFFFFF"))
+    palette.setColor(QPalette.ColorRole.HighlightedText, QColor(theme.on_accent))
     palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(theme.text_placeholder))
     palette.setColor(
         QPalette.ColorGroup.Disabled,

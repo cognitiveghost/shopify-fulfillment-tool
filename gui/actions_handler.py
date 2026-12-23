@@ -370,6 +370,7 @@ class ActionsHandler(QObject):
             # the first edit after every analysis is refused as stale.
             self.mw._unsaved_change = None  # the run replaced what was unsaved
             self.mw._unsaved_run = None
+            self.mw._interrupted_run = None
             stats_warned = stats or {}
             if self.mw.session_path and stats_warned.get("export_unsaved"):
                 self.mw._unsaved_run = str(self.mw.session_path)
@@ -2118,7 +2119,12 @@ class ActionsHandler(QObject):
 
         try:
             if format_type == "xlsx":
-                selected_df.to_excel(file_path, index=False, engine="openpyxl")
+                with pd.ExcelWriter(file_path, engine="openpyxl") as writer:
+                    selected_df.to_excel(writer, index=False, sheet_name="Sheet1")
+                    for row in writer.sheets["Sheet1"].iter_rows():
+                        for cell in row:
+                            if cell.data_type == "f":  # a name starting "=", not a formula
+                                cell.data_type = "s"
             else:
                 selected_df.to_csv(file_path, index=False, encoding="utf-8")
         except Exception as e:

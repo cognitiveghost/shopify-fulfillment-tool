@@ -168,6 +168,10 @@ class _ClientPopup(QFrame):
         self.setStyleSheet(
             f"_ClientPopup {{ background-color: {theme.surface};"
             f" border: 1px solid {theme.border}; }}"
+            # Said here: the Windows 11 style marks a selected row with a faint
+            # tint, and the text meant for an accent fill vanished into it.
+            f" QListView::item:selected {{ background-color: {theme.accent_fill};"
+            f" color: {theme.on_accent}; }}"
         )
 
     def _pickable(self, index) -> bool:
@@ -304,7 +308,7 @@ class _ClientRowDelegate(QStyledItemDelegate):
         selected = bool(option.state & QStyle.State_Selected)
         painter.save()
         painter.setPen(
-            opt.palette.highlightedText().color()
+            QColor(theme.on_accent)
             if selected
             else QColor(theme.text)
         )
@@ -695,7 +699,9 @@ class CommandBar(QWidget):
     def set_client_loading(self, loading: bool, name: str = "") -> None:
         """While a client's settings load: no session can be started or opened."""
         self._client_loading = loading
-        self.loading_label.setText(_("Loading {name}…", name=name) if loading else "")
+        # A very long client name widened the window past the screen.
+        short = name if len(name) <= 40 else name[:39] + "…"
+        self.loading_label.setText(_("Loading {name}…", name=short) if loading else "")
         self.loading_label.setVisible(loading)
         self._refresh()
 

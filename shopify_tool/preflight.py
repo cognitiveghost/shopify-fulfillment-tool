@@ -32,6 +32,7 @@ NO_ORDER_NUMBERS = "no_order_numbers"
 LOOKS_LIKE_STOCK = "looks_like_stock"
 BAD_QUANTITY = "bad_quantity"
 NON_POSITIVE_QUANTITY = "non_positive_quantity"
+FRACTIONAL_QUANTITY = "fractional_quantity"
 EMPTY_ORDER_NUMBER = "empty_order_number"
 ALREADY_LOADED = "already_loaded"
 STALE_EXPORT = "stale_export"
@@ -144,7 +145,10 @@ def check_orders(
         low = number <= 0
         if low.any():
             findings.append(Finding(WARNING, NON_POSITIVE_QUANTITY, int(low.sum()), _rows(low)))
-        usable &= ~bad & ~low
+        part = (number > 0) & (number % 1 > 0)
+        if part.any():
+            findings.append(Finding(WARNING, FRACTIONAL_QUANTITY, int(part.sum()), _rows(part)))
+        usable &= ~bad & ~low & ~part
     if not usable.any() and not any(f.severity == ERROR for f in findings):
         findings.append(Finding(WARNING, NO_USABLE_LINES))
 
