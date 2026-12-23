@@ -164,6 +164,9 @@ class ActionsHandler(QObject):
             self.mw.session_path = session_path
             self.mw.command_bar.set_state(BarState.SESSION)
             self.mw.ui_manager.update_session_chips()
+            # A new session needs its files: Today is not where they are loaded.
+            if self.mw.main_tabs.currentIndex() == self.mw.ui_manager.TODAY_PAGE:
+                self.mw.main_tabs.setCurrentIndex(0)
 
             # Update session info labels
             if hasattr(self.mw, "update_session_info_label"):
