@@ -164,12 +164,15 @@ def _finish_run(window, **stats):
     window.actions_handler.on_analysis_complete((True, window.session_path, df, dict(stats)))
 
 
+NOT_EXPORTED = {"state_warning": main_window_pyside.core.STATE_WARNING, "export_unsaved": True}
+
+
 def test_a_run_that_was_not_saved_says_so_and_stays_said(window, asked, monkeypatch):
     toasts = []
     monkeypatch.setattr(window.results_bridge, "raise_toast", lambda text, **_k: toasts.append(text))
 
     _finish_run(
-        window, state_warning=main_window_pyside.core.STATE_WARNING,
+        window, state_warning=main_window_pyside.core.STATE_WARNING, export_unsaved=True,
         memory_warning=main_window_pyside.core.MEMORY_WARNING,
     )
 
@@ -181,7 +184,7 @@ def test_a_run_that_was_not_saved_says_so_and_stays_said(window, asked, monkeypa
 
 
 def test_leaving_an_unsaved_run_asks(window, share, asked, jobs):
-    _finish_run(window, state_warning=main_window_pyside.core.STATE_WARNING)
+    _finish_run(window, **NOT_EXPORTED)
 
     _leave_by_opening(window)
 
@@ -191,7 +194,7 @@ def test_leaving_an_unsaved_run_asks(window, share, asked, jobs):
 def test_a_run_whose_state_was_not_written_is_saved_when_the_share_returns(window, share, asked):
     share["up"] = False
     stamp = window._state_stamp
-    _finish_run(window, state_warning=main_window_pyside.core.STATE_WARNING, state_unsaved=True)
+    _finish_run(window, state_unsaved=True, **NOT_EXPORTED)
     assert window._unsaved_change == str(window.session_path)
     assert window._state_stamp == stamp  # what is on disk did not change
 
@@ -204,7 +207,7 @@ def test_a_run_whose_state_was_not_written_is_saved_when_the_share_returns(windo
 
 
 def test_a_later_good_run_clears_the_warning(window, asked):
-    _finish_run(window, state_warning=main_window_pyside.core.STATE_WARNING)
+    _finish_run(window, **NOT_EXPORTED)
 
     _finish_run(window)
 
@@ -213,9 +216,31 @@ def test_a_later_good_run_clears_the_warning(window, asked):
 
 
 def test_leaving_without_saving_takes_the_warning_down(window, asked):
-    _finish_run(window, state_warning=main_window_pyside.core.STATE_WARNING)
+    _finish_run(window, **NOT_EXPORTED)
 
     window._reset_session_state(wait=False)
 
     assert ErrorBanner.for_window(window).isHidden()
     assert window._unsaved_run is None
+
+
+def test_once_the_state_is_saved_nothing_is_left_to_warn_about(window, share, asked):
+    share["up"] = False
+    _finish_run(window, state_warning=main_window_pyside.core.STATE_WARNING, state_unsaved=True)
+
+    share["up"] = True
+
+    assert window.confirm_leaving_unsaved() is True and not asked
+    assert ErrorBanner.for_window(window).isHidden()
+
+
+def test_the_packer_warning_is_not_written_over(window, asked):
+    window._warn_lists_being_packed(["DHL"])
+    packer = ErrorBanner.for_window(window).what_to_do()
+
+    _finish_run(window, **NOT_EXPORTED)
+
+    banner = ErrorBanner.for_window(window)
+    assert banner.headline() == "Check with the packer"
+    assert packer in banner.what_to_do()
+    assert main_window_pyside.core.STATE_WARNING in banner.what_to_do()

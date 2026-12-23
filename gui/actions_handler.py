@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pandas as pd
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QFileDialog
+from PySide6.QtWidgets import QFileDialog, QWidget
 
-from gui.components import ConfirmDialog, show_error, toast
+from gui.components import ConfirmDialog, ErrorBanner, show_error, toast
 from gui.components.commandbar import BarState
 from gui.selection_helper import order_number_mask
 from gui.settings import SettingsWindow
@@ -371,7 +371,7 @@ class ActionsHandler(QObject):
             self.mw._unsaved_change = None  # the run replaced what was unsaved
             self.mw._unsaved_run = None
             stats_warned = stats or {}
-            if self.mw.session_path and stats_warned.get("state_warning"):
+            if self.mw.session_path and stats_warned.get("export_unsaved"):
                 self.mw._unsaved_run = str(self.mw.session_path)
             if self.mw.session_path and stats_warned.get("state_unsaved"):
                 # The state on disk didn't change, so neither does the stamp:
@@ -465,6 +465,11 @@ class ActionsHandler(QObject):
             if stats.get("state_warning")
             else _("The analysis finished with a problem")
         )
+        # "Check with the packer" is told once: it stays on top, the rest joins it.
+        banner = ErrorBanner.for_window(self.mw) if isinstance(self.mw, QWidget) else None
+        if banner is not None and not banner.isHidden() and banner.headline() == _("Check with the packer"):
+            headline = banner.headline()
+            warnings.insert(0, banner.what_to_do())
         show_error(self.mw, headline, "\n".join(warnings))
 
     def _record_analysis_stats_async(

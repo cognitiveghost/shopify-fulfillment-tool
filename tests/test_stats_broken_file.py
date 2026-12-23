@@ -142,3 +142,15 @@ def test_a_backup_that_cannot_be_written_does_not_stop_the_update(manager, monke
 
     assert manager.get_global_stats()["total_orders_packed"] == 31
     assert not list(manager.stats_file.parent.glob(".*_tmp_*"))
+
+
+def test_a_temp_file_held_open_does_not_stop_the_update(manager, monkeypatch):
+    def held_open(*_a, **_k):
+        raise PermissionError("The process cannot access the file")
+
+    monkeypatch.setattr(stats_manager, "replace_with_retry", held_open)
+    monkeypatch.setattr(stats_manager.Path, "unlink", held_open)
+
+    _packed(manager, 1)
+
+    assert manager.get_global_stats()["total_orders_packed"] == 31

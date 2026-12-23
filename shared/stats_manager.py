@@ -165,7 +165,10 @@ class StatsManager:
             logger.warning(f"Could not back up {self.stats_file}", exc_info=True)
         finally:
             if tmp is not None:
-                Path(tmp).unlink(missing_ok=True)
+                try:
+                    Path(tmp).unlink(missing_ok=True)
+                except OSError:  # an antivirus holding it must not fail the update
+                    logger.debug(f"Could not remove {tmp}", exc_info=True)
 
     def _keep_broken_copy(self, handle) -> None:
         """Set an unreadable file's bytes aside before writing over it."""

@@ -1131,6 +1131,11 @@ class MainWindow(QMainWindow):
             banner = ErrorBanner.for_window(self)
             if banner is not None and banner.headline() == _("Your last change wasn't saved"):
                 banner.dismiss()
+        # A run whose only failure was the state file is whole again now.
+        if getattr(self, "_unsaved_run", None) is None:
+            banner = ErrorBanner.for_window(self)
+            if banner is not None and banner.what_to_do() == _(core.STATE_WARNING):
+                banner.dismiss()
 
         # One snapshot for every job: they run later, on the queue's thread,
         # and never read the window.

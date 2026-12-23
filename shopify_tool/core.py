@@ -1418,6 +1418,7 @@ def _save_results_and_reports(
 
     # Session mode: Export analysis_data.json and update session_info
     if use_session_mode:
+        exported = False
         try:
             logger.info("Exporting analysis_data.json for Packing Tool integration...")
 
@@ -1439,6 +1440,7 @@ def _save_results_and_reports(
             # Save analysis_data.json
             analysis_data_path = Path(analysis_dir) / "analysis_data.json"
             atomic_write_json(analysis_data_path, analysis_data)
+            exported = True
 
             logger.info(f"analysis_data.json saved to: {analysis_data_path}")
 
@@ -1482,6 +1484,10 @@ def _save_results_and_reports(
             logger.exception("Unexpected error exporting analysis data")
             # The run continues, but the packer would read the previous run's data.
             stats["state_warning"] = STATE_WARNING
+
+        if not exported:
+            # Packer has nothing, or the previous run's data.
+            stats["export_unsaved"] = True
 
     # Persist inventory memory if enabled (or unconditionally update the SKU snapshot)
     if (
