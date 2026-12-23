@@ -44,8 +44,8 @@ def numbers_if_lossless(column: pd.Series) -> pd.Series:
     a blank cell would turn the rest into "7101.0".
     """
     text = column.str.strip()
-    # 18 digits: the most that always fits int64.
-    if text.str.fullmatch(r"0|[1-9][0-9]{0,17}", na=False).all():
+    # 15 digits: Excel and the web page round longer numbers.
+    if text.str.fullmatch(r"0|[1-9][0-9]{0,14}", na=False).all():
         return text.astype("int64")
     return column
 
