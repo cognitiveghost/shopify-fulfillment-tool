@@ -196,7 +196,9 @@ function filterSentence() {
     parts.push(t("{key} is {value}", { key: CHIP_KEYS[kind](), value }));
   }
   const query = els.search.value.trim();
-  if (query) parts.push(t("search is “{query}”", { query }));
+  if (query) {
+    parts.push(state.prefix ? t("search starts with “{query}”", { query }) : t("search is “{query}”", { query }));
+  }
   return parts.join(" " + t("and") + " ") + ".";
 }
 
@@ -520,7 +522,7 @@ function renderMenu() {
   for (const section of FILTER_SECTIONS) {
     els.menu.append(el("div", "menu-group", section.title()));
     const items = filterItems(section.kind);
-    if (!items.length) els.menu.append(el("div", "menu-note", t("No tags on these orders")));
+    if (!items.length && section.kind === "tag") els.menu.append(el("div", "menu-note", t("No tags on these orders")));
     for (const item of items) {
       els.menu.append(menuToggle(item.kind, item.value, chipValue(item), hasChip(item),
         NUMBER.format(item.count), () => toggleChip({ kind: item.kind, value: item.value })));
@@ -1066,12 +1068,13 @@ function bind() {
     filterChanged();
   });
   els.filtersButton.addEventListener("click", () => (els.menu.hidden ? openMenu() : closeMenu()));
-  document.getElementById("filters-anchor").addEventListener("keydown", (e) => {
+  // On the document: a click on a section heading leaves focus outside the menu.
+  document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || els.menu.hidden) return;
     e.stopPropagation();
     closeMenu();
     els.filtersButton.focus();
-  });
+  }, true);
   els.viewsButton.addEventListener("click", () => (els.viewsMenu.hidden ? openViewsMenu() : closeViewMenus()));
   els.saveView.addEventListener("click", () =>
     document.getElementById("save-popover") ? closeViewMenus() : openSaveView());
@@ -1132,7 +1135,11 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     renderHeader();
   });
   bridge.exportEnabledChanged.connect(renderExport);
-  bridge.focusSearchRequested.connect(() => els.search.focus());
+  bridge.focusSearchRequested.connect(() => {
+    closeMenu();
+    closeViewMenus();
+    els.search.focus();
+  });
   bridge.columnsChanged.connect(onColumns);
   bridge.sessionEpochChanged.connect(resetView);
   bridge.toastRaised.connect((text, undoable) => raiseToast(text, undoable));

@@ -546,3 +546,28 @@ def test_the_pane_copies_the_order_number_as_shown(qtbot, doc):
     QGuiApplication.clipboard().setText("")
     _js(qtbot, view, "document.getElementById('pane-copy-order').click()")
     qtbot.waitUntil(lambda: QGuiApplication.clipboard().text() == "#10445", timeout=3000)
+
+
+def test_a_line_added_after_the_run_is_not_called_covered(qtbot, doc):
+    view, bridge = doc
+    frame = pane_lines()
+    added = frame[frame["Order_Number"] == "#10445"].iloc[[1]].assign(
+        SKU="NEW-1", Quantity=5, Final_Stock=0
+    )
+    bridge.set_orders(pd.concat([frame, added], ignore_index=True))
+    _select(qtbot, view, "#10445")
+    assert _text(qtbot, view, '#pane .line[data-index="3"] .line-stock') == "0 left in stock"
+    assert _eval(
+        qtbot, view,
+        "document.querySelector('#pane .line[data-index=\\\"3\\\"] .line-stock').classList.contains('short')",
+    ) is True
+
+
+def test_a_quantity_cut_since_the_run_is_no_longer_short(qtbot, doc):
+    view, bridge = doc
+    frame = pane_lines()
+    frame.loc[(frame["Order_Number"] == "#10445") & (frame["SKU"] == "TS-4409-B"), "Quantity"] = 2
+    bridge.set_orders(frame)
+    _select(qtbot, view, "#10445")
+    assert _text(qtbot, view, ".verdict-title") == "On hold"
+    assert _text(qtbot, view, '#pane .line[data-index="0"] .line-stock') == "covered"

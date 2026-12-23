@@ -65,9 +65,14 @@ function verdictCopy(o) {
   }
   // Stock is all that is wrong: one line a short SKU, and nothing to read besides.
   if (v.state === "short") {
-    const title = shortages(o)
-      .map((s) => t("Short {n} of {sku}", { n: NUMBER.format(s.n), sku: s.sku })).join("\n");
-    return { role: "danger", source: "", text: "", title };
+    const missing = shortages(o);
+    if (missing.length) {
+      const title = missing.map((s) => t("Short {n} of {sku}", { n: NUMBER.format(s.n), sku: s.sku })).join("\n");
+      return { role: "danger", source: "", text: "", title };
+    }
+    // Edited since the run: what it was short of is no longer asked for.
+    return { role: "warning", title: t("On hold"), source: "",
+      text: t("Nothing in this order is short now. It stays blocked until someone marks it ready.") };
   }
   if (!v.by_hand && (v.problems || []).some((p) => p.code === "rule_hold")) {
     return { role: "warning", title: t("Held by a rule"), source: "run",
@@ -162,7 +167,7 @@ function paneVerdict(o) {
   box.dataset.byHand = String(Boolean(v.by_hand));
   const title = el("div", "verdict-title");
   // The mark: hollow when the run detected it, solid when a person set it.
-  if (v.state !== "short") title.append(el("span", "mark" + (v.by_hand ? " solid" : "")));
+  if (copy.role !== "danger" || v.state !== "short") title.append(el("span", "mark" + (v.by_hand ? " solid" : "")));
   title.append(document.createTextNode(copy.title));
   box.append(title);
   if (copy.text) box.append(el("p", "verdict-text", copy.text));
@@ -209,9 +214,15 @@ function paneMeta(o, index) {
 // What the run saw for a short line; stock left for every other.
 function stockSentence(o, line) {
   if (o.Verdict && o.Verdict.state === "short") {
-    if (!line.Short) return { short: false, text: t("covered") };
-    const s = shortages(o).find((x) => x.sku === str(line.SKU));
-    return { short: true, text: t("{n} in stock", { n: NUMBER.format(s ? s.have : 0) }) };
+    const sku = str(line.SKU);
+    const s = shortages(o).find((x) => x.sku === sku);
+    if (s) return { short: true, text: t("{n} in stock", { n: NUMBER.format(s.have) }) };
+    // "covered" only when the stock left takes it: a line added or raised since
+    // the run carries no reason of its own.
+    const left = num(line.Final_Stock);
+    if (left === null) return null;
+    if (line.Short || skuUnits(o, sku) <= left) return { short: false, text: t("covered") };
+    return { short: true, text: t("{n} left in stock", { n: NUMBER.format(left) }) };
   }
   if (line.Short) {
     const sku = str(line.SKU);

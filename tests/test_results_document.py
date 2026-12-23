@@ -929,3 +929,17 @@ def test_tags_that_do_not_fit_are_counted_and_all_listed_in_the_tooltip(qtbot, t
     _eval(qtbot, two_orders, "state.tagsRoom = 40; render(); true")
     assert _eval(qtbot, two_orders, f"{cell}.querySelector('.tag.clip') !== null") is True
     assert _eval(qtbot, two_orders, f"{cell}.querySelector('.tag-more').textContent") == "+4"
+
+
+def test_escape_and_ctrl_f_close_the_filters_menu(qtbot, doc):
+    view, bridge = doc
+    _open_filters(qtbot, view)
+    _eval(
+        qtbot, view,
+        "document.activeElement.blur(); document.body.dispatchEvent("
+        "new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); true",
+    )
+    assert _eval(qtbot, view, "document.getElementById('filter-menu').hidden") is True
+    _open_filters(qtbot, view)
+    bridge.focusSearchRequested.emit()
+    _until_js(qtbot, view, "document.getElementById('filter-menu').hidden")

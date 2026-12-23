@@ -34,17 +34,20 @@ const REGISTRY = [
   { key: "status_note", title: () => t("Status note"), width: 120, maxWidth: 240, text: (o) => str(o.Status_Note) },
   { key: "repeat", title: () => t("Repeat"), width: 76, text: (o) => (o._repeat === true ? t("Repeat") : "") },
 ];
-// What a blocked order is short of, from the run's reasons, one entry a SKU.
-// The table's Missing cell and the pane's verdict both read this.
+// What a blocked order is short of, one entry a SKU: the run's reasons against
+// the lines as they are now, which may have been edited since. The table's
+// Missing cell and the pane's verdict both read this.
+function skuUnits(o, sku) {
+  return (o.lines || []).filter((line) => str(line.SKU) === sku).reduce((sum, l) => sum + (num(l.Quantity) || 0), 0);
+}
 function shortages(o) {
   if (isFulfillable(o)) return [];
   const out = [];
   for (const p of (o.Verdict && o.Verdict.problems) || []) {
-    if (p.code === "short") out.push({ sku: p.sku, n: p.need - p.have, have: p.have });
-    else if (p.code === "out_of_stock") {
-      const lines = (o.lines || []).filter((line) => str(line.SKU) === p.sku);
-      out.push({ sku: p.sku, n: lines.reduce((sum, l) => sum + (num(l.Quantity) || 0), 0), have: 0 });
-    }
+    if (p.code !== "short" && p.code !== "out_of_stock") continue;
+    const have = p.code === "short" ? p.have : 0;
+    const n = skuUnits(o, p.sku) - have;
+    if (n > 0) out.push({ sku: p.sku, n, have });
   }
   return out;
 }
