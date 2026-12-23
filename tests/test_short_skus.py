@@ -8,6 +8,7 @@ import pytest
 from gui.orders_view import order_payload
 from shopify_tool.analysis import run_analysis, toggle_order_fulfillment
 from shopify_tool.short_skus import short_skus
+from shopify_tool.stock_ledger import shortfall, with_stock_left
 
 MAPPINGS = {
     "orders": {"Name": "Order_Number", "Lineitem sku": "SKU", "Lineitem quantity": "Quantity",
@@ -77,13 +78,12 @@ def test_short_is_zero_when_an_order_needs_more_than_what_is_left():
 
 
 def test_a_held_order_is_counted_in_ordered_only():
-    df = run([("#1", "A", 2), ("#2", "A", 3)], {"A": 3})
-    ready = next(n for n in ("#1", "#2") if (df[df["Order_Number"] == n]["Order_Fulfillment_Status"] == "Fulfillable").all())
-    ok, _, df = toggle_order_fulfillment(df, ready)
+    df = run([("#1", "A", 2), ("#2", "A", 9)], {"A": 3})
+    ok, _, df = toggle_order_fulfillment(df, "#1")
     assert ok
     (row,) = rows_of(df)
-    assert (row["ordered"], row["blocked"]) == (5, 1)
-    assert ready not in numbers(row)
+    assert (row["ordered"], row["blocked"]) == (11, 1)
+    assert numbers(row) == {"#2"}
 
 
 def test_marking_ready_removes_the_order():
@@ -103,10 +103,54 @@ def test_removed_line_and_removed_order():
     assert by_sku(df[df["Order_Number"] != "#1"])["A"]["ordered"] == 1
 
 
-def test_a_quantity_lowered_under_what_was_left_stops_blocking():
+def edited(df, number, sku, quantity):
+    """What "Change quantity" does to the frame: the line, then the status."""
+    df.loc[(df["Order_Number"] == number) & (df["SKU"] == sku), "Quantity"] = quantity
+    if shortfall(df, number):
+        df.loc[df["Order_Number"] == number, "Order_Fulfillment_Status"] = "Not Fulfillable"
+    return with_stock_left(df)
+
+
+def test_a_quantity_lowered_to_what_is_left_stops_blocking():
     df = run([("#1", "A", 5)], {"A": 2})
-    df.loc[df["SKU"] == "A", "Quantity"] = 2
-    assert rows_of(df) == []
+    assert rows_of(edited(df, "#1", "A", 2)) == []
+
+
+def test_a_quantity_raised_past_the_stock_blocks():
+    df = run([("#1", "A", 1)], {"A": 3})
+    row = by_sku(edited(df, "#1", "A", 10))["A"]
+    assert (row["ordered"], row["short"], row["blocked"], row["only"]) == (10, 7, 1, 1)
+
+
+def test_a_lowered_quantity_someone_else_has_taken_still_blocks():
+    df = run([("#1", "A", 5), ("#2", "A", 2)], {"A": 2})
+    row = by_sku(edited(df, "#1", "A", 2))["A"]
+    assert (row["ordered"], row["short"], numbers(row)) == (4, 2, {"#1"})
+
+
+def test_a_fixed_bad_quantity_shows_the_shortage_behind_it():
+    df = run([("#1", "A", 2), ("#1", "B", -1)], {"A": 0, "B": 5})
+    row = by_sku(edited(df, "#1", "B", 1))["A"]
+    assert (row["blocked"], row["only"]) == (1, 1)
+
+
+def test_stock_freed_by_a_removed_order_stops_blocking():
+    df = run([("#1", "A", 2), ("#1", "B", 1), ("#2", "A", 2)], {"A": 2, "B": 1})
+    taker = df[df["Order_Fulfillment_Status"] == "Fulfillable"]["Order_Number"].iloc[0]
+    assert rows_of(with_stock_left(df[df["Order_Number"] != taker].copy())) == []
+
+
+def test_a_bad_quantity_is_not_counted_as_ordered():
+    df = run([("#1", "A", -3), ("#2", "A", 5)], {"A": 2})
+    row = by_sku(df)["A"]
+    assert (row["ordered"], row["short"]) == (5, 3)
+
+
+def test_set_components_are_named_from_the_stock_file():
+    df = run([("#1", "A", 2)], {"A": 0})
+    df["Product_Name"] = "Gift box"
+    df["Is_Set_Component"] = True
+    assert by_sku(df)["A"]["product"] == "Name A"
 
 
 def test_an_unlisted_sku_never_appears():

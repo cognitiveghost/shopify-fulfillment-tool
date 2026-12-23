@@ -826,6 +826,7 @@
   "SKUs": "SKU",
   "SKUs from a stock CSV…": "SKU от CSV на наличности…",
   "SKUs on these orders": "SKU в тези поръчки",
+  "SKUs that aren't in the stock file aren't listed here.": "SKU, които липсват в складовия файл, не се показват тук.",
   "STOCK EXPORTS": "ЕКСПОРТИ НА НАЛИЧНОСТИ",
   "Save": "Запази",
   "Save && close": "Запази и затвори",

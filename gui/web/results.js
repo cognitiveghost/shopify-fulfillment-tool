@@ -524,7 +524,7 @@ function renderSkuStates() {
   els.table.hidden = true;
   els.empty.hidden = !none;
   els.emptyTitle.textContent = t("No SKU is blocking an order");
-  els.emptyText.textContent = "";
+  els.emptyText.textContent = t("SKUs that aren't in the stock file aren't listed here.");
   els.noMatch.hidden = !noMatch;
   els.noMatchTitle.textContent = t("No SKUs match");
   if (noMatch) {
@@ -1048,7 +1048,8 @@ function onTableKey(event) {
 function clearFilters() {
   state.query = "";
   els.search.value = "";
-  state.chips = [];
+  // The Short SKUs tab follows only the search: the order filters stay.
+  if (!onSkus()) state.chips = [];
   filterChanged();
 }
 

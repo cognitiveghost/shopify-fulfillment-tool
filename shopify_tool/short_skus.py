@@ -8,6 +8,8 @@ import pandas as pd
 
 from shopify_tool import stock_ledger
 
+# The note's stock reasons. What an order is short of is read off Stock left
+# instead, so the tab follows every edit; the note only says what else is wrong.
 _STOCK_CODES = ("short", "out_of_stock")
 
 
@@ -21,6 +23,30 @@ def _text(value) -> str:
     return "" if value is None or pd.isna(value) else str(value).strip()
 
 
+def _names(rows, sku) -> dict:
+    """{SKU: product name}. The stock file's name first: a set's component
+    lines carry the set's name as their Product_Name."""
+    component = (
+        rows["Is_Set_Component"].fillna(False).astype(bool)
+        if "Is_Set_Component" in rows.columns
+        else pd.Series(False, index=rows.index)
+    )
+    names: dict = {}
+    for column, usable in (
+        ("Warehouse_Name", None),
+        ("Product_Name", ~component),
+        ("Product_Name", None),
+    ):
+        if column not in rows.columns:
+            continue
+        for i, (key, value) in enumerate(zip(sku, rows[column])):
+            if usable is not None and not usable.iat[i]:
+                continue
+            if _text(value) not in ("", "N/A"):
+                names.setdefault(key, _text(value))
+    return names
+
+
 def short_skus(df, orders) -> list | None:
     """One row per SKU that keeps at least one order blocked, worst first.
 
@@ -28,61 +54,58 @@ def short_skus(df, orders) -> list | None:
     with Order_Number, Order_Fulfillment_Status, Customer and Verdict. None
     means the session has no stock numbers, so there is nothing to show.
 
-    Ordered counts every line of the SKU, in stock is the opening stock, and
-    short is what the two differ by: an order's own "have" is only what was
-    left at its turn, so it is never shown as stock.
+    An order is short of a SKU when it needs more than is left now, which is
+    what "Mark ready" checks. Ordered counts every line of the SKU, in stock is
+    the opening stock, and short is what the two differ by.
     """
     needed = {"Order_Number", "SKU", "Quantity", "Stock", "Final_Stock"}
     if df is None or df.empty or not needed <= set(df.columns):
         return None
     rows = df[stock_ledger.sku_lines(df)]
-    listed = rows["Final_Stock"].notna().groupby(rows["SKU"].astype(str)).any()
-    if not listed.any():
+    left = stock_ledger.stock_left(df)  # listed SKUs only
+    if not left:
         return None
 
-    sku = rows["SKU"].astype(str)
-    quantity = pd.to_numeric(rows["Quantity"], errors="coerce").fillna(0)
+    sku = rows["SKU"]
+    quantity = pd.to_numeric(rows["Quantity"], errors="coerce")
+    quantity = quantity.where(~stock_ledger.invalid_quantity(quantity), 0)
     ordered = quantity.groupby(sku).sum()
-    order_key = rows["Order_Number"].astype(str).str.strip()
-    wanted = quantity.groupby([order_key, sku]).sum().to_dict()
     opening = pd.to_numeric(rows.groupby(sku)["Stock"].first(), errors="coerce").fillna(0)
-    names = {}
-    for column in ("Product_Name", "Warehouse_Name"):
-        if column in rows.columns:
-            for key, name in zip(sku, rows[column]):
-                if _text(name):
-                    names.setdefault(key, _text(name))
+    names = _names(rows, sku)
+    needs = stock_ledger.needs_by_order(df)
 
-    blocked: dict[str, list] = {}
+    blocked: dict = {}
     for order in orders:
         if order.get("Order_Fulfillment_Status") == stock_ledger.FULFILLABLE:
             continue
-        key = str(order.get("Order_Number")).strip()
-        live, missing = 0, []
-        for problem in (order.get("Verdict") or {}).get("problems") or []:
-            if problem["code"] not in _STOCK_CODES:
-                live += 1
-                continue
-            name = str(problem["sku"])
-            # Edited since the run: it no longer asks for more than it had.
-            if wanted.get((key, name), 0) <= problem.get("have", 0):
-                continue
-            live += 1
-            if listed.get(name, False):
+        wanted = needs.get(str(order.get("Order_Number")).strip(), {})
+        missing, other = [], 0
+        for name, need in wanted.items():
+            if pd.isna(need):  # a quantity no run could ship
+                other += 1
+            elif name in left and need > 0 and need > left[name]:
                 missing.append(name)
-        for name in dict.fromkeys(missing):
+        for problem in (order.get("Verdict") or {}).get("problems") or []:
+            code = problem["code"]
+            if code in _STOCK_CODES:
+                # Not in the stock file: the run held the order over it, though
+                # it is no shortage this list can ask the client for.
+                other += problem["sku"] in wanted and problem["sku"] not in left
+            elif code != "invalid_quantity":  # counted above, off the line itself
+                other += 1
+        for name in missing:
             blocked.setdefault(name, []).append(
                 {
                     "number": order.get("Order_Number"),
                     "customer": _text(order.get("Customer")),
-                    "quantity": _number(wanted[(key, name)]),
-                    "only": live == 1,
+                    "quantity": _number(wanted[name]),
+                    "only": len(missing) == 1 and not other,
                 }
             )
 
     out = [
         {
-            "sku": name,
+            "sku": str(name),
             "product": names.get(name, ""),
             "ordered": _number(ordered[name]),
             "stock": _number(opening[name]),

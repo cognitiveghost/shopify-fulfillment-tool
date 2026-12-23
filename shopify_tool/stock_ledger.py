@@ -123,13 +123,13 @@ def stock_left(df, excluding=None) -> dict:
     if excluding is not None:
         drawing &= _keys(rows) != _key(excluding)
     # sum() skips a quantity that is not a number: such a line draws nothing
-    # (its order is never claimed, see _needs_by_order).
+    # (its order is never claimed, see needs_by_order).
     qty = pd.to_numeric(rows["Quantity"], errors="coerce").where(drawing, 0)
     left = (opening - qty.groupby(by_sku).sum())[listed]
     return {sku: float(v) for sku, v in left.items()}
 
 
-def _invalid_quantity(qty):
+def invalid_quantity(qty):
     return qty.isna() | (qty < 0) | (qty % 1 > 0)
 
 
@@ -138,17 +138,17 @@ def bad_quantity_skus(df, order_number) -> list:
     rows = df[sku_lines(df)]
     rows = rows[_keys(rows) == _key(order_number)]
     qty = pd.to_numeric(rows["Quantity"], errors="coerce")
-    return list(dict.fromkeys(rows["SKU"][_invalid_quantity(qty)]))
+    return list(dict.fromkeys(rows["SKU"][invalid_quantity(qty)]))
 
 
-def _needs_by_order(df) -> dict:
+def needs_by_order(df) -> dict:
     """{order key: {SKU: quantity}} for the SKU lines, in one pass."""
     rows = df[sku_lines(df)]
     qty = pd.to_numeric(rows["Quantity"], errors="coerce")
     groups = [_keys(rows), rows["SKU"]]
     # A quantity that is not a whole number, or is negative, is no quantity: the
     # need stays NaN, and _short never lets such a line be covered.
-    invalid = _invalid_quantity(qty).groupby(groups, sort=False).any()
+    invalid = invalid_quantity(qty).groupby(groups, sort=False).any()
     needs = {}
     for (order, sku), q in qty.groupby(groups, sort=False).sum().items():
         needs.setdefault(order, {})[sku] = float("nan") if invalid[(order, sku)] else q
@@ -167,7 +167,7 @@ def shortfall(df, order_number) -> list:
     """SKUs Stock left can't cover for this order, its own draw released."""
     if not _has_ledger(df):
         return []
-    needs = _needs_by_order(df).get(_key(order_number), {})
+    needs = needs_by_order(df).get(_key(order_number), {})
     return _short(needs, stock_left(df, excluding=order_number))
 
 
@@ -179,7 +179,7 @@ def claim_detail(df, order_numbers) -> tuple:
     """
     already = fulfillable_orders(df)
     left = stock_left(df)
-    by_order = _needs_by_order(df) if _has_ledger(df) else {}
+    by_order = needs_by_order(df) if _has_ledger(df) else {}
     covered, lacking = [], {}
     for number in order_numbers:
         if _key(number) in already:
