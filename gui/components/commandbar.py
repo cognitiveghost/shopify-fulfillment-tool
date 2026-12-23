@@ -635,6 +635,11 @@ class CommandBar(QWidget):
         self._announced = client_id
         self.clientChanged.emit(client_id)
 
+    def revert_to(self, client_id: str | None) -> None:
+        """Put the picker back on the client the window stayed with, announcing nothing."""
+        self._announced = client_id or ""
+        self.set_current_client(client_id or "")
+
     def forget_announced(self) -> None:
         """The announced client did not load: the next refresh or action row
         announces it again, which is the retry."""

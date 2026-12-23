@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pandas as pd
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QFileDialog
+from PySide6.QtWidgets import QFileDialog, QWidget
 
-from gui.components import ConfirmDialog, show_error, toast
+from gui.components import ConfirmDialog, ErrorBanner, show_error, toast
 from gui.components.commandbar import BarState
 from gui.selection_helper import order_number_mask
 from gui.settings import SettingsWindow
@@ -108,6 +108,9 @@ class ActionsHandler(QObject):
         """
         if not self.mw.current_client_id:
             self.log.warning("create_new_session called with no client selected")
+            return
+
+        if not self.mw.confirm_leaving_unsaved():
             return
 
         client = self.mw.current_client_id
@@ -366,7 +369,15 @@ class ActionsHandler(QObject):
             # run_full_analysis just rewrote current_state.pkl; without this
             # the first edit after every analysis is refused as stale.
             self.mw._unsaved_change = None  # the run replaced what was unsaved
-            if self.mw.session_path:
+            self.mw._unsaved_run = None
+            stats_warned = stats or {}
+            if self.mw.session_path and stats_warned.get("export_unsaved"):
+                self.mw._unsaved_run = str(self.mw.session_path)
+            if self.mw.session_path and stats_warned.get("state_unsaved"):
+                # The state on disk didn't change, so neither does the stamp:
+                # the next save writes this frame (save_session_state).
+                self.mw._unsaved_change = str(self.mw.session_path)
+            elif self.mw.session_path:
                 try:
                     self.mw._state_stamp = session_state.state_stamp(self.mw.session_path)
                 except OSError:
@@ -381,12 +392,7 @@ class ActionsHandler(QObject):
             self.mw.log_activity(
                 "Analysis", f"Analysis complete. Report saved to: {result_msg}"
             )
-            if stats and stats.get("history_warning"):
-                self._results_toast(stats["history_warning"])
-            if stats and stats.get("state_warning"):
-                self._results_toast(_(stats["state_warning"]))
-            if stats and stats.get("memory_warning"):
-                self._results_toast(_(stats["memory_warning"]))
+            self._show_run_warnings(stats_warned)
 
             # Inventory memory is persisted by core.run_full_analysis using the
             # true post-fulfillment Final_Stock (groupby('SKU').last()). Do not
@@ -435,10 +441,36 @@ class ActionsHandler(QObject):
 
             # Raised two lines after switching to the Results tab, so it is a
             # Results-screen toast and belongs in the document (ADR 0007).
-            self._results_toast(_("Analysis complete"))
+            # Never over a run that wasn't saved.
+            if not stats_warned.get("state_warning"):
+                self._results_toast(_("Analysis complete"))
         else:
             self.log.error(f"Analysis failed: {result_msg}")
             show_error(self.mw, _("The analysis didn't finish"), _("Details are in Logs."))
+
+    def _show_run_warnings(self, stats: dict) -> None:
+        """What the run couldn't save, in a banner that stays: a toast is replaced at once (R2-6)."""
+        dismiss = getattr(self.mw, "_dismiss_unsaved_warnings", None)
+        if dismiss is not None:
+            dismiss()
+        warnings = [
+            _(stats[key])
+            for key in ("state_warning", "memory_warning", "history_warning")
+            if stats.get(key)
+        ]
+        if not warnings:
+            return
+        headline = (
+            _("This analysis wasn't saved")
+            if stats.get("state_warning")
+            else _("The analysis finished with a problem")
+        )
+        # "Check with the packer" is told once: it stays on top, the rest joins it.
+        banner = ErrorBanner.for_window(self.mw) if isinstance(self.mw, QWidget) else None
+        if banner is not None and not banner.isHidden() and banner.headline() == _("Check with the packer"):
+            headline = banner.headline()
+            warnings.insert(0, banner.what_to_do())
+        show_error(self.mw, headline, "\n".join(warnings))
 
     def _record_analysis_stats_async(
         self, orders_count, items_count, fulfillable_orders
