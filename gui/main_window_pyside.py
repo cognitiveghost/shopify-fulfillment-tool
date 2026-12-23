@@ -7,6 +7,7 @@ import types
 from pathlib import Path
 
 import pandas as pd
+import shiboken6
 from PySide6.QtCore import Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import (
@@ -26,6 +27,7 @@ from gui.file_handler import FileHandler
 from gui.log_buffer import ACTIVITY, EXECUTION
 from gui.log_entry import LogEntry
 from gui.log_handler import QtLogHandler
+from gui.order_finder import FindOrderDialog, OrderFinder
 from gui.results_bridge import normalize_column_settings, normalize_views
 from gui.selection_helper import SelectionHelper
 from gui.session_write_queue import (
@@ -57,6 +59,7 @@ from shopify_tool.csv_utils import numbers_if_lossless
 from shopify_tool.groups_manager import GroupsManager
 from shopify_tool.profile_manager import ProfileManager, ProfileManagerError
 from shopify_tool.session_manager import SessionManager, session_input_path
+from shopify_tool.shipments import order_key
 from shopify_tool.stock_ledger import with_stock_left
 from shopify_tool.tag_manager import _normalize_tag_categories
 from shopify_tool.undo_manager import UndoManager
@@ -209,6 +212,8 @@ class MainWindow(QMainWindow):
         # once a client's load ends: (client id, session path, then).
         self._loaded_client_id: str | None = None
         self._pending_open: tuple | None = None
+        self._order_finder = None  # made when the box is first opened
+        self._find_dialog = None
         self._client_load_workers = set()  # keeps in-flight Workers (client switch, session jobs) alive
         # The one session job running, as (Worker, on_result, on_error); see run_session_job.
         self._session_job = None
@@ -447,6 +452,7 @@ class MainWindow(QMainWindow):
 
         # Session setup card
         self.command_bar.sessionChosen.connect(self.on_session_selected)
+        self.command_bar.findOrderRequested.connect(self.open_find_order)
         self.command_bar.browseAllRequested.connect(
             lambda: self.main_tabs.setCurrentIndex(2)
         )
@@ -516,11 +522,65 @@ class MainWindow(QMainWindow):
         # Add Ctrl+F shortcut for Filter
         QShortcut(QKeySequence("Ctrl+F"), self, self._focus_results_search)
 
+        # Not inside a dialog: a window shortcut never fires from one.
+        QShortcut(QKeySequence("Ctrl+K"), self, self.open_find_order)
+
         # Add Ctrl+Z shortcut for Undo
         QShortcut(QKeySequence("Ctrl+Z"), self, self.undo_last_operation)
 
         # F5 reloads Today or the session list, on those pages only
         QShortcut(QKeySequence("F5"), self, self._refresh_browse)
+
+    def open_find_order(self) -> None:
+        """Ctrl+K: which sessions of which client have an order."""
+        if not self.is_connected() or self._find_dialog is not None:
+            return
+        finder = self._order_finder
+        if finder is None or finder.base_path != str(self.profile_manager.base_path):
+            if finder is not None:
+                finder.stop()
+            finder = self._order_finder = OrderFinder(
+                self.profile_manager, self.session_manager, self
+            )
+        finder.refresh()
+        focused = QApplication.focusWidget()
+        dialog = self._find_dialog = FindOrderDialog(finder, self.current_client_id, self)
+        dialog.picked.connect(self.open_found_order)
+
+        def closed(_result):
+            self._find_dialog = None
+            if focused is not None and shiboken6.isValid(focused):
+                focused.setFocus()
+
+        dialog.finished.connect(closed)
+        dialog.open()
+
+    def open_found_order(self, hit) -> None:
+        """Open the hit's session and put the cursor on its order in Results."""
+        path = hit.session.path
+
+        def show():
+            if str(self.session_path) != path:
+                return
+            df = self.analysis_results_df
+            wanted = order_key(hit.order)
+            number = None
+            if df is not None and not df.empty:
+                number = next(
+                    (str(n) for n in df["Order_Number"].unique() if order_key(n) == wanted), None
+                )
+            if number is None:
+                self.main_tabs.setCurrentIndex(1 if df is not None and not df.empty else 0)
+                toast(
+                    self,
+                    _("Order {number} was removed from this session", number=hit.order),
+                    role="info",
+                )
+                return
+            self.results_bridge.focus_order(number)
+            self.show_results_when_painted()
+
+        self.open_client_session(hit.session.client_id, path, then=show)
 
     def _refresh_browse(self):
         """F5: reload the sessions, when Today or Browse is the screen showing."""
@@ -1811,6 +1871,8 @@ class MainWindow(QMainWindow):
         # A closed window must not leave the cursor overridden or input blocked app-wide.
         self._end_session_job()
         self.today_page.stop()
+        if self._order_finder is not None:
+            self._order_finder.stop()
         self.ui_manager.shutdown_site_browser()
         # Session data is now managed by SessionManager on the server
         # No need to save local session files

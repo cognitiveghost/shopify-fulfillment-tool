@@ -174,6 +174,18 @@ def render(window, out: Path, lang: str) -> None:
     window.today_page.refresh()
     settle(window, 2500)
     grab(window, out, "today")
+
+    window.open_find_order()
+    box = window._find_dialog
+    # A number the guide server has in more than one session, if it has one.
+    box.field.setText("100")
+    pump_until(lambda: not box.finder.scanning)
+    pump(800)
+    orders = [o for entry in box.finder.index._entries.values() for o in entry["orders"]]
+    box.field.setText(max(orders).lstrip("#")[:-2])  # several rows
+    pump(800)
+    grab(window, out, "find-order", ((box, None),))
+    box.reject()
     window.main_tabs.setCurrentIndex(0)
     settle(window, 1200)
     grab(window, out, "start")

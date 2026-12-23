@@ -46,6 +46,16 @@ The app opens on **Today**. It needs no client chosen. It lists the open session
 - **CLIENT_… could not be read** means that client's folder didn't answer. The other clients are still shown.
 - If the server can't be reached, the last rows stay and their buttons are off.
 
+#### Find an order
+
+Press **Ctrl+K**, or **Find an order** in the top bar, and type the order number. The box lists every session of every client that has it, with Ready or Blocked and the tracking number. The chosen client comes first, then the newest.
+
+![The Find an order box listing the sessions that have an order](img/en/find-order.png)
+
+- **Enter** or a click opens that session with the cursor on the order. **Esc** closes the box.
+- Type at least three characters to see numbers that only start like that.
+- The first search reads every session, so it takes longer on a slow server. Results appear while it reads.
+
 ### 3. Choose a client
 
 Each session, stock file and report belongs to one client.
