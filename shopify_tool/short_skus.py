@@ -117,3 +117,28 @@ def short_skus(df, orders) -> list | None:
         for name, found in blocked.items()
     ]
     return sorted(out, key=lambda row: (-row["only"], -row["blocked"], row["sku"]))
+
+
+def unlisted_blockers(df, orders) -> dict | None:
+    """The blocked orders a run held over SKUs the stock file doesn't list.
+
+    No list can ask the client for those, so they are no rows; the tab says so
+    beside them. {"orders": count, "skus": [...]}, or None when there are none.
+    """
+    if df is None or df.empty or not {"SKU", "Stock", "Final_Stock"} <= set(df.columns):
+        return None
+    left = stock_ledger.stock_left(df)
+    needs = stock_ledger.needs_by_order(df)
+    held, skus = 0, set()
+    for order in orders:
+        if order.get("Order_Fulfillment_Status") == stock_ledger.FULFILLABLE:
+            continue
+        wanted = needs.get(str(order.get("Order_Number")).strip(), {})
+        names = {
+            str(p["sku"])
+            for p in (order.get("Verdict") or {}).get("problems") or []
+            if p["code"] in _STOCK_CODES and p["sku"] in wanted and p["sku"] not in left
+        }
+        held += bool(names)
+        skus |= names
+    return {"orders": held, "skus": sorted(skus)} if held else None

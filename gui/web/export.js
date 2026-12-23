@@ -48,7 +48,7 @@ function showOffList() {
   filterChanged();
 }
 
-function exportRow(id, checked, name, words, count, change) {
+function exportRow(id, checked, name, words, count, change, mark, stale) {
   const row = el("label", "export-row");
   const box = document.createElement("input");
   box.type = "checkbox";
@@ -57,6 +57,7 @@ function exportRow(id, checked, name, words, count, change) {
   box.addEventListener("change", () => change(box.checked));
   const text = el("span", "export-name");
   text.append(el("strong", "", name), el("span", "export-words", words));
+  if (mark) text.append(el("span", "badge export-mark " + (stale ? "warning" : "info"), mark));
   row.append(box, text);
   if (count) row.append(el("span", "export-count", count));
   return row;
@@ -67,7 +68,7 @@ function exportList(body, title, kind, rows) {
   body.append(el("div", "export-heading", title));
   for (const r of rows) {
     body.append(exportRow("export-" + kind + "-" + r.index, r.ticked, r.name, r.words, r.orders,
-      (on) => state.bridge.setExportTick(kind, r.index, on)));
+      (on) => state.bridge.setExportTick(kind, r.index, on), r.mark, r.stale));
   }
 }
 

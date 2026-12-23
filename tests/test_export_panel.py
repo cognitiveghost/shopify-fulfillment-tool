@@ -275,6 +275,49 @@ def test_a_job_that_outlasts_its_session_records_nothing_in_another(exporting, q
     assert window._list_fingerprints == {}
 
 
+def test_files_already_made_start_unticked_and_are_marked(exporting, qtbot):
+    window, _ = exporting
+    handler = window.actions_handler
+    handler.open_export_panel()
+    assert [r["ticked"] for r in _shown(window)["lists"]] == [True, True]
+    handler.run_export()
+    qtbot.waitUntil(lambda: handler._reports_worker is None, timeout=30000)
+    data = _shown(window)
+    assert [(r["ticked"], r["mark"]) for r in data["lists"] + data["stock"]] == [(False, "Already made")] * 3
+    assert data["enabled"] is False
+
+    handler.close_export()
+    handler.open_export_panel()
+    data = _shown(window)
+    assert [r["ticked"] for r in data["lists"] + data["stock"]] == [False, False, False]
+
+    window.analysis_results_df.loc[0, "Order_Fulfillment_Status"] = "Not Fulfillable"
+    window._update_all_views()
+    assert [r["mark"] for r in _shown(window)["lists"]] == ["Out of date", "Out of date"]
+
+
+def test_a_withdrawn_list_is_ticked_again_and_marked(tmp_path):
+    lists = tmp_path / "packing_lists" / report_jobs.WITHDRAWN_DIR
+    lists.mkdir(parents=True)
+    (lists / "DHL.json").write_text("{}", encoding="utf-8")
+    made, withdrawn = export_state.files_made(tmp_path, [DHL, DPD], STOCK)
+    assert (made, withdrawn) == ({}, {("packing_lists", 0)})
+    data = panel_payload(_panel([DHL, DPD], made=made, withdrawn=withdrawn), _df(), busy=False)
+    assert (data["lists"][0]["ticked"], data["lists"][0]["mark"]) == (True, "Out of date, withdrawn")
+
+
+def test_a_failed_file_stays_ticked(exporting, qtbot, monkeypatch):
+    window, _ = exporting
+    handler = window.actions_handler
+    monkeypatch.setattr(report_jobs, "generate_reports", lambda batch, *a: [
+        ReportOutcome(c["name"], c["report_type"], failed=c["name"] == "DPD",
+                      output_file=f"/x/{c['name']}.xlsx") for c in batch])
+    handler.open_export_panel()
+    handler.run_export()
+    qtbot.waitUntil(lambda: handler._reports_worker is None, timeout=10000)
+    assert [r["ticked"] for r in _shown(window)["lists"]] == [False, True]
+
+
 # --- the page ---------------------------------------------------------------
 
 

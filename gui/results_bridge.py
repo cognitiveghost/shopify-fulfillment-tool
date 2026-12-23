@@ -29,7 +29,7 @@ from gui.orders_view import (
 from gui.web_page import THEME_MARKER, WEB_DIR, PageBridge, mount_page  # noqa: F401
 from shared.i18n import _
 from shopify_tool import self_check as sc
-from shopify_tool.short_skus import short_skus
+from shopify_tool.short_skus import short_skus, unlisted_blockers
 
 # THEME_MARKER and WEB_DIR are re-exported: tests and tools import them here.
 PAGE = WEB_DIR / "results.html"
@@ -455,7 +455,7 @@ class ResultsBridge(PageBridge):
         self._orders = order_payload(df)
         self._summary = results_summary(df)
         rows = short_skus(df, self._orders)
-        self._skus = {} if rows is None else {"rows": rows}
+        self._skus = {} if rows is None else {"rows": rows, "unlisted": unlisted_blockers(df, self._orders)}
         if self._summary and checks is not None:
             self._summary["checks"] = checks_view(checks)
         extras = []

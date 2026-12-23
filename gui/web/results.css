@@ -349,6 +349,8 @@
 .sku-row:not(.sku-head) .sku-short { font-weight: 700; color: var(--status-danger); }
 .sku-head { min-height: var(--table-head-height); }
 .sku-product, .sku-sentence { margin: 0; }
+.sku-unlisted { margin: 0; padding: 8px 10px; border-bottom: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--status-warning); }
 .sku-orders, .sku-product, .sku-sentence { flex: none; }
 .sku-product { color: var(--text-secondary); }
 .sku-orders { list-style: none; margin: 0; padding: 0; }
@@ -367,6 +369,7 @@
 .export-row > input { flex: none; margin-top: 3px; }
 .export-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .export-name > strong { display: block; }
+.export-mark { display: table; margin-top: 2px; }
 .export-words { font-size: var(--type-caption-size); color: var(--text-secondary); }
 .export-count { white-space: nowrap; color: var(--text-secondary); }
 .export-coverage { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-sm); font-weight: 700; }

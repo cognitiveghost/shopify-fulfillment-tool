@@ -528,7 +528,7 @@ function renderSkuStates() {
   els.table.hidden = true;
   els.empty.hidden = !none;
   els.emptyTitle.textContent = t("No SKU is blocking an order");
-  els.emptyText.textContent = t("SKUs that aren't in the stock file aren't listed here.");
+  els.emptyText.textContent = unlistedNote();
   els.noMatch.hidden = !noMatch;
   els.noMatchTitle.textContent = t("No SKUs match");
   if (noMatch) {

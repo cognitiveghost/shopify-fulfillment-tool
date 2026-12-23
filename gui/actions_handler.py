@@ -72,6 +72,7 @@ class ActionsHandler(QObject):
         self._export = None  # the open export panel, export_state.ExportPanel
         self._export_running = None  # the panel whose job is running
         self._export_session = None  # the session that job writes into
+        self._export_keys = []  # the panel rows that job writes
         # Set by Cancel on the UI thread, read by the run at each step.
         self._cancel = threading.Event()
         self.analysis_progress.connect(self._on_analysis_progress)
@@ -723,9 +724,23 @@ class ActionsHandler(QObject):
             stock=stock_configs,
             writeoff=fresh_config.get("last_writeoff_mode", "off"),
             labels=bool(fresh_config.get("export_labels", False)),
+            **self._files_in_session(session_path, packing_configs, stock_configs),
         )
         self.mw.main_tabs.setCurrentIndex(1)
         self.refresh_export()
+
+    def _files_in_session(self, session_path, lists, stock) -> dict:
+        """What the panel needs to know about files already written."""
+        made, withdrawn = export_state.files_made(session_path, lists, stock)
+        try:
+            recorded = report_jobs.recorded_fingerprints(
+                self.mw.session_manager.get_session_info(str(session_path))
+            )
+        except Exception:
+            self.log.exception("Could not read the packing list fingerprints")
+            recorded = {}
+        recorded.update(getattr(self.mw, "_list_fingerprints", None) or {})
+        return {"made": made, "withdrawn": withdrawn, "recorded": recorded}
 
     def refresh_export(self) -> None:
         """Redraw the panel from the frame on screen; close it on another session."""
@@ -784,6 +799,10 @@ class ActionsHandler(QObject):
             return
         self._remember_setting("export_labels", panel.labels, False)
         labels = panel.labels and any(c["report_type"] == export_state.LISTS for c in batch)
+        # In batch order, so each outcome can be matched to its row.
+        self._export_keys = [
+            key for key in sorted(panel.ticked, key=lambda k: (k[0] != export_state.LISTS, k[1]))
+        ]
         self._generate_reports(batch, panel.session_path, with_labels=labels)
 
     def _generate_reports(self, batch, session_path, with_labels=False):
@@ -826,6 +845,15 @@ class ActionsHandler(QObject):
         in_panel = panel is not None and panel is self._export_running
         if in_panel:
             panel.results = export_state.result_rows(outcomes, labels)
+            # What was written is unticked; what failed stays ticked for another try.
+            for key, outcome in zip(self._export_keys, outcomes):
+                if not outcome.failed:
+                    panel.ticked.discard(key)
+            for name, value in self._files_in_session(panel.session_path, panel.lists, panel.stock).items():
+                setattr(panel, name, value)
+            panel.recorded.update(
+                {Path(o.output_file).stem: o.fingerprint for o in outcomes if o.fingerprint}
+            )
         # Quiet only while the panel is in front of the operator.
         quiet = in_panel and self.mw.main_tabs.currentIndex() == 1
         # The job can outlast its session: what it wrote says nothing about another one.

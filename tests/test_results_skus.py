@@ -126,3 +126,12 @@ def test_no_stock_numbers_no_tab(qtbot, doc):
     bridge.set_orders(df)
     _until_js(qtbot, view, "document.querySelector('[data-status=\"skus\"]') === null")
     assert _js(qtbot, view, "document.getElementById('table').hidden") is False
+
+
+def test_orders_blocked_by_unlisted_skus_are_told_on_the_tab(qtbot, doc):
+    view, bridge = doc
+    bridge.set_orders(run([("#1", "A", 2), ("#2", "Z", 1)], {"A": 0}))
+    _open_tab(qtbot, view)
+    assert "1 order is blocked by SKUs that aren't in the stock file: Z." in _text(qtbot, view, ".sku-unlisted")
+    bridge.set_orders(run([("#2", "Z", 1), ("#3", "A", 1)], {"A": 5}))
+    _until_js(qtbot, view, "document.getElementById('empty-text').textContent.includes(': Z.')")

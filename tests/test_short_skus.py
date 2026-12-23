@@ -7,7 +7,7 @@ import pytest
 
 from gui.orders_view import order_payload
 from shopify_tool.analysis import run_analysis, toggle_order_fulfillment
-from shopify_tool.short_skus import short_skus
+from shopify_tool.short_skus import short_skus, unlisted_blockers
 from shopify_tool.stock_ledger import shortfall, with_stock_left
 
 MAPPINGS = {
@@ -209,3 +209,11 @@ def test_against_a_brute_force_count(seed):
                 others = [(s, q) for n, s, q in orders if n == o["number"] and s != row["sku"]]
                 assert all(n != o["number"] for r in rows.values() if r is not row for n in numbers(r))
                 assert all(q <= stock[s] for s, q in others)
+
+
+def test_orders_held_over_unlisted_skus_are_counted_beside_the_rows():
+    df = run([("#1", "Z", 2), ("#2", "A", 1), ("#3", "A", 1), ("#3", "Y", 1)], {"A": 5})
+    assert unlisted_blockers(df, order_payload(df)) == {"orders": 2, "skus": ["Y", "Z"]}
+    assert rows_of(df) == []
+    clean = run([("#1", "A", 9)], {"A": 5})
+    assert unlisted_blockers(clean, order_payload(clean)) is None

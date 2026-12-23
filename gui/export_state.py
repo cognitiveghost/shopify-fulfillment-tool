@@ -12,7 +12,7 @@ from pathlib import Path
 
 from gui.tools_state import barcode_run_warning
 from shared.i18n import N_, _, _n
-from shopify_tool import report_jobs
+from shopify_tool import report_jobs, stock_export
 from shopify_tool.barcode_processor import (
     barcode_pdf_path,
     barcodes_dir,
@@ -81,13 +81,21 @@ class ExportPanel:
     labels: bool = False
     ticked: set = field(default_factory=set)  # (kind, index)
     results: list = field(default_factory=list)  # [{"name", "ok", "text"}]
+    # What the session already holds, from files_made(), and the fingerprints
+    # its packing lists were written from.
+    made: dict = field(default_factory=dict)  # (kind, index) -> list stem or ""
+    withdrawn: set = field(default_factory=set)  # (kind, index)
+    recorded: dict = field(default_factory=dict)  # list stem -> fingerprint
 
     def __post_init__(self):
         if self.writeoff not in WRITEOFF_MODES:
             self.writeoff = "off"
-        self.ticked = {(LISTS, i) for i in range(len(self.lists))} | {
-            (STOCK, i) for i in range(len(self.stock))
-        }
+        # A file that is there starts unticked: one careless click must not
+        # rewrite a list the Packer may have open.
+        self.ticked = (
+            {(LISTS, i) for i in range(len(self.lists))}
+            | {(STOCK, i) for i in range(len(self.stock))}
+        ) - set(self.made)
 
     def batch(self) -> list:
         """The ticked reports as report_jobs takes them, lists first."""
@@ -101,6 +109,38 @@ class ExportPanel:
                     entry["writeoff_mode"] = self.writeoff
                 out.append(entry)
         return out
+
+
+def files_made(session_path, lists: list, stock: list) -> tuple[dict, set]:
+    """(made, withdrawn): which configured reports already have a file in the
+    session, and which lists were taken back from the Packer as out of date."""
+    made, withdrawn = {}, set()
+    for kind, configs in ((LISTS, lists), (STOCK, stock)):
+        folder = Path(session_path) / kind
+        for index, config in enumerate(configs):
+            try:
+                path = Path(report_jobs._output_file(kind, config.get("name", "Unknown"), config, folder))
+                if kind == STOCK:
+                    if stock_export.earlier_versions(path):
+                        made[(kind, index)] = ""
+                elif path.exists() or path.with_suffix(".json").exists():
+                    made[(kind, index)] = path.stem
+                elif (folder / report_jobs.WITHDRAWN_DIR / f"{path.stem}.json").exists():
+                    withdrawn.add((kind, index))
+            except Exception:
+                logger.exception("Could not look for the files of %s", config.get("name"))
+    return made, withdrawn
+
+
+def _mark(panel: ExportPanel, key, fingerprint: str) -> dict:
+    """What a row says about the file already there."""
+    if key in panel.made:
+        recorded = panel.recorded.get(panel.made[key])
+        stale = bool(recorded) and recorded != fingerprint
+        return {"mark": _("Out of date") if stale else _("Already made"), "stale": stale}
+    if key in panel.withdrawn:
+        return {"mark": _("Out of date, withdrawn"), "stale": True}
+    return {"mark": "", "stale": False}
 
 
 def filter_words(filters) -> str:
@@ -162,6 +202,7 @@ def _coverage(ready_frame, filtered: list) -> dict | None:
 def panel_payload(panel: ExportPanel, df, busy: bool) -> dict:
     """Everything the page draws."""
     ready = fulfillable_only(df)
+    fingerprint = report_jobs.packing_fingerprint(df) if panel.recorded else ""
     sections, filtered = {}, []
     for kind, configs in ((LISTS, panel.lists), (STOCK, panel.stock)):
         rows = []
@@ -187,6 +228,7 @@ def panel_payload(panel: ExportPanel, df, busy: bool) -> dict:
                     "words": words,
                     "orders": orders,
                     "ticked": ticked,
+                    **_mark(panel, (kind, index), fingerprint),
                 }
             )
         sections[kind] = rows

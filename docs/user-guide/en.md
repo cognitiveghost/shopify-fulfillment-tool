@@ -72,7 +72,7 @@ Click **Results** in the sidebar. The table has one row for each order.
 - To hold a ready order, click **Hold** in the detail pane. To mark a blocked order as ready, click **Mark ready**.
 - Tick the boxes at the start of several rows to act on those orders together. The buttons appear under the table.
 - To make packing lists and stock exports, click **Export**. See section 7.
-- To see what to ask the client for, click **Short SKUs** beside **Blocked**. It lists each SKU that keeps an order blocked, with **Ordered**, **In stock**, **Short**, **Orders blocked** and **Only this missing**. Click a row to see its orders, then **Show in orders** to open them in the table. **Copy list for client** copies every short SKU with its product and quantity, ready to paste into an email or a sheet. The search box works here; the order filters do not. The tab appears only when the session has stock numbers.
+- To see what to ask the client for, click **Short SKUs** beside **Blocked**. It lists each SKU that keeps an order blocked, with **Ordered**, **In stock**, **Short**, **Orders blocked** and **Only this missing**. Click a row to see its orders, then **Show in orders** to open them in the table. **Copy list for client** copies every short SKU with its product and quantity, ready to paste into an email or a sheet. SKUs that are not in the stock file are not listed; a line above the list says how many orders they block. The search box works here; the order filters do not. The tab appears only when the session has stock numbers.
 
 ![The Results tab](img/en/results.png)
 
@@ -98,7 +98,7 @@ Click ⋯, then **Client sites…**. The window shows Shopify, PostOne and DPD f
 
 ### 7. Make the packing lists and stock exports
 
-1. On the **Results** tab, click **Export**. The export panel opens on the right. Every packing list and stock export is ticked and shows how many orders it holds, with its filter under its name.
+1. On the **Results** tab, click **Export**. The export panel opens on the right. Every packing list and stock export not made yet in this session is ticked; one already made is marked and left unticked. Each shows how many orders it holds, with its filter under its name.
 2. Untick what you don't need. The line under the packing lists says whether every ready order is on one of them. **Show** lists the orders that are on none.
 3. Under **Packaging**, choose **Leave out** (no packaging materials), **Include** (in the stock export) or **Own file** (a file of their own).
 4. Tick **Make barcode labels too** if you want one label PDF for each packing list.

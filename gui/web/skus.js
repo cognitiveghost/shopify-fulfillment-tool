@@ -14,6 +14,15 @@ function skuRow(sku) {
   return (skuRows() || []).find((r) => r.sku === sku) || null;
 }
 
+// The orders held over SKUs the stock file doesn't list, as one sentence, or "".
+function unlistedNote() {
+  const u = state.bridge && state.bridge.skus && state.bridge.skus.unlisted;
+  if (!u) return "";
+  return tn("{n} order is blocked by SKUs that aren't in the stock file: {skus}. They aren't in this list.",
+    "{n} orders are blocked by SKUs that aren't in the stock file: {skus}. They aren't in this list.",
+    u.orders, { n: NUMBER.format(u.orders), skus: u.skus.join(", ") });
+}
+
 function onSkus() {
   return state.tab === "skus";
 }
@@ -117,7 +126,9 @@ function renderSkuTable() {
     return row;
   });
   const top = els.skuTable.scrollTop;
-  els.skuTable.replaceChildren(head, ...rows);
+  const note = unlistedNote();
+  const top_ = note ? [el("p", "sku-unlisted", note), head] : [head];
+  els.skuTable.replaceChildren(...top_, ...rows);
   els.skuTable.scrollTop = top;
 }
 
