@@ -203,6 +203,7 @@
   "Clear selection": "Изчисти избора",
   "Clear the filter to reorder": "Изчистете филтъра, за да подредите",
   "Click a row to see whether it can ship and, if it cannot, why. ↑ ↓ moves through the {n} shown.": "Щракнете върху ред, за да видите дали може да се изпрати и, ако не може, защо. ↑ ↓ преминава през показаните {n}.",
+  "Click a row, or pick one with the arrow keys": "Щракнете ред или изберете със стрелките",
   "Click an Error with ▸ to see its traceback": "Щракни върху грешка с ▸, за да видиш проследяването",
   "Client": "Клиент",
   "Client CLIENT_{cid} created.": "Клиентът CLIENT_{cid} е създаден.",
@@ -255,6 +256,7 @@
     "Копирай {n} номер на поръчка",
     "Копирай {n} номера на поръчки"
   ],
+  "Couldn't read {count} clients or sessions": "Непрочетени клиенти или сесии: {count}",
   "Country": "Държава",
   "Courier": "Куриер",
   "Courier names": "Имена на куриери",
@@ -664,6 +666,7 @@
   "Open the print dialog": "Отвори диалога за печат",
   "Open this session's folder": "Отвори папката на тази сесия",
   "Open {page}": "Отвори {page}",
+  "Opens when the search finishes": "Ще се отвори, когато търсенето приключи",
   "Operator": "Оператор",
   "Order": "Поръчка",
   "Order detail": "Детайл на поръчката",

@@ -32,6 +32,7 @@ from gui.today_page import _list_sessions, _reachable
 from shared.i18n import _
 from shopify_tool import fulfillment_history
 from shopify_tool.order_finder import (
+    FAILED,
     UNCHANGED,
     Hit,
     OrderIndex,
@@ -56,6 +57,7 @@ class _Reads(QObject):
     total = Signal(int)
     read = Signal(object, object)  # Session, read_session's answer
     done = Signal(bool)  # the server was lost
+    skipped = Signal()  # a client or a session that couldn't be read
     ready = Signal(str, object)  # client id, read_ready's answer
     tracking = Signal(str, object)  # session path, read_tracking's answer
     details_done = Signal()
@@ -89,6 +91,7 @@ def scan(profile_manager, session_manager, stamps: dict, reads, stop: threading.
                 listed = _list_sessions(session_manager, client_id)
             except Exception:
                 logger.warning("Find an order: CLIENT_%s couldn't be listed", client_id, exc_info=True)
+                reads.skipped.emit()
                 continue
             # A share that dropped reads as an empty client: check before believing it.
             if not _reachable(base):
@@ -112,8 +115,8 @@ def scan(profile_manager, session_manager, stamps: dict, reads, stop: threading.
             if stop.is_set():
                 return
             found = read_session(session, stamps.get(session.key))
-            # A share that dropped mid-read looks like a session with no analysis.
-            if found is None and not _reachable(base):
+            # A share that dropped mid-read looks like no analysis, or a bad file.
+            if (found is None or found is FAILED) and not _reachable(base):
                 lost = True
                 return
             reads.read.emit(session, found)
@@ -170,6 +173,7 @@ class OrderFinder(QObject):
         self.scanning = False
         self.lost = False
         self.searched = 0
+        self.skipped = 0  # clients and sessions that couldn't be read
         self.total: int | None = None
         self._finished_at: float | None = None
         self._ready: dict = {}  # client id -> read_ready
@@ -182,6 +186,7 @@ class OrderFinder(QObject):
         self._reads.total.connect(self._on_total)
         self._reads.read.connect(self._on_read)
         self._reads.done.connect(self._on_done)
+        self._reads.skipped.connect(self._on_skipped)
         self._reads.ready.connect(self._on_ready)
         self._reads.tracking.connect(self._on_tracking)
         self._reads.details_done.connect(self._on_details_done)
@@ -195,6 +200,13 @@ class OrderFinder(QObject):
     def stop(self) -> None:
         self._stop.set()
 
+    def expire(self) -> None:
+        """A run just wrote a session: the next opening reads again."""
+        self._finished_at = None
+
+    def _on_skipped(self) -> None:
+        self.skipped += 1
+
     def refresh(self) -> None:
         """Look for new and changed sessions, unless that just happened."""
         if self.scanning:
@@ -202,6 +214,7 @@ class OrderFinder(QObject):
         if self._finished_at is not None and time.monotonic() - self._finished_at < RESCAN_AFTER_S:
             return
         self.scanning, self.lost, self.searched, self.total = True, False, 0, None
+        self.skipped = 0
         # Ready and tracking change with no new analysis: read them again.
         self._ready.clear()
         self._tracking.clear()
@@ -219,7 +232,9 @@ class OrderFinder(QObject):
         self.changed.emit()
 
     def _on_read(self, session, found) -> None:
-        if found is not UNCHANGED:
+        if found is FAILED:
+            self.skipped += 1
+        elif found is not UNCHANGED:
             self.index.put(session, found)
         self.searched += 1
         # Redrawing for every unchanged session would flicker on a long list.
@@ -236,7 +251,7 @@ class OrderFinder(QObject):
     def details(self, hit: Hit) -> tuple:
         """(True Ready / False Blocked / None unknown, tracking or "")."""
         session = hit.session
-        ready = state_of(self._ready.get(session.client_id), session.name, hit.order)
+        ready = state_of(self._ready.get(session.client_id), session.name, hit.order, hit.blocked)
         tracking = self._tracking.get(session.path, {}).get(hit.order.strip().lstrip("#"), "")
         return ready, tracking
 
@@ -286,7 +301,9 @@ class FindOrderDialog(QDialog):
         self.finder = finder
         self.current_client = current_client
         self.hits: list = []
+        self._more = False
         self._moved = False  # the operator chose a row with the arrows
+        self._enter_waits = False  # Enter came while sessions were still being read
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 12)
@@ -342,7 +359,7 @@ class FindOrderDialog(QDialog):
         self.field.setFocus()
 
     def _on_text(self, _text: str) -> None:
-        self._moved = False
+        self._moved = self._enter_waits = False
         self.table.setCurrentCell(-1, -1)
         self.redraw()
 
@@ -350,7 +367,7 @@ class FindOrderDialog(QDialog):
         row = self.table.currentRow()
         chosen = self.hits[row] if self._moved and 0 <= row < len(self.hits) else None
         result = self.finder.index.search(self.field.text(), self.current_client)
-        self.hits = result.hits
+        self.hits, self._more = result.hits, result.more
         self.finder.want_details(self.hits)
         self.table.setRowCount(len(self.hits))
         theme = get_theme_manager().get_current_theme()
@@ -374,6 +391,11 @@ class FindOrderDialog(QDialog):
             self.table.selectRow(self.hits.index(chosen) if chosen in self.hits else 0)
         self.table.setVisible(bool(self.hits))
         self.status.setText(self._status_text(result.more))
+        if self._enter_waits and not self.finder.scanning:
+            self._enter_waits = False
+            # Not after a lost server: not every session was looked at.
+            if not self.finder.lost and self.hits and self._exact(0):
+                self._pick(0)
 
     def _status_text(self, more: bool) -> str:
         finder = self.finder
@@ -383,8 +405,14 @@ class FindOrderDialog(QDialog):
             parts.append(_("Showing the first {count}: type more", count=len(self.hits)))
         elif typed and not self.hits and not finder.scanning:
             parts.append(_("No order found"))
-        elif self.hits:
+        if self._enter_waits:
+            parts.append(_("Opens when the search finishes"))
+        elif self.hits and (self._moved or self._exact(max(self.table.currentRow(), 0))):
             parts.append(_("Enter opens the session at this order"))
+        elif self.hits:
+            parts.append(_("Click a row, or pick one with the arrow keys"))
+        if finder.skipped:
+            parts.append(_("Couldn't read {count} clients or sessions", count=finder.skipped))
         if finder.lost:
             parts.append(_("The server can't be reached: not every session was searched"))
         elif finder.scanning and finder.total is None:
@@ -403,13 +431,17 @@ class FindOrderDialog(QDialog):
 
     def _on_enter(self) -> None:
         row = self.table.currentRow()
-        if not 0 <= row < len(self.hits):
-            return
-        # A scanner sends Enter at once: while sessions are still being read, a
-        # longer number must not open in place of the one scanned.
-        if self.finder.scanning and not (self._moved or self._exact(row)):
-            return
-        self._pick(row)
+        chosen = self._moved and 0 <= row < len(self.hits)
+        # A scanner sends Enter at once. A number that only starts like the
+        # scanned one never opens by itself, and while sessions are still being
+        # read the right one (this client's, the newest) may not be in yet.
+        if chosen:
+            self._pick(row)
+        elif self.finder.scanning:
+            self._enter_waits = bool(self.field.text().strip())
+            self.redraw()
+        elif 0 <= row < len(self.hits) and self._exact(row):
+            self._pick(row)
 
     def _pick(self, row: int) -> None:
         if 0 <= row < len(self.hits):
@@ -423,8 +455,9 @@ class FindOrderDialog(QDialog):
             if key in (Qt.Key_Down, Qt.Key_Up) and self.hits:
                 step = 1 if key == Qt.Key_Down else -1
                 row = max(0, min(len(self.hits) - 1, self.table.currentRow() + step))
-                self._moved = True
+                self._moved, self._enter_waits = True, False
                 self.table.selectRow(row)
+                self.status.setText(self._status_text(self._more))
                 return True
             if key in (Qt.Key_Return, Qt.Key_Enter):
                 self._on_enter()
@@ -432,5 +465,6 @@ class FindOrderDialog(QDialog):
         return super().eventFilter(obj, event)
 
     def done(self, result: int) -> None:
+        self._enter_waits = False
         self.finder.changed.disconnect(self.redraw)
         super().done(result)

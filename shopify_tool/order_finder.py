@@ -25,10 +25,11 @@ from shopify_tool.shipments import order_key
 
 LIMIT = 50
 PREFIX_FROM = 3  # "starts with" from this many characters
-_CACHE_VERSION = 1
+_CACHE_VERSION = 2
 
-# read_session's answer when what the index holds is still the best there is.
+# read_session's answers when the index keeps what it holds.
 UNCHANGED = object()
+FAILED = object()  # the file is there and couldn't be read
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,7 @@ class Session:
 class Hit:
     order: str  # as the session wrote it
     session: Session
+    blocked: bool = False  # the run that wrote analysis_data.json blocked it
 
 
 @dataclass(frozen=True)
@@ -65,7 +67,7 @@ class OrderIndex:
         digest = hashlib.sha1(str(server_path).encode("utf-8")).hexdigest()[:12]
         self.path = Path(cache_dir) / f"order_index_{digest}.json"
         self._server = str(server_path)
-        self._entries: dict = {}  # key -> {"stamp": [mtime_ns, size], "orders": [...]}
+        self._entries: dict = {}  # key -> {"stamp": [mtime_ns, size], "orders": [...], "blocked": [...]}
         self._sessions: dict = {}  # key -> Session
         self._dirty = False
         self._load()
@@ -76,7 +78,9 @@ class OrderIndex:
             if data["version"] != _CACHE_VERSION or data["server"] != self._server:
                 raise ValueError("another version or server")
             entries = data["sessions"]
-            if not all(isinstance(e["orders"], list) and isinstance(e["stamp"], list) for e in entries.values()):
+            if not all(
+                isinstance(e[field], list) for e in entries.values() for field in ("stamp", "orders", "blocked")
+            ):
                 raise ValueError("not a session table")
             self._entries = entries
         except FileNotFoundError:
@@ -120,13 +124,13 @@ class OrderIndex:
         self._sessions.update(now)
 
     def put(self, session: Session, found) -> None:
-        """What read_session returned: (stamp, orders), or None for no analysis."""
+        """What read_session returned: (stamp, orders, blocked), or None for no analysis."""
         self._sessions[session.key] = session
         if found is None:
             self._dirty |= self._entries.pop(session.key, None) is not None
             return
-        stamp, orders = found
-        self._entries[session.key] = {"stamp": stamp, "orders": orders}
+        stamp, orders, blocked = found
+        self._entries[session.key] = {"stamp": stamp, "orders": orders, "blocked": blocked}
         self._dirty = True
 
     def search(self, query: str, current_client: str | None = None, limit: int = LIMIT) -> Result:
@@ -139,12 +143,13 @@ class OrderIndex:
             entry = self._entries.get(key)
             if not entry:
                 continue
+            blocked = set(entry["blocked"])
             for order in entry["orders"]:
                 number = order_key(order).casefold()
                 if number == wanted:
-                    found.append((0, Hit(order, session)))
+                    found.append((0, Hit(order, session, order in blocked)))
                 elif len(wanted) >= PREFIX_FROM and number.startswith(wanted):
-                    found.append((1, Hit(order, session)))
+                    found.append((1, Hit(order, session, order in blocked)))
         # Stable sorts, least important first.
         found.sort(key=lambda f: order_key(f[1].order))
         found.sort(key=lambda f: (f[1].session.created_at, f[1].session.name), reverse=True)
@@ -152,20 +157,28 @@ class OrderIndex:
         return Result([hit for _rank, hit in found[:limit]], len(found) > limit)
 
 
-def _order_numbers(data) -> list:
-    """analysis_data.json's orders. Old sessions wrote a plain list."""
+def _order_numbers(data) -> tuple:
+    """analysis_data.json's orders, and which of them the run blocked.
+
+    Old sessions wrote a plain list.
+    """
     rows = data if isinstance(data, list) else data["orders"]
-    numbers = []
+    numbers, blocked = {}, {}
     for row in rows:
         number = row.get("order_number") or row.get("Order_Number")
-        if number is not None and str(number).strip():
-            numbers.append(str(number).strip())
-    return list(dict.fromkeys(numbers))
+        if number is None or not str(number).strip():
+            continue
+        number = str(number).strip()
+        numbers[number] = None
+        status = row.get("order_fulfillment_status") or row.get("Order_Fulfillment_Status")
+        if status and status != "Fulfillable":
+            blocked[number] = None
+    return list(numbers), list(blocked)
 
 
 def read_session(session: Session, stamp):
-    """(stamp, orders) when the file changed, None when there is no analysis,
-    UNCHANGED when it is the same or can't be read just now.
+    """(stamp, orders, blocked) when the file changed, None when there is no
+    analysis, UNCHANGED when it is the same, FAILED when it can't be read.
     """
     path = Path(session.path) / "analysis" / "analysis_data.json"
     try:
@@ -174,12 +187,12 @@ def read_session(session: Session, stamp):
         if now == stamp:
             return UNCHANGED
         with open(path, encoding="utf-8-sig") as f:
-            return now, _order_numbers(json.load(f))
+            return now, *_order_numbers(json.load(f))
     except FileNotFoundError:
         return None
     except Exception:
         logger.warning("Find an order: %s couldn't be read", path, exc_info=True)
-        return UNCHANGED
+        return FAILED
 
 
 def read_ready(history_path) -> dict | None:
@@ -198,15 +211,19 @@ def read_ready(history_path) -> dict | None:
     return ready
 
 
-def state_of(ready: dict | None, session_name: str, order: str) -> bool | None:
+def state_of(ready: dict | None, session_name: str, order: str, blocked: bool) -> bool | None:
     """True Ready, False Blocked, None unknown.
 
+    Ready is what the history has now. Blocked is not a guess to make: the run
+    must have blocked it too, or a held or removed order would read as Blocked.
     A session the history has no row for stays unknown: it may never have been
-    recorded, and Blocked is not a guess to make.
+    recorded.
     """
     if not ready or session_name not in ready:
         return None
-    return order_key(order) in ready[session_name]
+    if order_key(order) in ready[session_name]:
+        return True
+    return False if blocked else None
 
 
 def read_tracking(session_path) -> dict:

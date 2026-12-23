@@ -1589,7 +1589,8 @@ class MainWindow(QMainWindow):
             return
         self._pending_open = None
         if client_id == self.current_client_id and client_id == self._loaded_client_id:
-            self._open_session(session_path, then, must_exist=True)
+            if not self._open_session(session_path, then, must_exist=True):
+                toast(self, _("The session wasn't opened: the app was busy. Try again."), role="info")
             return
         self._pending_open = (client_id, session_path, then)
         # Announces nothing: announcing would ask about unsaved work again.

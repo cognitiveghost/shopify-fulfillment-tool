@@ -136,7 +136,9 @@ def test_no_analysis_and_broken_json(tmp_path, index):
     _scan([session], index)
     file = Path(session.path) / "analysis" / "analysis_data.json"
     file.write_text("{half", encoding="utf-8")
-    assert of.read_session(session, index.stamp(session)) is of.UNCHANGED  # keep what was read
+    index_before = index.search("1").hits
+    assert index_before
+    assert of.read_session(session, index.stamp(session)) is of.FAILED  # keep what was read
     os.remove(file)
     _scan([session], index)
     assert index.search("1").hits == []
@@ -155,10 +157,20 @@ def test_ready_keys(tmp_path):
 
 def test_state_is_never_guessed():
     ready = {"S1": {"1"}}
-    assert of.state_of(ready, "S1", "#1") is True
-    assert of.state_of(ready, "S1", "2") is False
-    assert of.state_of(ready, "S2", "1") is None  # the history says nothing about it
-    assert of.state_of(None, "S1", "1") is None
+    assert of.state_of(ready, "S1", "#1", False) is True
+    assert of.state_of(ready, "S1", "2", True) is False
+    assert of.state_of(ready, "S1", "2", False) is None  # held or removed since the run
+    assert of.state_of(ready, "S2", "1", True) is None  # the history says nothing about it
+    assert of.state_of(None, "S1", "1", True) is None
+
+
+def test_the_runs_blocked_orders_are_kept(tmp_path, index):
+    data = {"orders": [
+        {"order_number": "1", "order_fulfillment_status": "Fulfillable"},
+        {"order_number": "2", "order_fulfillment_status": "Not Fulfillable"},
+    ]}
+    _scan([_session(tmp_path, "A", "2026-12-01_1", [], data=data)], index)
+    assert [index.search(n).hits[0].blocked for n in ("1", "2")] == [False, True]
 
 
 def test_tracking(tmp_path):

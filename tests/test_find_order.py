@@ -39,7 +39,10 @@ def _make(win, client, orders, ready=()):
     path = Path(win.session_manager.create_session(client))
     (path / "analysis").mkdir(exist_ok=True)
     (path / "analysis" / "analysis_data.json").write_text(
-        json.dumps({"orders": [{"order_number": o} for o in orders]}), encoding="utf-8"
+        json.dumps({"orders": [
+            {"order_number": o, "order_fulfillment_status": "Fulfillable" if o.lstrip("#") in ready else "Not Fulfillable"}
+            for o in orders
+        ]}), encoding="utf-8"
     )
     history = win.profile_manager.get_client_directory(client) / "fulfillment_history.csv"
     rows = "".join(f"{o},2026-12-01,{path.name}\n" for o in ready)
@@ -102,17 +105,38 @@ def test_enter_opens_the_session_under_its_own_client(main_window, monkeypatch):
     assert main_window._find_dialog is None
 
 
-def test_enter_while_reading_does_not_open_a_longer_number(main_window, monkeypatch):
+def test_enter_never_opens_a_number_that_only_starts_like_it(main_window, monkeypatch):
     _make(main_window, "A", ["10421"])
     asked = []
     monkeypatch.setattr(main_window, "open_client_session", lambda *a, **k: asked.append(a))
     dialog = _box(main_window, "1042")
-    dialog.finder.scanning = True
+    assert "arrow keys" in dialog.status.text()
     QTest.keyClick(dialog.field, Qt.Key_Return)
     assert asked == [] and main_window._find_dialog is dialog
     QTest.keyClick(dialog.field, Qt.Key_Down)
     QTest.keyClick(dialog.field, Qt.Key_Return)
     assert len(asked) == 1
+
+
+def test_enter_while_reading_waits_for_the_end(main_window, monkeypatch):
+    _make(main_window, "A", ["7"])
+    asked = []
+    monkeypatch.setattr(main_window, "open_client_session", lambda c, p, then=None: asked.append(c))
+    dialog = _box(main_window, "7")
+    dialog.finder.scanning = True
+    QTest.keyClick(dialog.field, Qt.Key_Return)
+    assert asked == [] and "search finishes" in dialog.status.text()
+    dialog.finder.scanning = False
+    dialog.finder.changed.emit()
+    assert asked == ["A"] and main_window._find_dialog is None
+
+
+def test_a_session_that_cannot_be_read_is_counted(main_window):
+    path = _make(main_window, "A", ["7"])
+    (path / "analysis" / "analysis_data.json").write_text("{half", encoding="utf-8")
+    dialog = _box(main_window, "7")
+    assert "Couldn't read 1 " in dialog.status.text()
+    dialog.reject()
 
 
 def test_a_lost_server_says_so(main_window, monkeypatch):
