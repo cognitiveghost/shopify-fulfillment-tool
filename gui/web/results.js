@@ -854,7 +854,8 @@ function applyFocusOrder() {
   if (!wanted.seq || wanted.seq === state.focusSeq) return;
   if (!state.records.some((r) => r.key === wanted.number)) return; // its orders are still coming
   state.focusSeq = wanted.seq;
-  // A filter or a search must not hide the order that was asked for.
+  // Another tab, a filter or a search must not hide the order that was asked for.
+  state.tab = "orders";
   clearFilters();
   moveCursor(wanted.number);
   render();
