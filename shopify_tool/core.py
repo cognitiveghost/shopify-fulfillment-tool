@@ -1397,6 +1397,7 @@ def _save_results_and_reports(
     # current_state.xlsx: fulfillment_analysis.xlsx above is the readable copy
     # of the run, and an edit no longer mirrors its state to Excel (AUDIT-07-H2).
     if use_session_mode:
+        state_saved = False
         try:
             logger.info("Saving initial session state files...")
             # The run replaces the state whatever is on disk, a re-run included, so
@@ -1404,12 +1405,16 @@ def _save_results_and_reports(
             session_state.save_state(
                 working_path, final_df, session_state.state_stamp(working_path)
             )
+            state_saved = True
             atomic_write_json(Path(analysis_dir) / "analysis_stats.json", stats)
             logger.info("Initial session state files saved successfully")
         except Exception:
             # The run still succeeds: history and inventory memory are already saved.
             logger.exception("Could not save the session state files")
             stats["state_warning"] = STATE_WARNING
+            if not state_saved:
+                # The window keeps the frame as unsaved work and saves it again.
+                stats["state_unsaved"] = True
 
     # Session mode: Export analysis_data.json and update session_info
     if use_session_mode:

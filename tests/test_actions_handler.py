@@ -135,10 +135,12 @@ def test_bulk_remove_tag_removes_from_every_row_of_a_multi_line_order(mw_with_ta
 
 
 @pytest.mark.parametrize(
-    "stats, toasts", [({"history_warning": "History trouble."}, 1), ({}, 0)]
+    "stats, shown_times", [({"history_warning": "History trouble."}, 1), ({}, 0)]
 )
-def test_on_analysis_complete_toasts_a_history_warning(monkeypatch, tmp_path, stats, toasts):
+def test_on_analysis_complete_shows_a_history_warning(monkeypatch, tmp_path, stats, shown_times):
     monkeypatch.setattr("gui.actions_handler.toast", Mock())
+    banner = Mock()
+    monkeypatch.setattr("gui.actions_handler.show_error", banner)
     monkeypatch.setattr("shared.stats_manager.StatsManager.record_analysis", Mock())
     df = pd.DataFrame([{"Order_Number": "1001", "Order_Fulfillment_Status": "Fulfillable"}])
     mw = SimpleNamespace(
@@ -153,12 +155,12 @@ def test_on_analysis_complete_toasts_a_history_warning(monkeypatch, tmp_path, st
     )
     ActionsHandler(mw).on_analysis_complete((True, "report.csv", df, stats))
 
-    shown = [c.args[0] for c in mw.results_bridge.raise_toast.call_args_list]
-    assert shown.count("History trouble.") == toasts
+    shown = [c.args[2] for c in banner.call_args_list]
+    assert shown.count("History trouble.") == shown_times
     mw.threadpool.waitForDone(2000)
 
 
-def test_a_state_save_warning_is_toasted(monkeypatch, tmp_path):
+def test_a_state_save_warning_stays_up_and_is_not_called_complete(monkeypatch, tmp_path):
     from shopify_tool import core
 
     monkeypatch.setattr("gui.actions_handler.toast", Mock())
@@ -175,12 +177,14 @@ def test_a_state_save_warning_is_toasted(monkeypatch, tmp_path):
         results_bridge=Mock(),
     )
     handler = ActionsHandler(mw)
-    results_toast = Mock()
+    results_toast, banner = Mock(), Mock()
     monkeypatch.setattr(handler, "_results_toast", results_toast)
+    monkeypatch.setattr("gui.actions_handler.show_error", banner)
 
     handler.on_analysis_complete((True, "report.csv", df, {"state_warning": core.STATE_WARNING}))
 
-    results_toast.assert_any_call(core.STATE_WARNING)
+    banner.assert_called_once_with(mw, "This analysis wasn't saved", core.STATE_WARNING)
+    results_toast.assert_not_called()
     mw.threadpool.waitForDone(2000)
 
 
