@@ -81,7 +81,8 @@ def read_packing_lists(session_path, analysis_df) -> list[tuple[PackingList, fro
         try:
             orders = _orders(path)
             if fulfillable is not None:
-                count = int(fulfillable[fulfillable.isin(orders)].nunique())
+                listed = fulfillable.map(order_text).isin(orders)
+                count = int(fulfillable[listed].nunique())
         except Exception:
             logger.exception(f"Failed to read packing list {path}")
             orders, count = frozenset(), None

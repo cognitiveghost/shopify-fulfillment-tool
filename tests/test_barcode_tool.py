@@ -207,6 +207,25 @@ def test_an_unchanged_workbook_is_read_once(session, monkeypatch):
     assert found["DPD"].count == 2
 
 
+@pytest.mark.parametrize(
+    "numbers",
+    [
+        [7101, 7101, 7102],  # plain digits: the analysis holds them as numbers
+        [7101.0, 7101.0, 7102.0],  # a session saved by an earlier build
+        ["0007101", "0007101", "7101"],
+    ],
+)
+def test_all_digit_orders_are_counted_and_labelled(host, tmp_path, opened, numbers):
+    frame = _analysis().iloc[:3].assign(Order_Number=numbers)
+    _write_list(tmp_path, "DHL", numbers)
+    tool, pool, _held = _tool(host, tmp_path, frame)
+    _load(tool, pool)
+    assert tool.facts().lists[0].count == 2
+
+    tool.start()
+    assert _generate(tool, pool)["labels"] == 2
+
+
 # --- the tool: session and lists ---------------------------------------------
 
 
