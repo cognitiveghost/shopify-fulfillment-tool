@@ -36,6 +36,7 @@ Usage:
 """
 
 import json
+import logging
 import os
 import tempfile
 import time
@@ -43,8 +44,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from shared.atomic_write import replace_with_retry
 from shared.file_lock import FileLockError, locked_file
 from shared.metadata_utils import get_current_timestamp, parse_timestamp
+
+logger = logging.getLogger(__name__)
 
 
 class StatsManagerError(Exception):
@@ -123,6 +127,61 @@ class StatsManager:
             "version": "2.0",
         }
 
+    # The file is written in place (see _atomic_update), so an interrupted
+    # write leaves part of it. The backup holds the last content that was whole.
+
+    @property
+    def backup_file(self) -> Path:
+        return self.stats_file.with_name(f"{self.stats_file.name}.bak")
+
+    def _read_whole(self, handle) -> dict[str, Any] | None:
+        """The statistics in `handle`; None when empty, cut short or not statistics."""
+        handle.seek(0)
+        try:
+            stats = json.loads(handle.read())
+        except ValueError:  # UnicodeDecodeError too: cut inside a letter
+            return None
+        return stats if isinstance(stats, dict) else None
+
+    def _read_backup(self) -> dict[str, Any] | None:
+        """None when there is no usable backup. An unreachable one raises OSError."""
+        try:
+            stats = json.loads(self.backup_file.read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            return None
+        return stats if isinstance(stats, dict) else None
+
+    def _write_backup(self, content: str) -> None:
+        """Best effort: a backup that can't be written must not stop the update."""
+        tmp = None
+        try:
+            fd, tmp = tempfile.mkstemp(
+                dir=self.stats_file.parent, prefix=f".{self.stats_file.stem}_tmp_", suffix=".tmp"
+            )
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(content)
+            replace_with_retry(tmp, self.backup_file)
+        except OSError:
+            logger.warning(f"Could not back up {self.stats_file}", exc_info=True)
+        finally:
+            if tmp is not None:
+                try:
+                    Path(tmp).unlink(missing_ok=True)
+                except OSError:  # an antivirus holding it must not fail the update
+                    logger.debug(f"Could not remove {tmp}", exc_info=True)
+
+    def _keep_broken_copy(self, handle) -> None:
+        """Set an unreadable file's bytes aside before writing over it."""
+        # Through the locked handle: Windows refuses a second one the locked bytes.
+        handle.seek(0)
+        raw = handle.buffer.read()
+        if not raw:
+            return
+        stamp = datetime.now().astimezone().strftime("%Y%m%d-%H%M%S-%f")
+        kept = self.stats_file.with_name(f"{self.stats_file.stem}.corrupt-{stamp}.json")
+        kept.write_bytes(raw)
+        logger.error(f"{self.stats_file} was unreadable; its content is kept in {kept.name}")
+
     def _load_stats(self) -> dict[str, Any]:
         """Load statistics from file with file locking."""
         if not self.stats_file.exists():
@@ -132,25 +191,11 @@ class StatsManager:
             try:
                 mode = 'r+' if self.stats_file.exists() else 'w+'
                 with open(self.stats_file, mode, encoding='utf-8') as f, locked_file(f):
-                    f.seek(0)
-                    content = f.read()
-                    if not content.strip():
-                        return self._get_default_stats()
+                    stats = self._read_whole(f)
+                    if stats is None:
+                        stats = self._read_backup() or {}
+                    return self._get_default_stats() | stats
 
-                    stats = json.loads(content)
-
-                    if not isinstance(stats, dict):
-                        return self._get_default_stats()
-
-                    default = self._get_default_stats()
-                    for key in default:
-                        if key not in stats:
-                            stats[key] = default[key]
-
-                    return stats
-
-            except json.JSONDecodeError:
-                return self._get_default_stats()
             except (OSError, FileLockError) as e:
                 if attempt == self.max_retries - 1:
                     raise StatsManagerError(f"Failed to load stats after {self.max_retries} attempts: {e}")
@@ -173,6 +218,8 @@ class StatsManager:
                     json.dump(stats, f, indent=4, ensure_ascii=False)
                     f.flush()
                     os.fsync(f.fileno())
+                    # Or a later recovery would bring back what was reset.
+                    self._write_backup(json.dumps(stats, indent=4, ensure_ascii=False))
 
                 return
 
@@ -190,11 +237,10 @@ class StatsManager:
         file handle for the entire read-modify-write; replacing the file
         at this path with a new inode (what os.replace() does) would
         detach the lock from the file everyone else is waiting on. Instead,
-        the new content is fully serialized to a throwaway temp file first
-        (so a failure there never touches the locked original), and only
-        written into the still-open, still-locked handle once it is known
-        good. See tests/test_atomic_write.py::
-        test_stats_manager_atomic_update_is_actually_crash_safe.
+        the new content is fully serialized first (so a failure there never
+        touches the locked original), the previous content is saved to
+        `global_stats.json.bak`, and only then is the still-open, still-locked
+        handle rewritten. An interrupted rewrite is recovered from the backup.
         """
         for attempt in range(self.max_retries):
             try:
@@ -204,42 +250,20 @@ class StatsManager:
                         json.dump(self._get_default_stats(), f, indent=4)
 
                 with open(self.stats_file, 'r+', encoding='utf-8') as f, locked_file(f):
-                    f.seek(0)
-                    content = f.read()
-                    if content.strip():
-                        try:
-                            stats = json.loads(content)
-                        except json.JSONDecodeError:
-                            stats = self._get_default_stats()
-                    else:
-                        stats = self._get_default_stats()
+                    stats = self._read_whole(f)
+                    if stats is None:
+                        recovered = self._read_backup()
+                        self._keep_broken_copy(f)
+                        stats = recovered or {}
+                    stats = self._get_default_stats() | stats
 
-                    if not isinstance(stats, dict):
-                        stats = self._get_default_stats()
-
-                    default = self._get_default_stats()
-                    for key in default:
-                        if key not in stats:
-                            stats[key] = default[key]
-
+                    # The content before this update: a retry after a write that
+                    # died halfway reads it back and applies the update once.
+                    previous = json.dumps(stats, indent=4, ensure_ascii=False)
                     update_func(stats)
-
                     stats["last_updated"] = get_current_timestamp()
-
-                    tmp_fd, tmp_name = tempfile.mkstemp(
-                        dir=self.stats_file.parent,
-                        prefix=f".{self.stats_file.stem}_tmp_",
-                        suffix=self.stats_file.suffix,
-                    )
-                    try:
-                        with os.fdopen(tmp_fd, 'w', encoding='utf-8') as tmp_f:
-                            json.dump(stats, tmp_f, indent=4, ensure_ascii=False)
-                        new_content = Path(tmp_name).read_text(encoding='utf-8')
-                    finally:
-                        try:
-                            os.unlink(tmp_name)
-                        except OSError:
-                            pass
+                    new_content = json.dumps(stats, indent=4, ensure_ascii=False)
+                    self._write_backup(previous)
 
                     f.seek(0)
                     f.truncate()

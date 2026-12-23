@@ -195,6 +195,9 @@ class MainWindow(QMainWindow):
         self.lot_table = None
         # current_state.pkl as this PC last loaded or saved it (ADR 0011).
         self._state_stamp = None
+        # The session whose last edit, or whose whole run, didn't reach the server.
+        self._unsaved_change: str | None = None
+        self._unsaved_run: str | None = None
         # name -> packing fingerprint of each packing list written, for the open session (AUDIT-10-4).
         self._list_fingerprints: dict[str, str] = {}
         self.threadpool = QThreadPool()
@@ -732,6 +735,8 @@ class MainWindow(QMainWindow):
         """Archive or delete a client (spec A6). The folder move runs in a
         worker after this PC's pending writes, so nothing here holds a file in it."""
         if client_id == self.current_client_id:
+            if not self.confirm_leaving_unsaved():
+                return
             self.ui_manager.close_site_browser()
             self._reset_session_state(wait=False)
             self.session_path = None
@@ -838,6 +843,9 @@ class MainWindow(QMainWindow):
         Args:
             client_id: Newly selected client ID
         """
+        if not self.confirm_leaving_unsaved():
+            self.command_bar.revert_to(self.current_client_id)
+            return
         logger.info(f"Client changed to: {client_id}")
         self.ui_manager.close_site_browser()
 
@@ -1123,6 +1131,11 @@ class MainWindow(QMainWindow):
             banner = ErrorBanner.for_window(self)
             if banner is not None and banner.headline() == _("Your last change wasn't saved"):
                 banner.dismiss()
+        # A run whose only failure was the state file is whole again now.
+        if getattr(self, "_unsaved_run", None) is None:
+            banner = ErrorBanner.for_window(self)
+            if banner is not None and banner.what_to_do() == _(core.STATE_WARNING):
+                banner.dismiss()
 
         # One snapshot for every job: they run later, on the queue's thread,
         # and never read the window.
@@ -1367,6 +1380,39 @@ class MainWindow(QMainWindow):
             self.file_handler.validate_file("stock")
         self.file_handler.check_files_ready()
 
+    def confirm_leaving_unsaved(self) -> bool:
+        """True when leaving the open session loses nothing, or the loss is accepted (R2-2, R2-6).
+
+        An unsaved change is saved again first: the server may be back.
+        """
+        if not self.session_path:
+            return True
+        session = str(self.session_path)
+        if self._unsaved_change == session:
+            self.save_session_state()
+        if self._unsaved_run == session:
+            body = _(
+                "This analysis wasn't saved completely. If you leave now, reopening the "
+                "session may show the previous run, and Packer can't see this one."
+            )
+        elif self._unsaved_change == session:
+            body = _("Your last change still can't be saved. If you leave now, it's lost.")
+        else:
+            return True
+        return ConfirmDialog.ask(
+            self, title=_("Leave without saving?"), body=body, verb=_("Leave without saving")
+        )
+
+    def _dismiss_unsaved_warnings(self) -> None:
+        """Take down the banners that speak of work this window no longer holds."""
+        banner = ErrorBanner.for_window(self)
+        if banner is not None and banner.headline() in (
+            _("Your last change wasn't saved"),
+            _("This analysis wasn't saved"),
+            _("The analysis finished with a problem"),
+        ):
+            banner.dismiss()
+
     def _reset_session_state(self, wait: bool = True):
         """Forget the open session's orders, inputs, undo history and stamp.
 
@@ -1390,6 +1436,8 @@ class MainWindow(QMainWindow):
         self.lot_table = None
         self._state_stamp = None
         self._unsaved_change = None
+        self._unsaved_run = None
+        self._dismiss_unsaved_warnings()
         self._list_fingerprints = {}
         self.orders_file_path = None
         self.stock_file_path = None
@@ -1406,6 +1454,8 @@ class MainWindow(QMainWindow):
 
         Returns before the session is applied (see run_session_job); callers wait.
         """
+        if not self.confirm_leaving_unsaved():
+            return
         config = dict(self.active_profile_config or {})
         client = self.current_client_id
         self.run_session_job(
@@ -1627,6 +1677,10 @@ class MainWindow(QMainWindow):
             event: The close event.
         """
         from shared.theme import save_window_geometry
+
+        if not self.confirm_leaving_unsaved():
+            event.ignore()
+            return
 
         try:
             save_window_geometry(self, self._geometry_settings)

@@ -158,9 +158,11 @@ def test_a_failed_state_save_still_writes_the_packing_data(files, tmp_path, monk
 
     monkeypatch.setattr(pd.DataFrame, "to_pickle", locked)
     with caplog.at_level("ERROR"):
-        ok, _, _, _ = _run(stock, orders, tmp_path / "out", client_id="M", session_manager=sessions,
+        ok, _, _, stats = _run(stock, orders, tmp_path / "out", client_id="M", session_manager=sessions,
                            profile_manager=sessions.profile_manager, session_path=str(session))
     assert ok
+    assert stats["state_unsaved"] and stats["state_warning"]
+    assert "export_unsaved" not in stats  # Packer got its data
     assert (Path(session) / "analysis" / "analysis_data.json").exists()
     assert any("Could not save the session state files" in r.getMessage() for r in caplog.records)
 
