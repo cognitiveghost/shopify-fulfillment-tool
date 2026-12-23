@@ -572,14 +572,35 @@ def read_orders_csv(path, column_mappings: dict, delimiter: str = AUTO_DELIMITER
     """An orders CSV read the way a run reads it: SKU columns as text, BOM-safe, delimiter resolved.
 
     The one place the orders file is parsed, so a replay of a stored session reads its orders
-    exactly as the run did.
+    exactly as the run did. Order numbers that a number would rewrite stay text.
     """
-    return pd.read_csv(
+    dtype = _get_sku_dtype_dict(column_mappings, "orders")
+    number_columns = [
+        column for column, name in column_mappings.get("orders", {}).items()
+        if name == "Order_Number" and column not in dtype
+    ]
+    orders = pd.read_csv(
         path,
         delimiter=resolve_delimiter(str(path), delimiter, "orders"),
         encoding="utf-8-sig",
-        dtype=_get_sku_dtype_dict(column_mappings, "orders"),
+        dtype={**dtype, **dict.fromkeys(number_columns, str)},
     )
+    for column in number_columns:
+        if column in orders.columns:
+            orders[column] = _numbers_if_lossless(orders[column])
+    return orders
+
+
+def _numbers_if_lossless(column: pd.Series) -> pd.Series:
+    """The text column as int64 when every cell is a number written plainly, else as it is.
+
+    "0007101" as a number is another order, "7101"; twenty digits overflow; and
+    a blank cell would turn the rest into "7101.0".
+    """
+    # 18 digits: the most that always fits int64.
+    if column.str.strip().str.fullmatch(r"0|[1-9][0-9]{0,17}", na=False).all():
+        return column.str.strip().astype("int64")
+    return column
 
 
 def _load_and_validate_files(

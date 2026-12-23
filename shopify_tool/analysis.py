@@ -693,8 +693,9 @@ def _simulate_stock_allocation(
     # not be silently treated as needing zero units -- groupby.sum() skips
     # NaN, so an order whose only line item is invalid would otherwise look
     # like a legitimate zero-quantity order and get marked Fulfillable.
+    # A negative quantity is as invalid: drawing it would add stock.
     invalid_qty_rows = orders_for_simulation[
-        orders_for_simulation["Quantity"].isna()
+        (orders_for_simulation["Quantity"].isna() | (orders_for_simulation["Quantity"] < 0))
         & ~orders_for_simulation["Order_Number"].isin(held_orders)
     ]
     invalid_qty_by_order: dict[str, list[str]] = (

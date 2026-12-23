@@ -321,6 +321,9 @@ def merge_csv_files(
     frames = []
     owned: set = set()
     skipped: set = set()
+    if owner_key and kind == "orders":
+        # As numbers, "0007101" would be merged as order "7101".
+        dtype_dict = {**(dtype_dict or {}), owner_key: str}
     for filepath in ranked:
         try:
             df = pd.read_csv(
