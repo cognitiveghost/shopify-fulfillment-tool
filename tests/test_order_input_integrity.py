@@ -165,3 +165,10 @@ def test_merge_treats_spacing_and_decimals_as_one_order(tmp_path):
     merged, skipped = merge_csv_files([str(first), str(second)], ",", "orders", owner_key="Name")
 
     assert (len(merged), skipped) == (2, 2)
+
+
+def test_a_number_excel_would_round_stays_text(tmp_path):
+    number = "576461413032123457"
+    path = _orders_file(tmp_path, [(number, "LZ", 1)])
+
+    assert core.read_orders_csv(path, MAPPINGS)["Name"].tolist() == [number]
