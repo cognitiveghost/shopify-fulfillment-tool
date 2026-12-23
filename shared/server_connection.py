@@ -59,6 +59,11 @@ def enable_test_build_mode(version: str) -> str | None:
     _test_server_path = os.environ.get(TEST_SERVER_ENV_VAR) or str(
         Path.home() / TEST_SERVER_DIR_NAME
     )
+    # The apps never make a server folder, but a test build's own is made here.
+    try:
+        os.makedirs(_test_server_path, exist_ok=True)
+    except OSError:
+        pass  # the connection check reports it
     return _test_server_path
 
 

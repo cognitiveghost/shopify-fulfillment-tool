@@ -7,6 +7,7 @@ an unreachable UNC share looks like from inside ProfileManager.
 import pytest
 from PySide6.QtWidgets import QApplication
 
+from shopify_tool.groups_manager import GroupsManager
 from shopify_tool.profile_manager import NetworkError, ProfileManager
 
 
@@ -38,6 +39,21 @@ def test_require_connection_false_returns_a_usable_object(unreachable):
     # None-unsafe and no None-guard is written anywhere.
     assert manager.base_path.name == "server"
     assert manager.clients_dir.parent == manager.base_path
+
+
+def test_a_server_folder_that_is_not_there_is_not_created(tmp_path, monkeypatch):
+    typo = tmp_path / "typo"
+    monkeypatch.setenv("FULFILLMENT_SERVER_PATH", str(typo))
+    manager = ProfileManager(require_connection=False)
+    GroupsManager(base_path=str(typo))
+    assert manager.is_network_available is False
+    assert not typo.exists()
+
+
+def test_an_empty_folder_becomes_a_server(tmp_path, monkeypatch):
+    monkeypatch.setenv("FULFILLMENT_SERVER_PATH", str(tmp_path))
+    assert ProfileManager(require_connection=False).is_network_available is True
+    assert (tmp_path / "Clients").is_dir() and (tmp_path / "Sessions").is_dir()
 
 
 def test_a_reachable_share_is_unaffected_by_the_keyword(tmp_path, monkeypatch):

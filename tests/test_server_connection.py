@@ -203,6 +203,11 @@ def test_a_test_build_can_be_seeded_from_its_own_variable(test_build, monkeypatc
     assert sc.enable_test_build_mode("dev") == str(tmp_path / "seeded")
 
 
+def test_a_test_build_makes_its_own_folder(test_build):
+    sc.enable_test_build_mode("dev")
+    assert Path(test_build).is_dir()
+
+
 @pytest.mark.parametrize(("frozen", "version"), [(True, "2.3.0"), (False, "dev")])
 def test_a_release_and_a_source_run_are_not_test_builds(test_build, monkeypatch, frozen, version):
     monkeypatch.setattr(sys, "frozen", frozen)
