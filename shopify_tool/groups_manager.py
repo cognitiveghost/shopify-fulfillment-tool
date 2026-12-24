@@ -63,7 +63,11 @@ class GroupsManager:
         # load_groups() already tolerates a missing groups_path -- it is the
         # mkdir itself that has no guard.
         try:
-            self.clients_dir.mkdir(parents=True, exist_ok=True)
+            # Not parents=True: that would make a server folder that is not there.
+            if self.base_path.is_dir():
+                self.clients_dir.mkdir(exist_ok=True)
+            else:
+                raise FileNotFoundError(self.base_path)
         except OSError:
             logger.warning(f"Cannot reach clients directory at {self.clients_dir}")
             return

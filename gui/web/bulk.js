@@ -69,7 +69,7 @@ function bindSelectionBar() {
     if (!e.target.closest("#bulk-popover, #selection-menu, #selection-exclude, " + MENU_BUTTONS)) closeBulkPopover();
   });
   document.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && (state.selected.size || state.cursorKey !== null)) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && !onSkus() && (state.selected.size || state.cursorKey !== null)) {
       const t = document.activeElement;
       if (t && t.matches && t.matches("input, textarea")) return;
       e.preventDefault();

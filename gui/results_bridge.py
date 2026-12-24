@@ -29,6 +29,7 @@ from gui.orders_view import (
 from gui.web_page import THEME_MARKER, WEB_DIR, PageBridge, mount_page  # noqa: F401
 from shared.i18n import _
 from shopify_tool import self_check as sc
+from shopify_tool.short_skus import short_skus, unlisted_blockers
 
 # THEME_MARKER and WEB_DIR are re-exported: tests and tools import them here.
 PAGE = WEB_DIR / "results.html"
@@ -144,6 +145,14 @@ class ResultsBridge(PageBridge):
     undoAvailableChanged = Signal()
     viewsChanged = Signal()
     catalogChanged = Signal()
+    skusChanged = Signal()
+    exportPanelChanged = Signal()
+    # Python-facing: the export panel's controls.
+    exportCloseRequested = Signal()
+    exportTickRequested = Signal(str, int, bool)
+    exportWriteoffRequested = Signal(str)
+    exportLabelsRequested = Signal(bool)
+    exportRunRequested = Signal()
     # Python-facing: the side panel's Add product box and the saved views.
     catalogRequested = Signal()
     productAddRequested = Signal(str, str, int)
@@ -176,6 +185,8 @@ class ResultsBridge(PageBridge):
         self._focus_order: dict = {}
         self._views: list = []
         self._catalog: list = []
+        self._skus: dict = {}
+        self._export_panel: dict = {}
         self._note = ""
 
     def attach_note(self, note: str, show) -> None:
@@ -267,6 +278,18 @@ class ResultsBridge(PageBridge):
     # The stock file's products, read when the Add product box opens.
     catalog = Property("QVariantList", _get_catalog, notify=catalogChanged)
 
+    def _get_skus(self) -> dict:
+        return self._skus
+
+    # {"rows": [...]} for the Short SKUs tab; {} without stock numbers, no tab.
+    skus = Property("QVariantMap", _get_skus, notify=skusChanged)
+
+    def _get_export_panel(self) -> dict:
+        return self._export_panel
+
+    # gui/export_state.panel_payload, or {} while the panel is closed.
+    exportPanel = Property("QVariantMap", _get_export_panel, notify=exportPanelChanged)
+
     # --- in: JS -> Python --------------------------------------------------
 
     @Slot()
@@ -298,6 +321,26 @@ class ResultsBridge(PageBridge):
     @Slot()
     def openExport(self) -> None:
         self.exportRequested.emit()
+
+    @Slot()
+    def closeExport(self) -> None:
+        self.exportCloseRequested.emit()
+
+    @Slot(str, int, bool)
+    def setExportTick(self, kind, index, on) -> None:
+        self.exportTickRequested.emit(str(kind), int(index), bool(on))
+
+    @Slot(str)
+    def setExportWriteoff(self, mode) -> None:
+        self.exportWriteoffRequested.emit(str(mode))
+
+    @Slot(bool)
+    def setExportLabels(self, on) -> None:
+        self.exportLabelsRequested.emit(bool(on))
+
+    @Slot()
+    def runExport(self) -> None:
+        self.exportRunRequested.emit()
 
     @Slot()
     def openScreenMenu(self) -> None:
@@ -425,6 +468,8 @@ class ResultsBridge(PageBridge):
         """
         self._orders = order_payload(df)
         self._summary = results_summary(df)
+        rows = short_skus(df, self._orders)
+        self._skus = {} if rows is None else {"rows": rows, "unlisted": unlisted_blockers(df, self._orders)}
         if self._summary and checks is not None:
             self._summary["checks"] = checks_view(checks)
         extras = []
@@ -437,7 +482,13 @@ class ResultsBridge(PageBridge):
         self._analysed = df is not None and "Order_Number" in df.columns
         self.analysedChanged.emit()
         self.summaryChanged.emit()
+        # Before the orders: the page draws once, on ordersChanged.
+        self.skusChanged.emit()
         self.ordersChanged.emit()
+
+    def set_export_panel(self, payload: dict) -> None:
+        self._export_panel = payload
+        self.exportPanelChanged.emit()
 
     def set_export_enabled(self, enabled: bool) -> None:
         enabled = bool(enabled)

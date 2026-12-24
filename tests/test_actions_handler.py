@@ -390,16 +390,7 @@ def test_with_no_session_the_settings_window_gets_no_session_name(monkeypatch):
 
 
 def test_the_writeoff_bypass_is_gone():
-    import inspect
-
-    from gui.report_selection_dialog import GenerateReportsDialog
-
-    assert (
-        "writeoff_handler"
-        not in inspect.signature(GenerateReportsDialog.__init__).parameters
-    )
     assert not hasattr(ActionsHandler, "generate_writeoff_report")
-
 
 def _running_mw():
     return SimpleNamespace(

@@ -5,9 +5,10 @@ from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QFileDialog, QWidget
 
+from gui import export_state
 from gui.components import ConfirmDialog, ErrorBanner, show_error, toast
 from gui.components.commandbar import BarState
 from gui.selection_helper import order_number_mask
@@ -68,6 +69,11 @@ class ActionsHandler(QObject):
         # The report batch in flight; also the strong reference that keeps
         # its Worker's signals alive until it finishes.
         self._reports_worker = None
+        self._export = None  # the open export panel, export_state.ExportPanel
+        self._export_running = None  # the panel whose job is running
+        self._export_session = None  # the session that job writes into
+        self._export_keys = []  # the panel rows that job writes
+        self._close_after_reports = False  # the window was closed mid-export
         # Set by Cancel on the UI thread, read by the run at each step.
         self._cancel = threading.Event()
         self.analysis_progress.connect(self._on_analysis_progress)
@@ -584,6 +590,7 @@ class ActionsHandler(QObject):
             client_id (str, optional): The client to edit. Defaults to the
                 active client.
         """
+        self.close_export()  # its report configs are about to be edited
         client_id = client_id or self.mw.current_client_id
         if not client_id:
             self.log.warning("open_settings_window called with no client selected")
@@ -692,49 +699,27 @@ class ActionsHandler(QObject):
             )
         return stale
 
-    def open_generate_reports_dialog(self):
-        """Opens the multi-select dialog for generating packing lists and
-        stock exports in one pass."""
-        self.log.info("Opening Generate Reports dialog")
-
-        # Validate that analysis has been run
-        if self.mw.analysis_results_df is None or self.mw.analysis_results_df.empty:
-            self.log.warning(
-                "open_generate_reports_dialog called with no analysis data"
-            )
+    def open_export_panel(self):
+        """Opens the Results page's export panel, or closes the open one."""
+        if self._export is not None:
+            self.close_export()
             return
-
-        # Validate client and session
-        if not self.mw.current_client_id:
-            self.log.warning(
-                "open_generate_reports_dialog called with no client selected"
-            )
-            return
-
-        session_path = self.mw.session_path
-
-        if not session_path:
-            self.log.warning(
-                "open_generate_reports_dialog called with no active session"
-            )
+        df = self.mw.analysis_results_df
+        client_id, session_path = self.mw.current_client_id, self.mw.session_path
+        if df is None or df.empty or not client_id or not session_path:
+            self.log.warning("Export asked for with no client, session or analysis")
             return
 
         if self._refuse_stale_export():
             return
 
-        # FIX: Reload fresh config before opening dialog
+        # Read fresh: another PC may have changed the report configs.
         try:
-            fresh_config = self.mw.profile_manager.load_shopify_config(
-                self.mw.current_client_id
-            )
-
+            fresh_config = self.mw.profile_manager.load_shopify_config(client_id)
             if not fresh_config:
                 raise ProfileManagerError("Failed to load configuration")
-
-            # Update main window config
             self.mw.active_profile_config = fresh_config
             self.mw.push_tag_categories()
-
         except Exception:
             self.log.exception("Failed to load client configuration")
             show_error(self.mw, _("Reports couldn't be generated"), _("Details are in Logs."))
@@ -742,9 +727,7 @@ class ActionsHandler(QObject):
 
         packing_configs = fresh_config.get("packing_list_configs", [])
         stock_configs = fresh_config.get("stock_export_configs", [])
-
         if not packing_configs and not stock_configs:
-            client_id = self.mw.current_client_id
             toast(
                 self.mw,
                 _("No reports are set up for CLIENT_{client_id}.", client_id=client_id),
@@ -754,35 +737,115 @@ class ActionsHandler(QObject):
             )
             return
 
-        from gui.report_selection_dialog import GenerateReportsDialog
+        self._export = export_state.ExportPanel(
+            client_id=client_id,
+            session_path=session_path,
+            lists=packing_configs,
+            stock=stock_configs,
+            writeoff=fresh_config.get("last_writeoff_mode", "off"),
+            labels=bool(fresh_config.get("export_labels", False)),
+            **self._files_in_session(session_path, packing_configs, stock_configs),
+        )
+        self.mw.main_tabs.setCurrentIndex(1)
+        self.refresh_export()
 
-        analysis_df = self.mw.analysis_results_df
-        dialog = GenerateReportsDialog(
-            packing_configs,
-            stock_configs,
-            analysis_df,
-            self._apply_filters,
-            parent=self.mw,
-            writeoff_mode=fresh_config.get("last_writeoff_mode", "off"),
+    def _files_in_session(self, session_path, lists, stock) -> dict:
+        """What the panel needs to know about files already written."""
+        made, withdrawn = export_state.files_made(session_path, lists, stock)
+        try:
+            info = self.mw.session_manager.get_session_info(str(session_path))
+            recorded = {
+                **report_jobs.recorded_fingerprints(info),
+                **report_jobs.recorded_stock_fingerprints(info),
+            }
+        except Exception:
+            self.log.exception("Could not read the packing list fingerprints")
+            recorded = {}
+        recorded.update(getattr(self.mw, "_list_fingerprints", None) or {})
+        return {"made": made, "withdrawn": withdrawn, "recorded": recorded}
+
+    def refresh_export(self) -> None:
+        """Redraw the panel from the frame on screen; close it on another session."""
+        panel = self._export
+        if panel is None:
+            return
+        df = self.mw.analysis_results_df
+        if (
+            df is None
+            or df.empty
+            or self.mw.current_client_id != panel.client_id
+            or self.mw.session_path != panel.session_path
+        ):
+            self.close_export()
+            return
+        self.mw.results_bridge.set_export_panel(
+            export_state.panel_payload(panel, df, self._export_busy())
         )
 
-        dialog.reportsSelected.connect(
-            lambda batch: self._generate_reports(batch, session_path)
-        )
-        dialog.exec()
+    def reports_running(self) -> bool:
+        return self._reports_worker is not None
 
-    def _generate_reports(self, batch, session_path):
-        """Generate every report the dialog emitted, on a Worker.
+    def close_when_written(self) -> None:
+        self._close_after_reports = True
+        self._results_toast(_("Still writing files. The app closes when they're done."))
+
+    def _export_busy(self) -> bool:
+        """A report job or an analysis run: either way the files must wait."""
+        return self._reports_worker is not None or bool(getattr(self.mw, "_analysis_running", False))
+
+    def close_export(self) -> None:
+        if self._export is None:
+            return
+        self._export = None
+        self.mw.results_bridge.set_export_panel({})
+
+    def set_export_tick(self, kind: str, index: int, on: bool) -> None:
+        if self._export is None:
+            return
+        if on:
+            self._export.ticked.add((kind, index))
+        else:
+            self._export.ticked.discard((kind, index))
+        self.refresh_export()
+
+    def set_export_writeoff(self, mode: str) -> None:
+        if self._export is not None and mode in export_state.WRITEOFF_MODES:
+            self._export.writeoff = mode
+            self.refresh_export()
+
+    def set_export_labels(self, on: bool) -> None:
+        if self._export is not None:
+            self._export.labels = on
+            self.refresh_export()
+
+    def run_export(self) -> None:
+        """Export what is ticked."""
+        panel = self._export
+        if panel is None or self._export_busy():
+            return
+        batch = panel.batch()
+        if not batch:
+            return
+        self._remember_setting("export_labels", panel.labels, False)
+        labels = panel.labels and any(c["report_type"] == export_state.LISTS for c in batch)
+        # In batch order, so each outcome can be matched to its row.
+        self._export_keys = [
+            key for key in sorted(panel.ticked, key=lambda k: (k[0] != export_state.LISTS, k[1]))
+        ]
+        self._generate_reports(batch, panel.session_path, with_labels=labels)
+
+    def _generate_reports(self, batch, session_path, with_labels=False):
+        """Generate every report of the batch, on a Worker.
 
         One report failing must not cost the user the others -- that is the
         whole point of generating them in one pass. The files are written
         from a snapshot taken here, so an edit made while they generate
         never reaches them half-way (AUDIT-09-O2).
         """
-        # Again here: another PC may have held an order while the dialog was open.
+        # Again here: another PC may have held an order while the panel was open.
         if self._refuse_stale_export():
             return
-        if self._reports_worker is not None:
+        if self._export_busy():
             self._results_toast(_("Reports are still being generated"))
             return
 
@@ -791,32 +854,76 @@ class ActionsHandler(QObject):
         for report_config in batch:
             self._log_report_start(report_config)
         # Looked up now, not imported by name, so a test can replace it.
-        worker = Worker(report_jobs.generate_reports, batch, session_path, *self._report_snapshot(batch))
-        worker.signals.result.connect(self._on_reports_generated)
-        worker.signals.error.connect(self.on_task_error)
+        job = export_state.export_with_labels if with_labels else report_jobs.generate_reports
+        worker = Worker(job, batch, session_path, *self._report_snapshot(batch))
+        worker.signals.result.connect(self._on_export_done)
+        worker.signals.error.connect(self._on_reports_error)
         worker.signals.finished.connect(self._on_reports_finished)
         self._reports_worker = worker
+        self._export_running = self._export
+        self._export_session = session_path
+        if self._export is not None:
+            self._export.results = []
         self.mw.threadpool.start(worker)
+        self.refresh_export()
 
-    def _remember_writeoff_mode(self, batch) -> None:
-        """Keep the client's packaging write-off choice for the next dialog (AUDIT-10-2).
+    def _on_export_done(self, result) -> None:
+        """A finished job, on the GUI thread: into the panel that started it, or toasts."""
+        outcomes, labels = result if isinstance(result, tuple) else (result, {})
+        # A failure must be read, so the window then stays open.
+        if any(o.failed for o in outcomes) or any("error" in made for made in labels.values()):
+            self._close_after_reports = False
+        panel = self._export
+        in_panel = panel is not None and panel is self._export_running
+        if in_panel:
+            panel.results = export_state.result_rows(outcomes, labels)
+            # What was written is unticked; what failed stays ticked for another try.
+            for key, outcome in zip(self._export_keys, outcomes):
+                if not outcome.failed:
+                    panel.ticked.discard(key)
+            for name, value in self._files_in_session(panel.session_path, panel.lists, panel.stock).items():
+                setattr(panel, name, value)
+            panel.recorded.update(
+                {
+                    (
+                        report_jobs.stock_key(o.output_file)
+                        if o.report_type == export_state.STOCK
+                        else Path(o.output_file).stem
+                    ): o.fingerprint
+                    for o in outcomes
+                    if o.fingerprint
+                }
+            )
+        # Quiet only while the panel is in front of the operator.
+        quiet = in_panel and self.mw.main_tabs.currentIndex() == 1
+        # The job can outlast its session: what it wrote says nothing about another one.
+        same = str(self.mw.session_path) == str(self._export_session)
+        self._on_reports_generated(outcomes, quiet=quiet, record=same)
+        if same:
+            # An edit made while the files were written found no fingerprint to compare.
+            self.mw._withdraw_out_of_date_lists()
+
+    def _remember_setting(self, key: str, value, default) -> None:
+        """Keep one of the panel's choices for the client's next export.
 
         Saved without a backup: it is not a Settings change, and backups are kept for those.
         """
-        modes = {c.get("writeoff_mode") for c in batch if c.get("report_type") == "stock_exports"}
-        modes.discard(None)
         client_id = self.mw.current_client_id
-        if len(modes) != 1 or not client_id:
-            return
-        (mode,) = modes
-        if (self.mw.active_profile_config or {}).get("last_writeoff_mode", "off") == mode:
+        if not client_id or (self.mw.active_profile_config or {}).get(key, default) == value:
             return
         try:
             self.mw.active_profile_config = self.mw.profile_manager.update_shopify_config(
-                client_id, lambda config: config.update(last_writeoff_mode=mode), backup=False
+                client_id, lambda config: config.update({key: value}), backup=False
             )
         except Exception:
-            self.log.exception("Could not save the packaging write-off choice")
+            self.log.exception("Could not save the export choice %s", key)
+
+    def _remember_writeoff_mode(self, batch) -> None:
+        """Keep the client's packaging write-off choice (AUDIT-10-2)."""
+        modes = {c.get("writeoff_mode") for c in batch if c.get("report_type") == "stock_exports"}
+        modes.discard(None)
+        if len(modes) == 1:
+            self._remember_setting("last_writeoff_mode", modes.pop(), "off")
 
     def _report_snapshot(self, batch) -> tuple:
         """(frame, tag categories, session id, session manager), taken on the GUI thread."""
@@ -834,14 +941,20 @@ class ActionsHandler(QObject):
         self.log.info(f"Generating {report_config.get('report_type')}: {report_name}")
         self.mw.log_activity("Report", f"Generating report: {report_name}")
 
-    def _on_reports_generated(self, outcomes) -> None:
-        """Announce a batch's results, on the GUI thread."""
+    def _on_reports_generated(self, outcomes, quiet=False, record=True) -> None:
+        """Announce a batch's results, on the GUI thread.
+
+        `quiet` when the export panel lists them itself: no toasts or dialogs.
+        """
         wrote_packing_list = False
         for outcome in outcomes:
             if outcome.failed:
+                if quiet:
+                    continue
                 detail = (
                     _(
-                        "{file} is open in another program. Close it, then generate again.",
+                        "Couldn't write {file}. Close it if it is open, check you can reach the folder, "
+                        "then generate again.",
                         file=outcome.locked_file,
                     )
                     if outcome.locked_file
@@ -852,7 +965,9 @@ class ActionsHandler(QObject):
                 )
                 continue
             # Reports are generated from Results, where the toast lives (ADR 0007).
-            if outcome.removed_empty:
+            if quiet:
+                pass
+            elif outcome.removed_empty:
                 self._results_toast(
                     _(
                         "No orders matched {name}; its old files were removed",
@@ -867,7 +982,7 @@ class ActionsHandler(QObject):
             self.mw.log_activity("Report", f"Generated: {outcome.name}")
             wrote_packing_list |= outcome.report_type == "packing_lists"
             # What the list was written from, so an edit can tell it is out of date (AUDIT-10-4).
-            fingerprints = getattr(self.mw, "_list_fingerprints", None)
+            fingerprints = getattr(self.mw, "_list_fingerprints", None) if record else None
             if fingerprints is not None and outcome.report_type == "packing_lists" and outcome.output_file:
                 stem = Path(outcome.output_file).stem
                 if outcome.removed_empty:
@@ -883,15 +998,23 @@ class ActionsHandler(QObject):
         ):
             self.mw.session_browser.mark_dirty()
 
+    def _on_reports_error(self, error) -> None:
+        self._close_after_reports = False
+        self.on_task_error(error)
+
     def _on_reports_finished(self) -> None:
         self._reports_worker = None
+        self._export_running = None
+        self.refresh_export()
+        if self._close_after_reports:
+            self._close_after_reports = False
+            QTimer.singleShot(0, self.mw.close)
 
     def _apply_filters(self, df, filters):
         """Apply a report config's filters to a DataFrame.
 
-        Kept as a method because report_selection_dialog receives it as
-        apply_filters_fn. The logic lives in shopify_tool.report_filters so
-        the preview, the JSON and both file writers cannot drift apart --
+        The logic lives in shopify_tool.report_filters so
+        the panel's counts, the JSON and both file writers cannot drift apart --
         they used to, and the preview could report a different number of
         orders than the file contained.
 

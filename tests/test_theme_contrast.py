@@ -57,8 +57,7 @@ def test_the_sync_brought_the_fourth_plane_with_it():
 
 
 def test_the_hover_aliases_carry_an_aa_safe_fill():
-    """Two gui/*.py files still read button_hover_light/dark by name
-    (theme_manager, report_selection_dialog -- frozen until 8.3).
+    """gui/theme_manager.py still reads button_hover_light/dark by name.
     Whatever they resolve to has to carry white text, because that is
     what QPushButton paints on them."""
     for theme in (LIGHT_THEME, DARK_THEME):
