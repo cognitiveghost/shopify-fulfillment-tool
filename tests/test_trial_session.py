@@ -2,6 +2,7 @@
 
 import hashlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QApplication
@@ -352,3 +353,27 @@ def test_saved_views_and_column_layout_are_not_written(win, qtbot, files, monkey
     qtbot.wait(800)
     win.threadpool.waitForDone(5000)
     assert writes == []
+
+
+def test_opening_a_found_order_asks_and_ends_the_test(win, qtbot, server, files, monkeypatch):
+    path = str(next((server / "Sessions" / "CLIENT_A").glob("20*")))
+    hit = SimpleNamespace(order="#1001", session=SimpleNamespace(client_id="A", path=path))
+    load(win, qtbot, *files)
+    win.trial.set_stock("A-1", "5")
+
+    win.command_bar.find_button.click()
+    assert win._find_dialog is not None
+    win._find_dialog.reject()
+
+    answers = [False, True]
+    asked = []
+    monkeypatch.setattr(
+        "gui.components.ConfirmDialog.ask", lambda *a, **k: asked.append(k["title"]) or answers.pop(0)
+    )
+    win.open_found_order(hit)
+    assert win.in_test and win.session_path is None
+
+    win.open_found_order(hit)
+    qtbot.waitUntil(lambda: win._session_job is None and str(win.session_path) == path, timeout=10000)
+    assert not win.in_test
+    assert asked == ["Close this test?"] * 2
