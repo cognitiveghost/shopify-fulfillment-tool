@@ -2147,6 +2147,7 @@ class ActionsHandler(QObject):
             undoable=True,
         )
 
+    @_off_in_test
     def handle_multi_session_stock_export(self, session_paths: list):
         """Export combined stock summary from multiple sessions.
 

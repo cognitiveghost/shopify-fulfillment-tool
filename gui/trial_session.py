@@ -56,6 +56,8 @@ class TrialSession(QObject):
         mw._reset_session_state()
         mw.session_path = None
         self.active = True
+        self._read_only(True)
+        self._columns = mw.results_bridge.columns
         mw.update_session_info_label()
         mw.command_bar.set_state(BarState.NO_SESSION)
         mw.ui_manager.update_session_chips()
@@ -67,15 +69,7 @@ class TrialSession(QObject):
         """True when the test may end: no number typed, or the loss is accepted."""
         if not self.typed:
             return True
-        if not ConfirmDialog.ask(
-            self.mw,
-            title=_("Close this test?"),
-            body=_("Its numbers are not kept."),
-            verb=_("Close test"),
-        ):
-            return False
-        self.typed = {}  # asked once
-        return True
+        return ConfirmDialog.ask(self.mw, title=_("Close this test?"), body=_("Its numbers are not kept."), verb=_("Close test"))
 
     def close(self) -> None:
         """The banner's Close test."""
@@ -90,8 +84,15 @@ class TrialSession(QObject):
         self.active = False
         self._generation += 1
         self._clear()
+        self._read_only(False)
+        # A layout made in a test is not this client's.
+        self.mw.results_bridge.set_column_settings(self._columns)
         self.mw.ui_manager.show_test(False)
         self.mw.results_bridge.set_trial({})
+
+    def _read_only(self, on: bool) -> None:
+        self.mw.session_manager.read_only = on
+        self.mw.profile_manager.read_only = on
 
     # --- the files ---------------------------------------------------------
 
@@ -196,6 +197,8 @@ class TrialSession(QObject):
     def _ran(self, payload) -> None:
         result, lots = payload
         self.busy, self.ran = "", True
+        # A rule can add a SKU only these numbers bring out.
+        self.rows = trial_run.stock_rows(self.inputs, result.final_df)
         self.changes = (
             {}
             if self.inputs.source == trial_run.NONE

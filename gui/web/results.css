@@ -653,4 +653,4 @@
 .in-test #pane .pane-actions,
 .in-test #pane .line-menu-button,
 .in-test #pane .pane-tags,
-.in-test #pane .pane-add { display: none; }
+.in-test #pane #pane-add-product { display: none; }

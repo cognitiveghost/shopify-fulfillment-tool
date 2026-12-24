@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from gui.components import toast
 from gui.components.commandbar import BarState, CommandBar
 from gui.components.error_banner import ErrorBanner, show_error
 from gui.components.sidebar import Sidebar
@@ -471,6 +472,9 @@ class UIManager:
         Everything about it is imported here: if the browser part fails, the
         rest of the app carries on.
         """
+        if self.mw.in_test:
+            toast(self.mw, _("That is off in a test. Close the test first."), role="info")
+            return
         client_id = self.mw.current_client_id
         if not client_id:
             return
@@ -529,6 +533,9 @@ class UIManager:
         Re-checks afterwards: this dialog is the only way back from a
         degraded launch, so the shell has to hear about a success.
         """
+        if self.mw.in_test:
+            toast(self.mw, _("That is off in a test. Close the test first."), role="info")
+            return
         ConnectionSettingsDialog(
             self.mw, "ShopifyTool", "FULFILLMENT_SERVER_PATH", PROD_SERVER_PATH
         ).exec()

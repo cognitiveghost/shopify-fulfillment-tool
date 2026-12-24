@@ -142,6 +142,8 @@ class SessionManager:
             profile_manager: ProfileManager instance for accessing file server paths
         """
         self.profile_manager = profile_manager
+        # A test session is open: listing sessions must write nothing.
+        self.read_only = False
 
         logger.info("SessionManager initialized")
 
@@ -328,6 +330,14 @@ class SessionManager:
 
         if not client_sessions_dir.exists():
             return []
+
+        if self.read_only:
+            sessions = [
+                s for s in self.peek_client_sessions(client_id)
+                if not status_filter or s.get("status") == status_filter
+            ]
+            sessions.sort(key=lambda x: x.get("created_at", ""), reverse=True)
+            return sessions
 
         entries = self._read_index(client_sessions_dir)
         try:

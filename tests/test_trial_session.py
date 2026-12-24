@@ -116,6 +116,25 @@ def test_a_whole_test_session_leaves_the_server_as_it_was(win, qtbot, server, fi
     assert not win.generate_reports_button_tab2.isEnabled()
     assert win.session_path is None
 
+    # The other pages of the app, after Packer touched a session.
+    import os
+
+    touched = next((server / "Sessions" / "CLIENT_A").glob("20*"))
+    os.utime(touched, (1, 1))
+    before = snapshot(server)
+    browser = win.session_browser
+    browser.refresh_sessions()
+    win.today_page.refresh()
+    win.open_find_order()
+    qtbot.wait(1500)
+    win._find_dialog.reject()
+    win.session_manager.list_client_sessions("A")
+    browser._set_status([touched.name], "archived")
+    browser._set_comment([touched.name], "x")
+    actions.handle_multi_session_stock_export([str(touched), str(touched)])
+    win.threadpool.waitForDone(5000)
+    qtbot.wait(500)
+
     monkeypatch.setattr("gui.components.ConfirmDialog.ask", lambda *a, **k: True)
     win.trial.close()
     win.threadpool.waitForDone(5000)
@@ -123,6 +142,7 @@ def test_a_whole_test_session_leaves_the_server_as_it_was(win, qtbot, server, fi
     assert not win.in_test
     assert win.analysis_results_df is None
     assert snapshot(server) == before
+    assert not win.session_manager.read_only and not win.profile_manager.read_only
 
 
 def test_unchanged_stock_gives_what_a_real_run_gives(win, qtbot, files):
@@ -289,3 +309,20 @@ def test_new_content_under_the_same_path_is_read_again(win, qtbot, files):
     win.file_handler.load_file("stock", str(files[1]))
     qtbot.waitUntil(lambda: win.trial.inputs is not None and not win.trial.busy, timeout=15000)
     assert {r["sku"]: r["stock"] for r in win.trial.rows}["A-1"] == 9
+
+
+def test_a_sku_a_rule_adds_once_orders_are_ready_has_a_field(win, qtbot, files):
+    def rule(config):
+        config["rules"] = [{
+            "name": "gift", "match": "ALL",
+            "conditions": [{"field": "Order_Fulfillment_Status", "operator": "equals", "value": "Fulfillable"}],
+            "actions": [{"type": "ADD_PRODUCT", "sku": "GIFT", "quantity": 1}],
+        }]
+
+    win.profile_manager.update_shopify_config("A", rule)
+    win.load_client_config("A")
+    load(win, qtbot, files[0])
+    assert "GIFT" in {r["sku"] for r in win.trial.rows}
+    win.trial.enough()
+    run(win, qtbot)
+    assert ready(win) == {"#1001", "#1002", "#1003"}

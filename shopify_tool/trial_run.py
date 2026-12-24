@@ -34,6 +34,7 @@ class Inputs:
     history_df: pd.DataFrame
     source: str  # FILE, MEMORY or NONE: where the unchanged stock numbers come from
     baseline: core.AnalysisResult | None = None
+    ample: core.AnalysisResult | None = None  # every SKU in plenty
 
 
 def load(orders_path, stock_path, client_id, profile_manager, session_manager) -> Inputs:
@@ -67,38 +68,58 @@ def load(orders_path, stock_path, client_id, profile_manager, session_manager) -
         logger.exception("Could not read packed orders; repeats use analysis history only")
     inputs = Inputs(orders_df, stock_df, config, history, source)
     inputs.baseline = run(inputs, {})
+    # A rule can add a line only once an order is Ready: run again with plenty
+    # of everything, so the table has a field for it.
+    inputs.ample = run(inputs, {row["sku"]: 10**9 for row in stock_rows(inputs)})
     return inputs
 
 
-def stock_rows(inputs: Inputs) -> list[dict]:
+def stock_rows(inputs: Inputs, latest: pd.DataFrame | None = None) -> list[dict]:
     """One row per SKU the analysis checks: ordered, and the unchanged stock.
 
+    `latest` is the last run's frame; a SKU only it has gets a row too.
     `stock` is None for a SKU the stock file (or memory) does not list. Short
     ones come first, the shortest at the top.
     """
-    df = inputs.baseline.final_df
-    rows = df[stock_ledger.sku_lines(df)]
-    sku = rows["SKU"]
-    quantity = pd.to_numeric(rows["Quantity"], errors="coerce")
-    quantity = quantity.where(~stock_ledger.invalid_quantity(quantity), 0)
-    ordered = quantity.groupby(sku).sum()
-    listed = rows["Final_Stock"].notna().groupby(sku).any()
-    opening = pd.to_numeric(rows.groupby(sku)["Stock"].first(), errors="coerce").fillna(0)
-    names = _names(rows, sku)
+    results = [inputs.baseline, inputs.ample]
+    frames = [r.final_df for r in results if r is not None]
+    if latest is not None:
+        frames.append(latest)
+    ordered, names = {}, {}
+    for df in frames:
+        rows = df[stock_ledger.sku_lines(df)]
+        quantity = pd.to_numeric(rows["Quantity"], errors="coerce")
+        quantity = quantity.where(~stock_ledger.invalid_quantity(quantity), 0)
+        for sku, total in quantity.groupby(rows["SKU"]).sum().items():
+            ordered[sku] = max(total, ordered.get(sku, 0))
+        names = {**_names(rows, rows["SKU"]), **names}
+    stock = _opening(inputs)
     out = [
         {
-            "sku": str(name),
-            "product": names.get(name, ""),
-            "ordered": _number(ordered[name]),
-            "stock": _number(opening[name]) if inputs.source != NONE and listed[name] else None,
+            "sku": str(sku),
+            "product": names.get(sku, ""),
+            "ordered": _number(total),
+            "stock": _number(stock[sku]) if sku in stock else None,
         }
-        for name in ordered.index
+        for sku, total in ordered.items()
     ]
 
     def short(row):
         return row["ordered"] - row["stock"] if row["stock"] is not None else row["ordered"]
 
     return sorted(out, key=lambda row: (-max(0, short(row)), row["sku"]))
+
+
+def _opening(inputs: Inputs) -> dict:
+    """{SKU: total} of the unchanged stock; a SKU it does not list is not here."""
+    if inputs.source == NONE:
+        return {}
+    stock = analysis.stock_with_internal_columns(
+        inputs.stock_df, inputs.config.get("column_mappings", {})
+    )
+    stock = stock[stock["SKU"].notna()]
+    totals = pd.to_numeric(stock["Stock"], errors="coerce").fillna(0)
+    return totals.groupby(stock["SKU"].map(normalize_sku)).sum().to_dict()
 
 
 def _number(value):
