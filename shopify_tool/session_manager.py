@@ -142,9 +142,13 @@ class SessionManager:
             profile_manager: ProfileManager instance for accessing file server paths
         """
         self.profile_manager = profile_manager
-        self.sessions_root = profile_manager.get_sessions_root()
 
         logger.info("SessionManager initialized")
+
+    @property
+    def sessions_root(self) -> Path:
+        """Read each time: the server path can change under a live object."""
+        return self.profile_manager.get_sessions_root()
 
     def create_session(self, client_id: str) -> str:
         """Create a new session for a client.
