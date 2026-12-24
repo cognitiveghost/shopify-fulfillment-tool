@@ -127,6 +127,20 @@ Click ⋯, then **Client sites…**. The window shows Shopify, PostOne and DPD f
 3. If a site refuses to sign in here, click **Open in normal browser**.
 4. To remove this client's sign-ins from this PC, click **Sign out**.
 
+#### Test session: try other stock numbers
+
+Use it to check an orders file, or to see what more stock would free. Choose a client, click **▾** beside **New session**, then **Test session**.
+
+1. Load the orders file. The stock file is optional.
+2. In **Stock in test**, type the numbers to try. **Enough for all orders** raises every short SKU; **Back to the stock file** undoes what you typed.
+3. Click **Run test**.
+
+A yellow bar says a test is open. **Changed** lists the orders that became Ready or Blocked compared with the stock file. Change numbers beside the table and click **Run again**.
+
+A test stays on this PC: nothing goes to history, stock memory, statistics or Packer. Export, labels, order changes, tags and undo are off. **Close test** ends it; its numbers are not kept, and a test cannot be turned into a session. To do the work for real, load the files in a new session.
+
+A SKU that is not in the stock file blocks its orders until you type a number for it.
+
 ### 7. Make the packing lists and stock exports
 
 1. On the **Results** tab, click **Export**. The export panel opens on the right. Every packing list and stock export not made yet in this session is ticked; one already made is marked and left unticked. Each shows how many orders it holds, with its filter under its name.

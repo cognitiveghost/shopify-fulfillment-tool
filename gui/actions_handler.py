@@ -1,3 +1,4 @@
+import functools
 import logging
 import os
 import threading
@@ -27,6 +28,21 @@ from shopify_tool.csv_utils import AUTO_DELIMITER, normalize_sku, resolve_delimi
 from shopify_tool.profile_manager import ProfileManagerError
 from shopify_tool.session_lifecycle import is_fully_packed
 from shopify_tool.session_manager import SessionManagerError
+
+
+def _off_in_test(method):
+    """A test session writes nothing: reaching this is a bug, or a click that
+    got past a disabled control."""
+
+    @functools.wraps(method)
+    def guarded(self, *args, **kwargs):
+        if getattr(self.mw, "in_test", False) is True:
+            self.log.error(f"{method.__name__} refused: a test session is open")
+            toast(self.mw, _("That is off in a test. Close the test first."), role="info")
+            return None
+        return method(self, *args, **kwargs)
+
+    return guarded
 
 
 class ActionsHandler(QObject):
@@ -498,6 +514,7 @@ class ActionsHandler(QObject):
             warnings.insert(0, banner.what_to_do())
         show_error(self.mw, headline, "\n".join(warnings))
 
+    @_off_in_test
     def _record_analysis_stats_async(
         self, orders_count, items_count, fulfillable_orders
     ):
@@ -579,6 +596,7 @@ class ActionsHandler(QObject):
         self.log.error("An unexpected error occurred in a background task", exc_info=value)
         show_error(self.mw, _("A background task failed"), _("Details are in Logs."))
 
+    @_off_in_test
     def open_settings_window(
         self, page: str | None = None, client_id: str | None = None
     ):
@@ -699,6 +717,7 @@ class ActionsHandler(QObject):
             )
         return stale
 
+    @_off_in_test
     def open_export_panel(self):
         """Opens the Results page's export panel, or closes the open one."""
         if self._export is not None:
@@ -834,6 +853,7 @@ class ActionsHandler(QObject):
         ]
         self._generate_reports(batch, panel.session_path, with_labels=labels)
 
+    @_off_in_test
     def _generate_reports(self, batch, session_path, with_labels=False):
         """Generate every report of the batch, on a Worker.
 
@@ -1048,6 +1068,7 @@ class ActionsHandler(QObject):
             report_jobs.generate_reports(batch, session_path, *self._report_snapshot(batch))
         )
 
+    @_off_in_test
     def toggle_fulfillment_status_for_order(self, order_number):
         """Toggles the fulfillment status of all items in a given order.
 
@@ -1147,6 +1168,7 @@ class ActionsHandler(QObject):
         if bridge is not None:
             bridge.raise_toast(text, undoable=undoable)
 
+    @_off_in_test
     def set_order_fulfillable(self, order_number, fulfillable: bool):
         """The pane's Hold / Mark fulfillable. A no-op when already so, so a
         page that is one push behind cannot flip an order the wrong way."""
@@ -1161,6 +1183,7 @@ class ActionsHandler(QObject):
         if already != bool(fulfillable):
             self.toggle_fulfillment_status_for_order(order_number)
 
+    @_off_in_test
     def remove_line(self, order_number, line_index: int, sku):
         """The pane's Remove this line: the order's `line_index`-th line, in
         frame order, only while it still carries `sku`."""
@@ -1188,6 +1211,7 @@ class ActionsHandler(QObject):
             return None
         return label
 
+    @_off_in_test
     def change_line_quantity(self, order_number, line_index: int, sku, quantity):
         """The pane's Change quantity (spec 2026-09-28 §4.5): the order's
         `line_index`-th line, in frame order, only while it still carries
@@ -1265,6 +1289,7 @@ class ActionsHandler(QObject):
     def remove_internal_tag(self, order_number, tag):
         self._change_internal_tag(order_number, tag, adding=False)
 
+    @_off_in_test
     def _change_internal_tag(self, order_number, tag, adding: bool):
         """Restored from Bundle 12's deleted MainWindow._apply_tag_operation."""
         from shopify_tool.tag_manager import add_tag, has_tag, parse_tags, remove_tag
@@ -1339,6 +1364,7 @@ class ActionsHandler(QObject):
                         return str(name)
         return tag.upper()
 
+    @_off_in_test
     def remove_item_from_order(
         self, order_number, sku, row_position, row_snapshot=None
     ):
@@ -1419,6 +1445,7 @@ class ActionsHandler(QObject):
             shown = _("Removed item {sku} from order {order_number}.", sku=sku, order_number=order_number)
         self._results_toast(shown, undoable=True)
 
+    @_off_in_test
     def remove_entire_order(self, order_number):
         """Removes all rows associated with a given order number.
 
@@ -1565,6 +1592,7 @@ class ActionsHandler(QObject):
 
         return stock_df, live_stock
 
+    @_off_in_test
     def send_add_catalog(self):
         """The products the Add product box searches: the stock file's, with what's left."""
         found = self._stock_for_add()
@@ -1583,6 +1611,7 @@ class ActionsHandler(QObject):
             )
         self.mw.results_bridge.set_catalog(list(catalog.values()))
 
+    @_off_in_test
     def add_product(self, order_number, sku, quantity):
         """The side panel's Add. A SKU missing from the stock file was confirmed there."""
         sku = str(sku).strip()
@@ -1815,6 +1844,7 @@ class ActionsHandler(QObject):
     # BULK OPERATIONS
     # ============================================================================
 
+    @_off_in_test
     def bulk_change_status(self, order_numbers, is_fulfillable: bool):
         """Change fulfillment status for the given orders."""
         self._set_selection(order_numbers)
@@ -1896,6 +1926,7 @@ class ActionsHandler(QObject):
             )
         self._results_toast(text, undoable=True)
 
+    @_off_in_test
     def bulk_add_tag(self, order_numbers, tag):
         """Add an internal tag to the given orders, skipping ones that already carry it."""
         from shopify_tool.tag_manager import add_tag, parse_tags
@@ -1955,6 +1986,7 @@ class ActionsHandler(QObject):
             undoable=True,
         )
 
+    @_off_in_test
     def bulk_remove_tag(self, order_numbers, tag):
         """Remove an internal tag from the given orders."""
         from shopify_tool.tag_manager import remove_tag
@@ -2006,6 +2038,7 @@ class ActionsHandler(QObject):
             undoable=True,
         )
 
+    @_off_in_test
     def bulk_remove_sku_from_orders(self, order_numbers, sku):
         """Remove one SKU's lines from the given orders, keeping the orders."""
         self._set_selection(order_numbers)
@@ -2050,6 +2083,7 @@ class ActionsHandler(QObject):
             undoable=True,
         )
 
+    @_off_in_test
     def bulk_remove_orders_with_sku(self, order_numbers, sku):
         """Remove whole orders that contain a SKU, not just its lines."""
         self._set_selection(order_numbers)
@@ -2104,6 +2138,7 @@ class ActionsHandler(QObject):
             undoable=True,
         )
 
+    @_off_in_test
     def bulk_delete_orders(self, order_numbers):
         """Exclude the given orders from the run. The page's popover has already said what will change."""
         self._set_selection(order_numbers)
@@ -2141,6 +2176,7 @@ class ActionsHandler(QObject):
             undoable=True,
         )
 
+    @_off_in_test
     def handle_multi_session_stock_export(self, session_paths: list):
         """Export combined stock summary from multiple sessions.
 
@@ -2223,6 +2259,7 @@ class ActionsHandler(QObject):
                 _("Details are in Logs."),
             )
 
+    @_off_in_test
     def bulk_export_selection(self, order_numbers, format_type: str):
         """Export the given orders' rows to a file the user names."""
 

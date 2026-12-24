@@ -112,7 +112,7 @@ class FileHandler:
         read with the client's delimiter setting: Auto detects it per file,
         an override is used as is.
         """
-        if not self.mw.session_path:
+        if not (self.mw.session_path or getattr(self.mw, "in_test", False) is True):
             self.log.warning(f"load_file({kind!r}) called with no session open")
             return
         if os.path.isdir(path):
@@ -379,6 +379,8 @@ class FileHandler:
 
     def _earlier_orders_hashes(self) -> set:
         """The orders hashes this client's other sessions recorded."""
+        if getattr(self.mw, "in_test", False) is True:
+            return set()  # "already loaded" is about sessions, and a test is none
         try:
             return self.mw.session_manager.recorded_orders_hashes(
                 self.mw.current_client_id, except_session=Path(self.mw.session_path).name
@@ -435,7 +437,7 @@ class FileHandler:
         Split from select_folder so a dropped folder takes the same route as
         a picked one. Every way this can fail ends in the slot's card.
         """
-        if not self.mw.session_path:
+        if not (self.mw.session_path or getattr(self.mw, "in_test", False) is True):
             self.log.warning(f"load_folder({file_type!r}) called with no session open")
             return
         self.log.info(f"{file_type} folder selected: {folder_path}")

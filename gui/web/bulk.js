@@ -25,9 +25,10 @@ function theseOrders(n) {
 
 function renderSelectionBar() {
   const n = state.selected.size;
-  els.selectionBar.hidden = n === 0;
-  els.results.classList.toggle("selecting", n > 0);
-  if (n === 0) {
+  const off = n === 0 || inTest(); // nothing in a test can be changed
+  els.selectionBar.hidden = off;
+  els.results.classList.toggle("selecting", !off);
+  if (off) {
     closeSelectionMenu();
     closeBulkPopover();
     return;

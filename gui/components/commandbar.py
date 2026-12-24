@@ -334,6 +334,7 @@ class CommandBar(QWidget):
     archivedClientsRequested = Signal()
     refreshRequested = Signal()
     newSessionRequested = Signal()
+    testSessionRequested = Signal()
     sessionChosen = Signal(str)
     browseAllRequested = Signal()
     findOrderRequested = Signal()
@@ -396,6 +397,19 @@ class CommandBar(QWidget):
         )
         layout.addWidget(self.new_session_button)
 
+        # The other kind of session, beside the usual one.
+        self.new_menu_button = QToolButton(self)
+        self.new_menu_button.setAutoRaise(True)
+        self.new_menu_button.setPopupMode(QToolButton.InstantPopup)
+        self.new_menu_button.setText("▾")
+        self.new_menu_button.setToolTip(_("Other ways to start"))
+        self.new_menu_button.setAccessibleName(_("Other ways to start"))
+        self.new_menu = QMenu(self.new_menu_button)
+        self.test_action = self.new_menu.addAction(_("Test session"))
+        self.test_action.triggered.connect(self.testSessionRequested.emit)
+        self.new_menu_button.setMenu(self.new_menu)
+        layout.addWidget(self.new_menu_button)
+
         # The route back to yesterday's work. Always reads "Open recent": the
         # open session's name is the chip beside it, or the page's own head.
         self.session_button = QToolButton(self)
@@ -421,6 +435,14 @@ class CommandBar(QWidget):
         self.meta_label = QLabel("", self)
         self.meta_label.hide()
         layout.addWidget(self.meta_label)
+
+        # A test session is no session: its own badge, never the chip.
+        self.test_badge = QLabel(_("Test"), self)
+        self.test_badge.hide()
+        layout.addWidget(self.test_badge)
+        self.test_name = QLabel("", self)
+        self.test_name.hide()
+        layout.addWidget(self.test_name)
 
         layout.addStretch()
 
@@ -493,6 +515,24 @@ class CommandBar(QWidget):
             f"{quiet} font-family: {theme.font_family_mono};"
         )
         self.step_name_label.setStyleSheet(font_css("caption", bold=True))
+        self.test_name.setStyleSheet(quiet)
+        self.test_badge.setStyleSheet(
+            f"QLabel {{ {font_css('caption', bold=True)} color: {theme.status_warning};"
+            f" background-color: {theme.status_warning_bg};"
+            f" border-radius: {theme.radius_md}px; padding: 2px 8px; }}"
+        )
+        self.new_menu_button.setStyleSheet(
+            "QToolButton { background: transparent; border: 1px solid transparent;"
+            f" border-radius: {theme.radius_md}px; padding: 0px 6px; }}"
+            f"QToolButton:hover {{ background-color: {theme.hover}; }}"
+            "QToolButton::menu-indicator { image: none; width: 0px; }"
+        )
+
+    def set_test(self, name: str | None) -> None:
+        """The Test badge and the orders file's name; None outside a test."""
+        self.test_badge.setVisible(name is not None)
+        self.test_name.setText(name or "")
+        self.test_name.setVisible(bool(name))
 
     def set_screen(self, chip: bool, meta: bool) -> None:
         """Which screen is showing: whether the bar draws the session chip

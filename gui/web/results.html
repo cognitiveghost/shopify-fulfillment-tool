@@ -15,6 +15,7 @@
 <script src="bulk.js" defer></script>
 <script src="skus.js" defer></script>
 <script src="export.js" defer></script>
+<script src="test.js" defer></script>
 <script src="results.js" defer></script>
 </head>
 <body>
@@ -38,6 +39,7 @@
       <div id="views-menu" class="menu views-menu" role="menu" hidden></div>
     </div>
     <span id="sku-note" class="count" hidden data-i18n>Order filters don't apply to this list</span>
+    <button id="stock-show" class="btn secondary" type="button" data-i18n hidden>Stock for this test</button>
     <span class="spacer"></span>
     <span id="checks-mark" class="checks-mark" role="status" hidden></span>
     <div id="columns-anchor" class="menu-anchor">
@@ -83,6 +85,7 @@
       </div>
     </div>
     <div id="slot" class="slot">
+      <aside id="test-panel" class="pane" data-i18n-attr="aria-label" aria-label="Stock for this test" hidden></aside>
       <aside id="export-panel" class="pane" data-i18n-attr="aria-label" aria-label="Export" hidden></aside>
       <aside id="pane" class="pane" data-i18n-attr="aria-label" aria-label="Order detail" hidden></aside>
       <div id="pane-strip" class="pane-strip" hidden>

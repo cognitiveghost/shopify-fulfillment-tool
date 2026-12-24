@@ -262,6 +262,56 @@ function summaryCard(s) {
   </aside>`;
 }
 
+// --- test session ------------------------------------------------------------
+
+function testTable(s) {
+  if (!s.rows.length) return `<section class="card test-stock"><p class="test-empty">${esc(s.reason)}</p></section>`;
+  const locked = s.run.locked;
+  const rows = s.rows
+    .map(
+      (r, n) => `<tr>
+        <td class="mono strong">${esc(r.sku)}</td>
+        <td>${esc(r.product)}</td>
+        <td class="num">${esc(r.ordered)}</td>
+        <td class="num${r.low ? " low" : ""}">${esc(r.file)}</td>
+        <td class="num"><input class="field test-field${r.bad ? " bad" : ""}" type="text" inputmode="numeric" data-sku="${esc(r.sku)}" data-key="stock-${n}" value="${esc(r.value)}" aria-label="${esc(t("Stock in test for {sku}", { sku: r.sku }))}" aria-invalid="${r.bad}"${off(locked)}></td>
+      </tr>`,
+    )
+    .join("");
+  const note = s.note ? `<p class="test-note">${esc(s.note)}</p>` : "";
+  return `<section class="card test-stock">
+    <div class="test-head">
+      <span class="test-title">${t("Stock for this test")}</span>
+      <button class="btn secondary" type="button" data-act="test-enough" data-key="test-enough"${off(locked)}>${t("Enough for all orders")}</button>
+      <button class="btn ghost" type="button" data-act="test-back" data-key="test-back"${off(locked)}>${t("Back to the stock file")}</button>
+    </div>
+    ${note}
+    <table class="test-table">
+      <thead><tr><th>${t("SKU")}</th><th>${t("Product")}</th><th class="num">${t("Ordered")}</th><th class="num">${esc(s.column)}</th><th class="num">${t("Stock in test")}</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table>
+  </section>`;
+}
+
+function testView(s) {
+  const reason = s.reason
+    ? `<span class="summary-reason${s.reason_tone === "danger" || s.rows.length ? " danger" : ""}">${esc(s.reason)}</span>`
+    : "";
+  return `<div class="test-grid">
+    <div class="test-side">
+      ${fileCard("orders", s.files.orders, s.run.locked)}
+      ${fileCard("stock", s.files.stock, s.run.locked)}
+      <section class="card test-run">
+        <span class="summary-label">${t("Run")}</span>
+        <span>${esc(s.hand)}</span>
+        <button class="btn primary" type="button" data-act="test-run" data-key="test-run"${off(!s.run.enabled)}>${s.run.running ? t("Running…") : t("Run test")}</button>
+        ${reason}
+      </section>
+    </div>
+    ${testTable(s)}
+  </div>`;
+}
+
 // --- render ------------------------------------------------------------------
 
 function setupView(s) {
@@ -290,11 +340,19 @@ function render() {
   // by its key: a click on the switch must not drop focus to the body.
   const active = document.activeElement;
   const key = active && active.dataset ? active.dataset.key : null;
+  // A typed field also keeps its text and caret: Python answers each keystroke.
+  const held = active && active.tagName === "INPUT"
+    ? { value: active.value, from: active.selectionStart, to: active.selectionEnd }
+    : null;
   els.setup.dataset.view = s.view;
-  els.setup.innerHTML = s.view === "setup" ? setupView(s) : panel(s);
+  els.setup.innerHTML = s.view === "setup" ? setupView(s) : s.view === "test" ? testView(s) : panel(s);
   if (key) {
     const again = els.setup.querySelector(`[data-key="${key}"]`);
-    if (again && !again.disabled) again.focus();
+    if (again && !again.disabled) {
+      if (held) again.value = held.value;
+      again.focus();
+      if (held) again.setSelectionRange(held.from, held.to);
+    }
   }
   page.renders += 1;
   document.documentElement.dataset.renders = String(page.renders);
@@ -320,11 +378,23 @@ function onClick(event) {
     case "new-session": bridge.newSession(); break;
     case "open-recent": bridge.openRecent(); break;
     case "open-connection": bridge.openConnection(); break;
+    case "test-enough": bridge.testEnough(); break;
+    case "test-back": bridge.testBack(); break;
+    case "test-run": bridge.runTest(); break;
   }
 }
 
 // Arrow keys move between the radio cards; Space and Enter are the button's own.
+function onInput(event) {
+  const sku = event.target.dataset.sku;
+  if (sku !== undefined && page.bridge) page.bridge.setTestStock(sku, event.target.value);
+}
+
 function onKey(event) {
+  if (event.key === "Enter" && event.target.dataset.sku !== undefined && page.bridge) {
+    page.bridge.runTest();
+    return;
+  }
   const el = event.target.closest('[role="radio"]');
   if (!el) return;
   if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
@@ -377,6 +447,7 @@ function bind() {
   els.toastDismiss.addEventListener("click", dismissToast);
   els.setup.addEventListener("click", onClick);
   els.setup.addEventListener("keydown", onKey);
+  els.setup.addEventListener("input", onInput);
   document.addEventListener("dragenter", (event) => { event.preventDefault(); markDropTarget(event); });
   document.addEventListener("dragover", (event) => { event.preventDefault(); markDropTarget(event); });
   document.addEventListener("dragleave", (event) => {

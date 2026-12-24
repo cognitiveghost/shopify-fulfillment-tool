@@ -147,6 +147,11 @@ class ResultsBridge(PageBridge):
     catalogChanged = Signal()
     skusChanged = Signal()
     exportPanelChanged = Signal()
+    trialChanged = Signal()
+    # Python-facing: the test session's stock panel.
+    testStockTyped = Signal(str, str)
+    testRunRequested = Signal()
+    testBackRequested = Signal()
     # Python-facing: the export panel's controls.
     exportCloseRequested = Signal()
     exportTickRequested = Signal(str, int, bool)
@@ -187,6 +192,7 @@ class ResultsBridge(PageBridge):
         self._catalog: list = []
         self._skus: dict = {}
         self._export_panel: dict = {}
+        self._trial: dict = {}
         self._note = ""
 
     def attach_note(self, note: str, show) -> None:
@@ -290,6 +296,12 @@ class ResultsBridge(PageBridge):
     # gui/export_state.panel_payload, or {} while the panel is closed.
     exportPanel = Property("QVariantMap", _get_export_panel, notify=exportPanelChanged)
 
+    def _get_trial(self) -> dict:
+        return self._trial
+
+    # gui/trial_session's payload, or {} outside a test session.
+    trial = Property("QVariantMap", _get_trial, notify=trialChanged)
+
     # --- in: JS -> Python --------------------------------------------------
 
     @Slot()
@@ -317,6 +329,18 @@ class ResultsBridge(PageBridge):
             return
         self._selection = selection
         self.selectionChanged.emit(selection)
+
+    @Slot(str, str)
+    def setTestStock(self, sku, text) -> None:
+        self.testStockTyped.emit(str(sku), str(text))
+
+    @Slot()
+    def runTest(self) -> None:
+        self.testRunRequested.emit()
+
+    @Slot()
+    def resetTestStock(self) -> None:
+        self.testBackRequested.emit()
 
     @Slot()
     def openExport(self) -> None:
@@ -485,6 +509,12 @@ class ResultsBridge(PageBridge):
         # Before the orders: the page draws once, on ordersChanged.
         self.skusChanged.emit()
         self.ordersChanged.emit()
+
+    def set_trial(self, payload: dict) -> None:
+        if payload == self._trial:
+            return
+        self._trial = payload
+        self.trialChanged.emit()
 
     def set_export_panel(self, payload: dict) -> None:
         self._export_panel = payload

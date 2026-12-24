@@ -103,6 +103,9 @@ class ProfileManager:
     # Class-level constants for metadata cache
     METADATA_CACHE_TIMEOUT_SECONDS = 300  # 5 minutes
 
+    # Set while a test session is open: nothing is saved by a load.
+    read_only = False
+
     def __init__(self, base_path: str | None = None, require_connection: bool = True):
         """Initialize ProfileManager with automatic environment detection.
 
@@ -641,9 +644,8 @@ class ProfileManager:
             },
         }
 
-    @staticmethod
     def _save_migrated(
-        save: Callable[[str, dict], bool], client_id: str, config: dict, what: str
+        self, save: Callable[[str, dict], bool], client_id: str, config: dict, what: str
     ) -> bool:
         """Save a just-migrated config; False when the save failed.
 
@@ -651,6 +653,8 @@ class ProfileManager:
         must not turn the load into None (AUDIT-07-M7). The caller returns the
         migrated config uncached, so the next load migrates and retries.
         """
+        if self.read_only:
+            return False  # a test session: migrated in memory only
         try:
             save(client_id, config)
         except ProfileManagerError:

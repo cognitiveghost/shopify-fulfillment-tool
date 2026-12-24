@@ -121,6 +121,8 @@ class SessionLoaderWorker(BackgroundWorker):
         # runs off the UI thread, so no progress UI or first-run prompt is
         # built. If it drags on the production share, bound the pass to the N
         # oldest sessions per refresh.
+        if self.session_manager.read_only is True:
+            return sessions  # a test session: statuses wait
         try:
             updates = derive_status_updates(sessions, datetime.now().astimezone())
             if not updates:
@@ -326,6 +328,12 @@ class SessionBrowserWidget(QWidget):
         if len(paths) >= 2:
             self.multi_export_requested.emit(paths)
 
+    def _refused_in_test(self) -> bool:
+        if self.session_manager.read_only is not True:
+            return False
+        self.bridge.raise_toast(_("That is off in a test. Close the test first."), False)
+        return True
+
     def _set_status(self, names, status: str) -> None:
         # manual=True stops session_lifecycle from ever managing this session's
         # status again -- otherwise un-archiving an old session would just
@@ -375,7 +383,7 @@ class SessionBrowserWidget(QWidget):
         production file server that is one round trip, not one per session.
         """
         entries = self._entries(names)
-        if not entries:
+        if not entries or self._refused_in_test():
             return
         written = []
         undo = {}
@@ -417,6 +425,8 @@ class SessionBrowserWidget(QWidget):
 
     def _undo_last(self) -> None:
         """Put back what the last status or comment change replaced."""
+        if self._refused_in_test():
+            return
         undo, self._undo = self._undo, {}
         if not undo:
             return
