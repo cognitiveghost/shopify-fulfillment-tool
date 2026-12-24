@@ -335,6 +335,9 @@ class ActionsHandler(QObject):
     def _on_analysis_finished(self):
         """Reset analysis-running guard and update UI after analysis finishes."""
         self.mw._analysis_running = False
+        finder = getattr(self.mw, "_order_finder", None)
+        if finder is not None:
+            finder.expire()
         self.mw._analysis_cancelling = False
         self._cancel.clear()
         self.mw.command_bar.set_state(BarState.SESSION)

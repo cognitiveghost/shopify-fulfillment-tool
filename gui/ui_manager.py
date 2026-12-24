@@ -313,6 +313,7 @@ class UIManager:
         # its "New client..." and "Manage groups..." rows are appended by the
         # component itself and would still write to the unreachable share.
         self.mw.command_bar.client_selector.setEnabled(connected)
+        self.mw.command_bar.set_connected(connected)
 
         self.refresh_setup()
         # With no client the selector is the thing to act on, so it takes focus.

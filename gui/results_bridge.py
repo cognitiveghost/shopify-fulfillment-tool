@@ -125,6 +125,7 @@ class ResultsBridge(PageBridge):
     columnsChanged = Signal()
     tagCategoriesChanged = Signal()
     sessionEpochChanged = Signal()
+    focusOrderChanged = Signal()
     # JS-facing: Ctrl+F in the Qt window focuses the page's search field.
     focusSearchRequested = Signal()
     # Python-facing. JS reports through the slots below and never connects to
@@ -181,6 +182,7 @@ class ResultsBridge(PageBridge):
         self._tag_categories: dict = {}
         self._undo_available = False
         self._session_epoch = 0
+        self._focus_order: dict = {}
         self._views: list = []
         self._catalog: list = []
         self._skus: dict = {}
@@ -252,6 +254,18 @@ class ResultsBridge(PageBridge):
 
     # Goes up when a different session opens: the page forgets its view state.
     sessionEpoch = Property(int, _get_session_epoch, notify=sessionEpochChanged)
+
+    def _get_focus_order(self) -> dict:
+        return self._focus_order
+
+    focusOrder = Property("QVariantMap", _get_focus_order, notify=focusOrderChanged)
+
+    def focus_order(self, order_number: str) -> None:
+        """Put the cursor on an order. A property, so it arrives with the orders
+        it names; `seq` makes asking for the same one again a change.
+        """
+        self._focus_order = {"number": order_number, "seq": self._focus_order.get("seq", 0) + 1}
+        self.focusOrderChanged.emit()
 
     def _get_views(self) -> list:
         return self._views
