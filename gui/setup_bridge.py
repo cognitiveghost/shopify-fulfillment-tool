@@ -35,6 +35,11 @@ class SetupBridge(PageBridge):
     newSessionRequested = Signal()
     recentRequested = Signal()
     connectionRequested = Signal()
+    # A test session's stock table.
+    testStockTyped = Signal(str, str)
+    testEnoughRequested = Signal()
+    testBackRequested = Signal()
+    testRunRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -105,6 +110,22 @@ class SetupBridge(PageBridge):
     @Slot()
     def openRecent(self) -> None:
         self.recentRequested.emit()
+
+    @Slot(str, str)
+    def setTestStock(self, sku, text) -> None:
+        self.testStockTyped.emit(str(sku), str(text))
+
+    @Slot()
+    def testEnough(self) -> None:
+        self.testEnoughRequested.emit()
+
+    @Slot()
+    def testBack(self) -> None:
+        self.testBackRequested.emit()
+
+    @Slot()
+    def runTest(self) -> None:
+        self.testRunRequested.emit()
 
     @Slot()
     def openConnection(self) -> None:

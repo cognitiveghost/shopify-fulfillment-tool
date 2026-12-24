@@ -123,6 +123,7 @@
   overflow: hidden;
 }
 .split[data-slot="export"],
+.split[data-slot="test"],
 .split[data-slot="pane"] { grid-template-columns: minmax(0, 1fr) 340px; }
 .split[data-slot="rail"] { grid-template-columns: minmax(0, 1fr) 40px; }
 .split[data-slot="none"] .slot { display: none; }
@@ -632,3 +633,24 @@
   /* Windows draws Bulgarian wider still: Columns keeps its icon and tooltip. */
   :lang(bg) .columns-label { display: none; }
 }
+
+/* --- test session (test.js) ------------------------------------------------ */
+#test-panel[hidden] { display: none; }
+#test-panel .pane-body > * { flex: none; }
+#test-panel .pane-title { font-weight: 700; }
+#test-panel .pane-actions { flex-wrap: wrap; }
+.test-row { display: flex; align-items: center; gap: var(--spacing-sm);
+  padding-bottom: var(--spacing-xs); border-bottom: 1px solid var(--border-subtle); }
+.test-name { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.test-caption { font-size: var(--type-caption-size); color: var(--text-secondary); }
+.test-field { width: 80px; flex: none; text-align: right; font-family: var(--font-family-mono); }
+.test-field.bad { border-color: var(--status-danger); }
+.test-reason { flex-basis: 100%; font-size: var(--type-caption-size); color: var(--status-danger); }
+.cell.col-compared { font-weight: 700; }
+.cell.col-compared.was-blocked { color: var(--status-success); }
+.cell.col-compared.was-ready { color: var(--status-danger); }
+/* Nothing in a test is edited: the pane reads, it does not write. */
+.in-test #pane .pane-actions,
+.in-test #pane .line-menu-button,
+.in-test #pane .pane-tags,
+.in-test #pane .pane-add { display: none; }

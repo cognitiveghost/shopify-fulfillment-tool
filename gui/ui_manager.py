@@ -21,6 +21,7 @@ from gui.components.sidebar import Sidebar
 from gui.orders_view import summary_text
 from gui.setup_state import FileSlot, MemoryFacts, RunFacts, SessionFacts, setup_state
 from gui.shortcuts_dialog import ShortcutsDialog
+from gui.trial_banner import TrialBanner
 from gui.worker import Worker
 from shared.components.language_segment import switch_language
 from shared.guide.help import open_guide
@@ -193,7 +194,13 @@ class UIManager:
         )
         page_layout.addWidget(self.mw.error_banner)
 
+        # Above every page while a test session is open (gui/trial_banner.py).
+        self.mw.trial_banner = TrialBanner()
+        self.mw.trial_banner.closeRequested.connect(lambda: self.mw.trial.close())
+        page_layout.addWidget(self.mw.trial_banner)
+
         self._create_tabs()
+        self.mw.main_tabs.currentChanged.connect(lambda _i: self.show_test(self.mw.in_test))
         page_layout.addWidget(self.mw.main_tabs, 1)
 
         right_layout.addWidget(page_area, 1)
@@ -609,6 +616,12 @@ class UIManager:
         mw = self.mw
         if not hasattr(mw, "setup_bridge"):
             return  # asked before the page was mounted
+        if getattr(mw, "in_test", False) is True:
+            mw.trial.files_changed()
+            mw.run_analysis_button.setEnabled(False)
+            mw.setup_bridge.set_state(mw.trial.setup_payload())
+            self.refresh_tools()
+            return
         config = mw.active_profile_config or {}
         memory = config.get("inventory_memory") or {}
 
@@ -788,6 +801,18 @@ class UIManager:
         layout.addWidget(view, 1)
         return tab
 
+    def show_test(self, on: bool) -> None:
+        """The yellow bar and the command bar's Test badge, as the test stands."""
+        mw = self.mw
+        counts = ("", "")
+        name = ""
+        if on:
+            if mw.main_tabs.currentIndex() == 1:
+                counts = mw.trial.banner()
+            name = mw.orders_slot.name
+        mw.trial_banner.show_state(on, *counts)
+        mw.command_bar.set_test(name if on else None)
+
     def set_export_enabled(self, enabled: bool) -> None:
         """The hidden generate-reports button stays the guard; the page mirrors it."""
         self.mw.generate_reports_button_tab2.setEnabled(enabled)
@@ -911,7 +936,8 @@ class UIManager:
         )
 
         if hasattr(self.mw, "results_bridge"):
-            self.set_export_enabled(not is_busy and is_data_loaded)
+            in_test = getattr(self.mw, "in_test", False) is True
+            self.set_export_enabled(not is_busy and is_data_loaded and not in_test)
         if hasattr(self.mw, "actions_handler"):
             self.mw.actions_handler.refresh_export()  # its Export waits too
 

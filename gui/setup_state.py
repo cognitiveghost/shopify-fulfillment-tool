@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
+from gui import trial_state
 from shared.i18n import N_, _, month_abbr
 from shopify_tool import preflight
 from shopify_tool.core import ANALYSIS_STEPS
@@ -147,6 +148,7 @@ class FileSlot:
     present_columns: list = field(default_factory=list)
     findings: list = field(default_factory=list)  # warnings from the pre-flight check
     acknowledged: bool = False  # "Continue anyway" pressed for these warnings
+    version: int = 0  # goes up on every new content, even under the same path
 
     @property
     def warnings_cleared(self) -> bool:
@@ -154,6 +156,7 @@ class FileSlot:
         return not self.findings or self.acknowledged
 
     def _reset(self, path) -> None:
+        self.version += 1
         self.path = Path(path) if path is not None else None
         self.is_valid = False
         self.name = self.path.name if self.path is not None else ""
@@ -349,6 +352,47 @@ def _card(slot: FileSlot, covered: bool) -> dict:
         "warnings": [finding_line(f) for f in slot.findings],
         "needs_ack": bool(slot.findings) and not slot.acknowledged,
         "ack_label": _("Continue anyway"),
+    }
+
+
+def setup_test_state(
+    *,
+    client: str,
+    orders: FileSlot,
+    stock: FileSlot,
+    rows: list,
+    typed: dict,
+    source: str,
+    busy: str,
+    error: str,
+    can_run: bool,
+    now: datetime,
+) -> dict:
+    """The Setup page in a test session: two files and the stock table."""
+    if busy == "loading":
+        reason = _("Reading the files…")
+    elif busy == "running":
+        reason = ""
+    elif error:
+        reason = error
+    elif orders.path is None:
+        reason = _("Load an orders file. A stock file is optional.")
+    elif not orders.is_valid or (stock.path is not None and not stock.is_valid):
+        reason = _("Fix the file marked Problem.")
+    elif not orders.warnings_cleared:
+        reason = _("Read the orders file's warnings, then press Continue anyway.")
+    else:
+        reason = trial_state.run_reason(rows, typed, source)
+    return {
+        "view": "test",
+        "files": {"orders": _card(orders, False), "stock": _card(stock, False)},
+        "column": trial_state.column_title(source),
+        "rows": trial_state.rows_payload(rows, typed, source),
+        "note": trial_state.unlisted_note(rows, source),
+        "hand": trial_state.hand_line(rows, typed, source) if rows else "",
+        "reason": reason,
+        "reason_tone": "danger" if error else "",
+        "run": {"enabled": can_run, "running": busy == "running", "locked": busy == "running"},
     }
 
 

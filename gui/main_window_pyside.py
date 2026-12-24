@@ -39,6 +39,7 @@ from gui.session_write_queue import (
     SessionWriteQueue,
     submit_or_run,
 )
+from gui.trial_session import TrialSession
 from gui.ui_manager import UIManager
 from gui.web_page import when_painted
 from gui.worker import Worker
@@ -232,6 +233,7 @@ class MainWindow(QMainWindow):
 
         # Initialize new architecture managers
         self._init_managers()
+        self.trial = TrialSession(self)
 
         # Initialize undo manager
         self.undo_manager = UndoManager(self)
@@ -413,6 +415,12 @@ class MainWindow(QMainWindow):
         """A record from the root logger reaches the Execution stream."""
         self.logs_widget.append(entry, EXECUTION)
 
+    @property
+    def in_test(self) -> bool:
+        """A test session is open: nothing may be written (gui/trial_session.py)."""
+        trial = getattr(self, "trial", None)
+        return trial is not None and trial.active
+
     def connect_signals(self):
         """Connects all UI widget signals to their corresponding slots.
 
@@ -480,6 +488,12 @@ class MainWindow(QMainWindow):
         setup.connectionRequested.connect(
             lambda: self.ui_manager._open_connection_settings()
         )
+        self.command_bar.testSessionRequested.connect(self.trial.start)
+        for source in (setup, self.results_bridge):
+            source.testStockTyped.connect(self.trial.set_stock)
+            source.testBackRequested.connect(self.trial.back)
+            source.testRunRequested.connect(self.trial.run)
+        setup.testEnoughRequested.connect(self.trial.enough)
         self.setup_view.pathDropped.connect(
             lambda kind, path: self.file_handler.accept_dropped_path(kind, path)
         )
@@ -615,7 +629,7 @@ class MainWindow(QMainWindow):
 
     def undo_last_operation(self):
         """Undo the last DataFrame modification."""
-        if not self.undo_manager.can_undo():
+        if self.in_test or not self.undo_manager.can_undo():
             return
 
         success, message = self.undo_manager.undo()
@@ -666,6 +680,7 @@ class MainWindow(QMainWindow):
 
         if hasattr(self, "results_bridge"):
             self.ui_manager.set_export_enabled(reports_enabled)
+        has_analysis = has_analysis and not self.in_test
         if hasattr(self, "add_product_button_tab2"):
             # Not gated on a stock file: a session that ran on inventory
             # memory has none, and the dialog says so when neither is there.
@@ -1073,6 +1088,8 @@ class MainWindow(QMainWindow):
 
     def schedule_results_columns_save(self, settings: dict):
         """Debounced: a drag sends a burst of layouts, the share gets one write."""
+        if self.in_test:
+            return  # the layout shows; a test writes nothing
         self._pending_columns = (self.current_client_id, dict(settings))
         if not hasattr(self, "_columns_save_timer"):
             self._columns_save_timer = QTimer(self)
@@ -1112,6 +1129,9 @@ class MainWindow(QMainWindow):
         """Save or delete one of the client's filter views, off the UI thread."""
         client_id = self.current_client_id
         if not client_id:
+            return
+        if self.in_test:
+            self.results_bridge.raise_toast(_("Saved views can't be changed in a test"), undoable=False)
             return
         worker = Worker(
             lambda: (client_id, self.profile_manager.update_results_view(client_id, name, view))
@@ -1176,6 +1196,10 @@ class MainWindow(QMainWindow):
         state persistence across session reloads. A save another PC has made
         stale is refused, and a failed one is reported (ADR 0011).
         """
+        if getattr(self, "in_test", False) is True:
+            logger.error("A save was asked for in a test session; nothing was written")
+            return
+
         # Check prerequisites
         if not self.session_path:
             logger.debug("No active session - skipping save_session_state")
@@ -1485,6 +1509,8 @@ class MainWindow(QMainWindow):
 
         An unsaved change is saved again first: the server may be back.
         """
+        if getattr(self, "in_test", False) is True:
+            return self.trial.confirm_close()
         if not self.session_path:
             return True
         session = str(self.session_path)
@@ -1532,6 +1558,8 @@ class MainWindow(QMainWindow):
             queue = getattr(self, "write_queue", None)
             if queue is not None and not queue.flush(timeout=10):
                 logger.warning(f"Background writes still pending while switching sessions: {queue.pending()}")
+        if getattr(self, "in_test", False) is True:
+            self.trial.end()
         self.analysis_results_df = None
         self.analysis_stats = None
         self.lot_table = None

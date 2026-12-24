@@ -176,3 +176,23 @@
 @media (max-width: 900px) {
   .file-cards, .strategies { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* --- test session ---------------------------------------------------------- */
+.test-grid { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }
+.test-side { display: flex; flex-direction: column; gap: 16px; }
+.test-run { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.test-stock { overflow: hidden; }
+.test-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px; }
+.test-title { flex: 1; font-weight: 700; }
+.test-note, .test-empty { margin: 0; padding: 0 12px 12px; font-size: var(--type-caption-size); color: var(--text-secondary); }
+.test-empty { padding-top: 12px; }
+.test-table { width: 100%; border-collapse: collapse; }
+.test-table th { text-align: left; font-size: var(--type-caption-size); color: var(--text-secondary); background: var(--surface-sunken); }
+.test-table th, .test-table td { padding: 6px 12px; border-bottom: 1px solid var(--border-subtle); }
+.test-table td { overflow-wrap: anywhere; }
+.test-table .num { text-align: right; white-space: nowrap; }
+.test-table .mono { font-family: var(--font-family-mono); }
+.test-table .strong { font-weight: 700; }
+.test-table .low { color: var(--status-danger); }
+.test-field { width: 90px; text-align: right; font-family: var(--font-family-mono); }
+.test-field.bad { border-color: var(--status-danger); }

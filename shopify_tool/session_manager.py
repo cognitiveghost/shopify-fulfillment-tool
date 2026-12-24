@@ -445,6 +445,28 @@ class SessionManager:
             return None
         return [e for e in entries if isinstance(e, dict)]
 
+    def peek_client_sessions(self, client_id: str) -> list[dict]:
+        """list_client_sessions for a test session: the same entries, nothing written.
+
+        No lock and no index rewrite; a folder the index has not caught up
+        with is read straight from disk.
+        """
+        client_sessions_dir = self.sessions_root / f"CLIENT_{client_id.upper()}"
+        if not client_sessions_dir.exists():
+            return []
+        known = {e.get("session_name"): e for e in self._read_index(client_sessions_dir) or []}
+        sessions = []
+        for name, mtime in self._listing(client_sessions_dir).items():
+            entry = known.get(name)
+            if entry is None or entry.get("_dir_mtime") != mtime:
+                entry = self._index_entry(client_sessions_dir / name, mtime)
+            if entry.get("_no_session_info"):
+                continue
+            info = {k: v for k, v in entry.items() if not k.startswith("_")}
+            info["session_path"] = str(client_sessions_dir / name)
+            sessions.append(info)
+        return sessions
+
     def recorded_orders_hashes(self, client_id: str, except_session: str = "") -> set[str]:
         """The orders file hashes this client's other sessions recorded.
 

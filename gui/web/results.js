@@ -64,6 +64,7 @@ const state = {
   paneHidden: false,
   paneForced: false,
   tab: "orders", // or "skus", the Short SKUs tab (skus.js)
+  stockHidden: false, // a test session's stock panel, closed to see an order
   sku: null, // the SKU the pane shows there
   offList: new Set(), // the Ready orders on no ticked list, for the export panel's Show
   columnsOpen: false,
@@ -258,7 +259,9 @@ function matches(record) {
   }
   const of = (kind) => state.chips.filter((c) => c.kind === kind);
   for (const c of of("status")) {
-    if ((c.value === "fulfillable") !== isFulfillable(o)) return false;
+    if (c.value === "changed") {
+      if (!comparedText(o)) return false;
+    } else if ((c.value === "fulfillable") !== isFulfillable(o)) return false;
   }
   for (const c of of("flag")) {
     if (!FLAGS.find((f) => f.value === c.value).test(o)) return false;
@@ -404,6 +407,7 @@ function renderStatus() {
   const options = [["", t("All"), total],
     ["fulfillable", plural(t("Ready (all)"), "Ready (all)", t("Ready")), ready],
     ["blocked", plural(t("Blocked (all)"), "Blocked (all)", t("Blocked")), total - ready]];
+  if (comparing()) options.push(["changed", t("Changed"), changedCount()]);
   const skus = skuRows();
   if (skus) options.push(["skus", t("Short SKUs"), skus.length]);
   els.statusSeg.replaceChildren(...options.map(([value, label, count]) => {
@@ -485,6 +489,12 @@ function renderExport() {
   const s = (state.bridge && state.bridge.summary) || {};
   const n = s.fulfillable || 0;
   els.exportBtn.replaceChildren();
+  if (inTest()) {
+    els.exportBtn.append(t("Export is off in a test"));
+    els.exportBtn.title = "";
+    els.exportBtn.disabled = true;
+    return;
+  }
   els.exportBtn.insertAdjacentHTML("beforeend", svg(DOWNLOAD, "glyph"));
   els.exportBtn.append(s.fulfillable === undefined ? t("Export") : t("Export {n}", { n: NUMBER.format(n) }));
   els.exportBtn.title = s.fulfillable === undefined ? "" : t("Export {orders}", { orders: orderCount(n) });
@@ -496,6 +506,7 @@ function renderTab() {
   const skus = onSkus();
   for (const id of ["filters-anchor", "views-anchor", "columns-anchor"]) document.getElementById(id).hidden = skus;
   els.copySkus.hidden = !skus;
+  els.stockShow.hidden = !inTest() || !state.stockHidden;
   els.copySkus.disabled = !clientList().length;
   els.skuNote.hidden = !skus || !state.chips.some((c) => c.kind !== "status");
 }
@@ -787,7 +798,7 @@ function measureColumns() {
     } else if (col.key === "internal_tags") {
       for (const r of state.records) widest = Math.max(widest, tagsWidth(ctx, r.o.Tag_List || []));
     } else {
-      ctx.font = (col.key === "order" ? "700 " : "") + (col.mono ? mono : sans);
+      ctx.font = (col.key === "order" || col.key === "compared" ? "700 " : "") + (col.mono ? mono : sans);
       for (const r of state.records) widest = Math.max(widest, ctx.measureText(col.text(r.o) || DASH).width);
     }
     const width = Math.max(col.width, Math.ceil(widest + CELL_PAD_PX));
@@ -840,6 +851,7 @@ function refreshColumns() {
 
 function slotMode() {
   if (exportOpen()) return "export";
+  if (inTest() && !state.stockHidden && !onSkus()) return "test";
   if (onSkus() ? !currentSku() : !state.records.length) return "none";
   return state.paneHidden || (state.narrow && !state.paneForced) ? "rail" : "pane";
 }
@@ -849,6 +861,7 @@ function renderSlot() {
   els.tableArea.dataset.slot = mode;
   els.pane.hidden = mode !== "pane";
   els.exportPanel.hidden = mode !== "export";
+  els.testPanel.hidden = mode !== "test";
   els.paneStrip.hidden = mode !== "rail";
   // The column manager is a popover of its own; it only needs a session.
   if (mode === "none" || onSkus()) state.columnsOpen = false;
@@ -866,6 +879,7 @@ function renderSlot() {
   els.columnsButton.title = t("Columns");
   els.columnsButton.append(label, count);
   if (mode === "export") renderExportPanel();
+  if (mode === "test") renderTestPanel();
   if (mode === "pane") {
     if (onSkus()) renderSkuPane();
     else renderPane();
@@ -932,6 +946,10 @@ function cellElement(col, record, selected) {
     cell.appendChild(box);
   } else if (col.key === "status") {
     cell.appendChild(statusBadge(record.o));
+  } else if (col.key === "compared") {
+    const was = (trialData().was || {})[record.key];
+    if (was) cell.classList.add("was-" + was);
+    cell.textContent = comparedText(record.o);
   } else if (col.key === "internal_tags" && (record.o.Tag_List || []).length) {
     fillTags(cell, record.o.Tag_List.map(String));
   } else if (col.key === "repeat" && record.o._repeat === true) {
@@ -1096,6 +1114,7 @@ function resetView() {
   state.paneForced = false;
   state.tab = "orders";
   state.sku = null;
+  state.stockHidden = false;
   closeMenu();
   closeViewMenus();
   closeBulkPopover();
@@ -1146,7 +1165,7 @@ function bind() {
     selectionHold: "selection-hold", selectionTag: "selection-tag", selectionExport: "selection-export",
     selectionRemove: "selection-remove", selectionExclude: "selection-exclude", selectionClear: "selection-clear",
     selectionMenu: "selection-menu",
-    exportPanel: "export-panel",
+    exportPanel: "export-panel", testPanel: "test-panel", stockShow: "stock-show",
     skuTable: "sku-table", skuNote: "sku-note", copySkus: "copy-skus", noMatchTitle: "no-match-title",
     toast: "toast", toastText: "toast-text", toastBadge: "toast-badge",
     toastUndo: "toast-undo", toastDismiss: "toast-dismiss",
@@ -1196,6 +1215,7 @@ function bind() {
   bindPane();
   bindSkus();
   bindExport();
+  bindTest();
   bindColumns();
   bindSelectionBar();
   bindToast();
@@ -1234,6 +1254,7 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   });
   bridge.columnsChanged.connect(onColumns);
   bridge.exportPanelChanged.connect(onExportPanel);
+  bridge.trialChanged.connect(onTrial);
   bridge.sessionEpochChanged.connect(resetView);
   bridge.focusOrderChanged.connect(queueFocusOrder);
   bridge.toastRaised.connect((text, undoable) => raiseToast(text, undoable));
@@ -1241,6 +1262,7 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   state.columnSettings = Object.assign(state.columnSettings, bridge.columns || {});
   onOrders();
   onExportPanel(); // opened before the page connected
+  onTrial();
   window.resultsBridge = bridge;
   reportPaints(bridge);
   document.documentElement.dataset.bridge = "ready";

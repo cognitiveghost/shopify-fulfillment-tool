@@ -61,6 +61,10 @@ function allColumns() {
     key: "extra:" + field, title: String(field).replace(/_/g, " "), extra: true,
     width: 120, maxWidth: 240, text: (o) => str(o[field]),
   }));
+  // A test session's own column: never saved, and only while there is a comparison.
+  if (comparing()) {
+    extras.push({ key: "compared", title: () => t("Compared"), width: 100, maxWidth: 140, pinned: true, text: (o) => comparedText(o) });
+  }
   return REGISTRY.concat(extras).map((col) => (col.sortValue ? col : Object.assign({ sortValue: col.text }, col)));
 }
 
@@ -75,6 +79,7 @@ function orderedColumns() {
   const all = allColumns();
   const byKey = new Map(all.map((c) => [c.key, c]));
   const keys = PINNED_KEYS.slice();
+  if (byKey.has("compared")) keys.splice(1, 0, "compared"); // beside Status
   for (const key of state.columnSettings.order || []) if (byKey.has(key) && !keys.includes(key)) keys.push(key);
   for (const col of all) if (!keys.includes(col.key)) keys.push(col.key);
   return keys.map((key) => byKey.get(key));
