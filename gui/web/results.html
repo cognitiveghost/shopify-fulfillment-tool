@@ -26,29 +26,17 @@
       <input id="search" type="search" data-i18n-attr="placeholder,aria-label" placeholder="Order, customer or SKU"
              aria-label="Search orders" autocomplete="off" spellcheck="false">
     </label>
-    <label class="search-mode">
-      <input id="search-prefix" type="checkbox" autocomplete="off">
-      <span data-i18n>Starts with</span>
-    </label>
-    <div class="menu-anchor filter-anchor">
-      <button id="filter-courier" class="btn secondary" type="button" data-filter="courier" data-i18n
-              aria-haspopup="menu" aria-expanded="false">Courier</button>
+    <div id="filters-anchor" class="menu-anchor">
+      <button id="filters-button" class="btn secondary" type="button" aria-haspopup="menu" aria-expanded="false"></button>
+      <div id="filter-menu" class="menu filter-menu" role="menu" hidden></div>
     </div>
-    <div class="menu-anchor filter-anchor">
-      <button id="filter-tag" class="btn secondary" type="button" data-filter="tag" data-i18n
-              aria-haspopup="menu" aria-expanded="false">Tags</button>
-    </div>
-    <div class="menu-anchor filter-anchor">
-      <button id="filter-flag" class="btn secondary" type="button" data-filter="flag" data-i18n
-              aria-haspopup="menu" aria-expanded="false">Flags</button>
-    </div>
-    <div id="filter-menu" class="menu" role="menu" hidden></div>
     <div id="views-anchor" class="menu-anchor">
       <button id="views-button" class="btn ghost" type="button" data-i18n
               aria-haspopup="menu" aria-expanded="false">Views</button>
       <div id="views-menu" class="menu views-menu" role="menu" hidden></div>
     </div>
     <span class="spacer"></span>
+    <span id="checks-mark" class="checks-mark" role="status" hidden></span>
     <div id="columns-anchor" class="menu-anchor">
       <button id="columns-button" class="btn ghost" type="button"
               aria-haspopup="dialog" aria-expanded="false" disabled></button>

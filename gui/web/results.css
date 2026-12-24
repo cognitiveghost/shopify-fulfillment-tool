@@ -21,7 +21,7 @@
 }
 #results > .split { flex: 1 1 0; }
 
-/* The run's self-check: one quiet line, opening its list. */
+/* A failed self-check or a data warning: a line over the bar, opening its list. */
 .checks { flex: none; display: block; padding: 4px 12px; border-radius: var(--kit-radius); }
 .checks.success { background: var(--status-success-bg); border-color: var(--status-success); }
 .checks > summary { cursor: pointer; font-weight: 700; }
@@ -52,6 +52,11 @@
 .chiprow .chip-filter { height: var(--kit-control-compact); box-shadow: none;
   background: var(--selection-bg); border-color: var(--selection-border); }
 
+.filter-menu { max-height: min(70vh, 560px); max-width: 320px; }
+.checks-mark { display: flex; align-items: center; gap: 4px; color: var(--status-success);
+  font-weight: 700; white-space: nowrap; }
+.checks-mark[hidden] { display: none; }
+.checks-mark .glyph { width: 14px; height: 14px; }
 .views-menu { min-width: 220px; max-width: 320px; }
 .view-row { display: flex; align-items: center; gap: var(--spacing-xs); }
 .view-apply { flex: 1; min-width: 0; }
@@ -59,14 +64,6 @@
 .save-popover { left: auto; right: 0; flex-direction: row; gap: var(--spacing-sm); padding: 8px; width: 260px; }
 .save-popover[hidden] { display: none; }
 .save-popover .field { flex: 1; min-width: 0; }
-
-.search-mode {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  flex: 0 0 auto;
-  white-space: nowrap;
-}
 
 .chips { display: flex; flex-wrap: wrap; gap: var(--spacing-sm); min-width: 0; }
 
@@ -305,6 +302,8 @@
   border: 1px solid var(--border-subtle); border-radius: var(--radius-md);
   background: var(--surface-raised); font-size: var(--type-caption-size); }
 .cell.missing { color: var(--text-disabled); }
+.tag.clip { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; vertical-align: middle; }
+.tag-more { font-size: var(--type-caption-size); color: var(--text-secondary); }
 
 /* Pinned when the table scrolls sideways. No z-index, so what the row draws
    over itself still paints over them. */
@@ -346,6 +345,8 @@
   text-overflow: ellipsis;
 }
 .pane-order { font-family: var(--font-family-mono); }
+.pane-title:has(+ #pane-copy-order) { flex: 0 1 auto; }
+#pane-copy-order { margin-right: auto; }
 
 /* The body scrolls; the header and the footer never do. */
 .pane-body {
@@ -421,9 +422,14 @@
   font-family: var(--font-family-mono);
   font-size: var(--type-caption-size);
   color: var(--text-secondary);
+  margin-left: auto;
 }
 .line-product, .line-stock, .line-lot { font-size: var(--type-caption-size); color: var(--text-secondary); }
 .line-product { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.line-under { display: flex; align-items: baseline; gap: var(--spacing-sm); }
+.line-under .line-product { flex: 1; min-width: 0; }
+.line-stock { white-space: nowrap; }
+.verdict-title { white-space: pre-line; }
 .line-stock.short { color: var(--status-danger); font-weight: 700; }
 
 .pane-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-xs); }

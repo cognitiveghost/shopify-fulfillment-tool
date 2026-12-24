@@ -381,10 +381,10 @@ def test_needs_attention_comes_first_and_says_why(qtbot, listed):
     assert _style(qtbot, view, ".group-dot", "backgroundColor") == _rgb(theme.status_warning)
 
 
-def test_with_nothing_needing_attention_the_one_group_takes_the_tabs_name(qtbot, listed):
+def test_with_nothing_needing_attention_there_is_no_heading(qtbot, listed):
     view, _bridge = listed
     _click(qtbot, view, '[data-tab="abandoned"]')
-    assert _texts(qtbot, view, ".group-label") == ["Abandoned"]
+    assert _texts(qtbot, view, ".group-label") == []
     _click(qtbot, view, '[data-tab="completed"]')
     assert _texts(qtbot, view, ".group-label") == ["Needs attention", "Everything else"]
     assert _texts(qtbot, view, ".group-note")[0] == "1 incomplete"

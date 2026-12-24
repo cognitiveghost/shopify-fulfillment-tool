@@ -352,11 +352,6 @@ def _card(slot: FileSlot, covered: bool) -> dict:
     }
 
 
-def _problem_row(slot: FileSlot) -> str:
-    title = (slot.problem or {}).get("title", "")
-    return _("Problem: {problem}", problem=f"{title[:1].lower()}{title[1:]}")
-
-
 def setup_state(
     *,
     connected: bool,
@@ -427,28 +422,6 @@ def setup_state(
     else:
         headline = _("Load both files to see what this run will do")
 
-    if orders.is_valid:
-        orders_row = _(
-            "{orders} orders · {lines} lines", orders=order_count, lines=line_count
-        )
-    elif orders_problem:
-        orders_row = _problem_row(orders)
-    else:
-        orders_row = _("Not loaded")
-
-    if stock.is_valid:
-        stock_row = _("Stock file · {skus} SKUs", skus=sku_count)
-    elif memory_covers:
-        stock_row = _(
-            "From {session} · {skus} SKUs",
-            session=memory.session or _("memory"),
-            skus=sku_count,
-        )
-    elif stock_problem:
-        stock_row = _problem_row(stock)
-    else:
-        stock_row = _("Not loaded")
-
     tone = ""
     if run.running:
         reason = ""
@@ -517,11 +490,6 @@ def setup_state(
         "summary": {
             "headline": headline,
             "ready": ready,
-            "rows": [
-                {"k": _("Orders"), "v": orders_row, "muted": not orders.is_valid},
-                {"k": _("Stock"), "v": stock_row, "muted": not stock_ok},
-                {"k": _("Strategy"), "v": strategy_title, "muted": False},
-            ],
             "reason": reason,
             "reason_tone": tone,
         },

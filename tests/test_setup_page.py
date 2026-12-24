@@ -315,16 +315,7 @@ def test_the_summary_reads_the_state(qtbot, page):
         "312 orders, 1,204 lines, stock for 188 SKUs, multi-item first"
     )
     assert _style(qtbot, view, ".summary-headline", "color") == _rgb(theme.text)
-    assert _json(
-        qtbot,
-        view,
-        "Array.from(document.querySelectorAll('.summary-row')).map(r =>"
-        " r.querySelector('.summary-k').textContent + ': ' + r.querySelector('.summary-v').textContent)",
-    ) == [
-        "Orders: 312 orders · 1,204 lines",
-        "Stock: Stock file · 188 SKUs",
-        "Strategy: Multi-item first",
-    ]
+    assert _eval(qtbot, view, "document.querySelectorAll('.summary-row').length") == 0
     assert _text(qtbot, view, ".summary-reason") == "Results open when it finishes."
     assert not _disabled(qtbot, view, "[data-act='run']")
     with qtbot.waitSignal(bridge.runRequested, timeout=5000):
@@ -341,7 +332,6 @@ def test_run_is_disabled_with_a_reason_until_the_files_are_in(qtbot, page):
         "Load the orders and stock files to run."
     )
     assert _style(qtbot, view, ".summary-headline", "color") == _rgb(theme.text_secondary)
-    assert _style(qtbot, view, ".summary-v.muted", "color") == _rgb(theme.text_disabled)
 
 
 def test_a_danger_reason_is_drawn_in_the_danger_colour(qtbot, page):

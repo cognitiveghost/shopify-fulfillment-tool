@@ -6,6 +6,9 @@
 
 const CHEVRON_RIGHT = "m9 18 6-6-6-6";
 const CHEVRON_LEFT = "m15 18-6-6 6-6";
+// Lucide copy, as one path.
+const COPY = "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2";
+const COPIED_MS = 1500;
 const MENU_WIDTH = 220;
 let paneMenuOpener = null;
 
@@ -48,7 +51,6 @@ function verdictCopy(o) {
   const v = o.Verdict || { state: "ready", by_hand: false, problems: [] };
   const lines = o.lines || [];
   const n = lines.length;
-  const k = lines.filter((line) => line.Short).length;
   const sentences = (v.problems || []).map(problemSentence).join(" ");
   if (v.state === "ready") {
     const opening = n === 1
@@ -61,13 +63,16 @@ function verdictCopy(o) {
     return { role: "success", title: t("Ships complete"), source: "",
       text: [opening, parcel, t("Nothing is waiting on anyone.")].join(" ") };
   }
+  // Stock is all that is wrong: one line a short SKU, and nothing to read besides.
   if (v.state === "short") {
-    const rest = n - k === 1 ? t("The other line is covered.")
-      : n > k ? t("The other {n} lines are covered.", { n: NUMBER.format(n - k) }) : "";
-    const shortTitle = k === 1
-      ? t("Blocked: {short} of {lines} is short", { short: NUMBER.format(k), lines: lineCount(n) })
-      : t("Blocked: {short} of {lines} are short", { short: NUMBER.format(k), lines: lineCount(n) });
-    return { role: "danger", source: "", text: [sentences, rest].filter(Boolean).join(" "), title: shortTitle };
+    const missing = shortages(o);
+    if (missing.length) {
+      const title = missing.map((s) => t("Short {n} of {sku}", { n: NUMBER.format(s.n), sku: s.sku })).join("\n");
+      return { role: "danger", source: "", text: "", title };
+    }
+    // Edited since the run: what it was short of is no longer asked for.
+    return { role: "warning", title: t("On hold"), source: "",
+      text: t("Nothing in this order is short now. It stays blocked until someone marks it ready.") };
   }
   if (!v.by_hand && (v.problems || []).some((p) => p.code === "rule_hold")) {
     return { role: "warning", title: t("Held by a rule"), source: "run",
@@ -107,6 +112,7 @@ function renderPane() {
   const title = el("span", "pane-title", hit ? t("Order") + " " : t("Order detail"));
   if (hit) title.append(el("span", "pane-order", str(hit.o.Order_Number)));
   head.append(title);
+  if (hit) head.append(copyOrderButton(str(hit.o.Order_Number)));
   if (hit) head.append(statusBadge(hit.o));
   const hide = paneButton("ghost icon compact", undefined, t("Hide detail"));
   hide.id = "pane-hide";
@@ -133,6 +139,25 @@ function renderPane() {
   pane.append(body, paneFooter(o));
 }
 
+// The number exactly as shown, for a search box or a mail. The glyph turns
+// into a check for a moment: a toast would replace a waiting Undo.
+function copyOrderButton(order) {
+  const b = paneButton("ghost icon compact", undefined, t("Copy order number"));
+  b.id = "pane-copy-order";
+  b.innerHTML = svg(COPY, "glyph");
+  b.addEventListener("click", () => {
+    if (!state.bridge) return;
+    state.bridge.copyText(order);
+    b.innerHTML = svg(CHECK, "glyph");
+    b.title = t("Copied");
+    setTimeout(() => {
+      b.innerHTML = svg(COPY, "glyph");
+      b.title = t("Copy order number");
+    }, COPIED_MS);
+  });
+  return b;
+}
+
 function paneVerdict(o) {
   const v = o.Verdict || {};
   const copy = verdictCopy(o);
@@ -142,8 +167,10 @@ function paneVerdict(o) {
   box.dataset.byHand = String(Boolean(v.by_hand));
   const title = el("div", "verdict-title");
   // The mark: hollow when the run detected it, solid when a person set it.
-  title.append(el("span", "mark" + (v.by_hand ? " solid" : "")), document.createTextNode(copy.title));
-  box.append(title, el("p", "verdict-text", copy.text));
+  if (copy.role !== "danger" || v.state !== "short") title.append(el("span", "mark" + (v.by_hand ? " solid" : "")));
+  title.append(document.createTextNode(copy.title));
+  box.append(title);
+  if (copy.text) box.append(el("p", "verdict-text", copy.text));
   if (copy.source === "run") {
     box.append(el("p", "verdict-source", t("Detected by the run, not set by a person.")));
   } else if (copy.source === "hand") {
@@ -186,6 +213,17 @@ function paneMeta(o, index) {
 
 // What the run saw for a short line; stock left for every other.
 function stockSentence(o, line) {
+  if (o.Verdict && o.Verdict.state === "short") {
+    const sku = str(line.SKU);
+    const s = shortages(o).find((x) => x.sku === sku);
+    if (s) return { short: true, text: t("{n} in stock", { n: NUMBER.format(s.have) }) };
+    // "covered" only when the stock left takes it: a line added or raised since
+    // the run carries no reason of its own.
+    const left = num(line.Final_Stock);
+    if (left === null) return null;
+    if (line.Short || skuUnits(o, sku) <= left) return { short: false, text: t("covered") };
+    return { short: true, text: t("{n} left in stock", { n: NUMBER.format(left) }) };
+  }
   if (line.Short) {
     const sku = str(line.SKU);
     // Only the short problem: the SKU may carry another one (a bad quantity) first.
@@ -237,14 +275,13 @@ function paneLines(o) {
     const main = el("div", "line-main");
     const top = el("div", "line-top");
     top.append(el("span", "line-sku", sku || DASH), el("span", "line-qty", "× " + fmtInt(line.Quantity)));
-    main.append(top);
-    if (str(line.Product_Name)) {
-      const product = el("div", "line-product", str(line.Product_Name));
-      product.title = str(line.Product_Name);
-      main.append(product);
-    }
+    const under = el("div", "line-under");
+    const product = el("span", "line-product", str(line.Product_Name));
+    product.title = str(line.Product_Name);
+    under.append(product);
     const stock = stockSentence(o, line);
-    if (stock) main.append(el("div", "line-stock" + (stock.short ? " short" : ""), stock.text));
+    if (stock) under.append(el("span", "line-stock" + (stock.short ? " short" : ""), stock.text));
+    main.append(top, under);
     for (const text of lotTexts(line)) main.append(el("div", "line-lot", text));
     const more = paneButton("ghost icon compact line-menu-button", "⋯", t("Actions for this line"));
     more.addEventListener("click", () => openPaneMenu(more, "line-menu", [
