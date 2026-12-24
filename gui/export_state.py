@@ -271,7 +271,10 @@ def export_with_labels(batch, session_path, analysis_df, tag_categories, session
             cause = error if isinstance(error, PermissionError) else error.__cause__
             held = ""
             if isinstance(cause, PermissionError):
-                held = Path(cause.filename or barcode_pdf_path(barcodes_dir(session_path, stem), stem)).name
+                # A failed rename names its temp source first; the target is filename2.
+                held = Path(
+                    cause.filename2 or cause.filename or barcode_pdf_path(barcodes_dir(session_path, stem), stem)
+                ).name
             labels[outcome.output_file] = {"error": held}
     return outcomes, labels
 

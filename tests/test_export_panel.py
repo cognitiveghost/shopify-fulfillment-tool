@@ -436,3 +436,17 @@ def test_todays_export_button_opens_the_session_with_the_panel(exporting, qtbot)
     qtbot.wait(300)
     qtbot.waitUntil(lambda: window._session_job is None, timeout=10000)
     assert window.actions_handler._export is not None
+
+
+def test_a_held_label_pdf_is_named_not_its_temp_file(tmp_path, monkeypatch):
+    def held(*a, **k):  # what os.replace raises: the temp source, then the target
+        raise PermissionError(
+            13, "in use", str(tmp_path / "DHL_barcodes.pdf.1dbf4ae1.tmp"), None,
+            str(tmp_path / "DHL_barcodes.pdf"),
+        )
+
+    monkeypatch.setattr(export_state, "generate_list_labels", held)
+    _outcomes, labels = export_state.export_with_labels(
+        [{**DHL, "report_type": "packing_lists"}], tmp_path, _df(), {}, "s", None
+    )
+    assert next(iter(labels.values())) == {"error": "DHL_barcodes.pdf"}
