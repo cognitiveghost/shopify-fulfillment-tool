@@ -1,0 +1,271 @@
+"""The Today screen: every client's open sessions and the next step for each.
+
+A widget that hosts one web view. It reads the clients one at a time off the
+GUI thread and only reads: Browse stays the one place that syncs statuses.
+
+The reading thread is a plain daemon thread, so closing the app never waits
+for a slow share.
+"""
+
+import logging
+import os
+import threading
+import time
+from datetime import datetime
+
+from PySide6.QtCore import QObject, Signal
+from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWidgets import QVBoxLayout, QWidget
+
+from gui.session_browser_widget import _read_tracking
+from gui.today_bridge import mount_today_page
+from gui.today_state import action_for, row_key, today_state
+from gui.web_page import is_current_page
+
+logger = logging.getLogger(__name__)
+
+# Showing the page again reads again only after this long. F5 and Refresh always do.
+REFRESH_AFTER_S = 30
+
+
+class _Reads(QObject):
+    """What a reading thread reports. `run` is the run it belongs to."""
+
+    listed = Signal(int, str, object)  # run, server path, [client ids]
+    client = Signal(int, str, str, object)  # run, client id, name, sessions or None
+    done = Signal(int, bool)  # run, the server was lost
+
+
+def _stamp_tracking(sessions) -> None:
+    """When tracking was added: shipments.csv writes don't touch session_info.json."""
+    for entry in sessions:
+        if entry.get("tracked_orders"):
+            try:
+                changed = os.stat(os.path.join(entry["session_path"], "shipments.csv")).st_mtime
+            except OSError:
+                continue
+            entry["tracked_at"] = datetime.fromtimestamp(changed).astimezone().isoformat()
+
+
+def _reachable(base) -> bool:
+    try:
+        return (base / "Clients").is_dir()
+    except OSError:
+        return False
+
+
+def _list_sessions(session_manager, client_id: str) -> list[dict]:
+    """list_client_sessions, but raising where it would answer [] to a failed read."""
+    sessions = session_manager.list_client_sessions(client_id)
+    if not sessions:
+        try:
+            os.stat(session_manager.sessions_root / f"CLIENT_{client_id}")
+        except FileNotFoundError:
+            pass  # no session was ever made for this client
+    return sessions
+
+
+def read_all(profile_manager, session_manager, reads, run: int, stop: threading.Event) -> None:
+    """Read every client's sessions, one signal per client. Runs off the GUI thread."""
+    started = time.perf_counter()
+    lost = False
+    count = 0
+    try:
+        base = profile_manager.base_path
+        # Not list_clients(): it answers [] when the share can't be read.
+        # scandir, so a share that drops raises instead of reading as "not a folder".
+        try:
+            with os.scandir(base / "Clients") as entries:
+                client_ids = sorted(
+                    d.name[len("CLIENT_"):]
+                    for d in entries
+                    if d.name.startswith("CLIENT_") and d.is_dir()
+                )
+        except OSError:
+            logger.warning("Today: the client list couldn't be read", exc_info=True)
+            lost = True
+            return
+        if not _reachable(base):
+            lost = True
+            return
+        reads.listed.emit(run, str(base), client_ids)
+        for client_id in client_ids:
+            if stop.is_set():
+                return
+            name = client_id
+            try:
+                config = profile_manager.load_client_config(client_id) or {}
+                name = config.get("client_name") or client_id
+                sessions = _list_sessions(session_manager, client_id)
+                _read_tracking(sessions, stop=stop.is_set)
+                _stamp_tracking(sessions)
+            except Exception:
+                logger.warning("Today: CLIENT_%s couldn't be read", client_id, exc_info=True)
+                sessions = None
+            # A share that dropped reads as an empty client: check before believing it.
+            if not _reachable(base):
+                lost = True
+                return
+            reads.client.emit(run, client_id, name, sessions)
+            count += 1
+    except Exception:
+        logger.exception("Today: reading the sessions failed")
+        lost = True
+    finally:
+        logger.info(
+            "Today: read %s clients in %s ms%s",
+            count,
+            round((time.perf_counter() - started) * 1000),
+            " (server lost)" if lost else "",
+        )
+        if not stop.is_set():
+            reads.done.emit(run, lost)
+
+
+class TodayPage(QWidget):
+    """Signals: what the operator asked for, and how many sessions need them."""
+
+    openRequested = Signal(str, str, str)  # client id, session path, action
+    newSessionRequested = Signal()
+    needChanged = Signal(int)
+    serverLost = Signal()
+
+    # Class variable for testing - set to False to read in line, with no thread.
+    USE_ASYNC = True
+
+    def __init__(self, profile_manager, session_manager, parent=None):
+        super().__init__(parent)
+        self.profile_manager = profile_manager
+        self.session_manager = session_manager
+        self._clients: dict = {}  # client id -> sessions, or None when unreadable
+        self._names: dict = {}
+        self._base = None  # the server the rows came from
+        self._updated: datetime | None = None
+        self._lost = False
+        self._connected = True
+        self._run = 0
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+        self._started_at: float | None = None
+        self._reading: tuple[int, int] | None = None
+        self._reads = _Reads()
+        self._reads.listed.connect(self._on_listed)
+        self._reads.client.connect(self._on_client)
+        self._reads.done.connect(self._on_done)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.view = QWebEngineView(self)
+        self.bridge = mount_today_page(self.view)
+        layout.addWidget(self.view, 1)
+        self.bridge.refreshRequested.connect(self.refresh)
+        self.bridge.newSessionRequested.connect(self.newSessionRequested)
+        self.bridge.actionRequested.connect(self._act)
+        self._push()
+
+    def has_rows(self) -> bool:
+        return bool(self._clients)
+
+    def _push(self) -> None:
+        state = today_state(
+            clients=self._clients,
+            names=self._names,
+            now=datetime.now().astimezone(),
+            reading=self._reading,
+            updated=self._updated,
+            lost=self._lost or not self._connected,
+        )
+        self.bridge.set_state(state)
+        self.needChanged.emit(state["need"])
+
+    def set_connected(self, connected: bool) -> None:
+        was, self._connected = self._connected, connected
+        if connected and not was:
+            self._lost = False
+            self._started_at = None
+        self._push()
+        if connected and not was and is_current_page(self):
+            self.refresh()
+
+    def page_shown(self) -> None:
+        if self._started_at is None or time.monotonic() - self._started_at >= REFRESH_AFTER_S:
+            self.refresh()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if is_current_page(self):
+            self.page_shown()
+
+    def refresh(self) -> None:
+        """Read every client again. One run at a time; the old rows stay meanwhile."""
+        if not self._connected:
+            return
+        base = str(self.profile_manager.base_path)
+        if base == self._base and self._thread is not None and self._thread.is_alive():
+            return
+        if base != self._base:
+            self._stop.set()  # a read of the old server has nothing left to say
+            # Another server: none of these rows belong to it.
+            self._base, self._clients, self._names, self._updated = base, {}, {}, None
+        self._run += 1
+        self._started_at = time.monotonic()
+        self._reading = (0, len(self._clients))
+        self._stop = threading.Event()
+        args = (self.profile_manager, self.session_manager, self._reads, self._run, self._stop)
+        self._push()
+        if not self.USE_ASYNC:
+            read_all(*args)
+            return
+        self._thread = threading.Thread(target=read_all, args=args, daemon=True, name="today-read")
+        self._thread.start()
+
+    def _on_listed(self, run: int, _base: str, client_ids: list) -> None:
+        if run != self._run:
+            return
+        self._lost = False
+        # A client archived or deleted since the last run leaves with its rows.
+        self._clients = {c: s for c, s in self._clients.items() if c in client_ids}
+        self._reading = (0, len(client_ids))
+        self._push()
+
+    def _on_client(self, run: int, client_id: str, name: str, sessions) -> None:
+        if run != self._run:
+            return
+        self._clients[client_id] = sessions
+        self._names[client_id] = name
+        if self._reading:
+            self._reading = (self._reading[0] + 1, self._reading[1])
+        self._push()
+
+    def _on_done(self, run: int, lost: bool) -> None:
+        if run != self._run:
+            return
+        self._reading = None
+        self._lost = lost
+        if lost:
+            self._started_at = None  # the next show tries again
+        else:
+            self._updated = datetime.now().astimezone()
+        self._push()
+        if lost:
+            self.serverLost.emit()
+
+    def _act(self, key: str) -> None:
+        if self._lost or not self._connected:
+            return
+        for client_id, sessions in self._clients.items():
+            for entry in sessions or []:
+                if row_key(client_id, entry.get("session_name", "")) != key:
+                    continue
+                action = action_for(entry, datetime.now().astimezone())
+                if action and entry.get("session_path"):
+                    self.openRequested.emit(client_id, entry["session_path"], action)
+                return
+
+    def stop(self) -> None:
+        """The app is closing: tell a running read to stop, and don't wait."""
+        self._stop.set()
+
+    def closeEvent(self, event):
+        self.stop()
+        super().closeEvent(event)

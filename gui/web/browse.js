@@ -272,7 +272,8 @@ function renderList(loading, visible) {
   const rest = visible.filter((row) => !row.why);
   let html = "";
   if (attention.length) html += groupHtml(t("Needs attention"), attention, attentionNote(attention), true);
-  if (rest.length) html += groupHtml(attention.length ? t("Everything else") : tabLabel(), rest, "", false);
+  // With nothing to set apart, a heading would only repeat the chosen tab.
+  if (rest.length) html += attention.length ? groupHtml(t("Everything else"), rest, "", false) : rest.map(rowHtml).join("");
   els.list.innerHTML = html;
 }
 

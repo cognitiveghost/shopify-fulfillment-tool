@@ -211,8 +211,8 @@ def test_alt_up_moves_a_column_before_the_previous_row(qtbot, doc):
         "new KeyboardEvent('keydown', {key: 'ArrowUp', altKey: true, bubbles: true, cancelable: true}))",
     )
     order = stored["order"]
-    # The default order puts Missing directly above Age, so Alt+Up moves Age above Missing.
-    assert order.index("age") == order.index("missing") - 1
+    # The default order puts Tags directly above Age, so Alt+Up moves Age above Tags.
+    assert order.index("age") == order.index("internal_tags") - 1
 
 
 def test_a_drop_on_the_top_half_moves_the_column_before_that_row(qtbot, doc):
@@ -470,3 +470,10 @@ def test_no_cell_class_is_a_kit_class():
     local = set(re.findall(r"\.(?:cell|head)\.([a-z][a-z0-9_-]*)", css))
     # `.mono` is the kit's own font utility, and a cell wants exactly that.
     assert (local & kit) - {"mono"} == set()
+
+
+def test_a_saved_column_order_is_kept(qtbot, doc):
+    view, bridge = doc
+    bridge.set_column_settings({"order": ["status", "order", "internal_tags", "missing"]})
+    _until_js(qtbot, view, "orderedColumns()[2].key === 'internal_tags'")
+    assert _eval(qtbot, view, "orderedColumns()[3].key") == "missing"

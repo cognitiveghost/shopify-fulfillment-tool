@@ -87,7 +87,7 @@ def test_the_tab_bar_is_gone_and_the_rail_took_its_place(main_window):
     assert not main_window.main_tabs.tabBar().isVisible()
     assert main_window.nav_rail.button(4) is not None
     with pytest.raises(IndexError):
-        main_window.nav_rail.set_current(5)
+        main_window.nav_rail.set_current(6)
 
 
 def test_the_pages_keep_the_old_tab_titles(main_window):
@@ -407,8 +407,9 @@ def test_going_offline_on_logs_stays_on_logs(main_window):
 
 def test_ctrl_f_does_not_open_a_results_page_that_is_not_offered(main_window):
     assert not main_window.nav_rail.button(1).isEnabled()
+    before = main_window.main_tabs.currentIndex()
     main_window._focus_results_search()
-    assert main_window.main_tabs.currentIndex() == 0
+    assert main_window.main_tabs.currentIndex() == before
 
 
 def test_client_settings_needs_a_client(main_window):

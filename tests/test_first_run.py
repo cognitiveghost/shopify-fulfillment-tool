@@ -109,11 +109,11 @@ def test_the_sidebar_says_so_too(offline_window):
     assert sidebar.retry_button.isVisible()
 
 
-def test_the_rail_has_five_items_and_no_footer(offline_window):
+def test_the_rail_has_six_items_and_no_footer(offline_window):
     from PySide6.QtWidgets import QToolButton
 
     rail = offline_window.nav_rail
-    assert len(rail.findChildren(QToolButton)) == 5
+    assert len(rail.findChildren(QToolButton)) == 6
     assert not hasattr(offline_window, "connection_btn")
 
 

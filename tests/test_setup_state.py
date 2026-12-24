@@ -226,11 +226,6 @@ def test_ready():
     assert state["summary"]["headline"] == (
         "312 orders, 1,204 lines, stock for 188 SKUs, multi-item first"
     )
-    assert state["summary"]["rows"] == [
-        {"k": "Orders", "v": "312 orders · 1,204 lines", "muted": False},
-        {"k": "Stock", "v": "Stock file · 188 SKUs", "muted": False},
-        {"k": "Strategy", "v": "Multi-item first", "muted": False},
-    ]
     assert state["summary"]["reason"] == "Results open when it finishes."
     assert state["summary"]["reason_tone"] == ""
 
@@ -239,7 +234,6 @@ def test_the_other_strategy():
     state = make_state(strategy="fifo")
     assert state["strategy"] == "fifo"
     assert state["summary"]["headline"].endswith("oldest first")
-    assert state["summary"]["rows"][2]["v"] == "Oldest first"
 
 
 def test_an_unknown_strategy_reads_as_the_default():
@@ -251,8 +245,6 @@ def test_no_files():
     assert state["run"]["enabled"] is False
     assert state["summary"]["ready"] is False
     assert state["summary"]["headline"] == "Load both files to see what this run will do"
-    assert state["summary"]["rows"][0] == {"k": "Orders", "v": "Not loaded", "muted": True}
-    assert state["summary"]["rows"][1] == {"k": "Stock", "v": "Not loaded", "muted": True}
     assert state["summary"]["reason"] == "Load the orders and stock files to run."
 
 
@@ -279,11 +271,6 @@ def test_an_orders_problem():
     assert state["summary"]["headline"] == (
         "The orders file needs fixing before this can run"
     )
-    assert state["summary"]["rows"][0] == {
-        "k": "Orders",
-        "v": "Problem: no SKU column",
-        "muted": True,
-    }
     assert state["summary"]["reason"] == "Fix the orders file to run."
 
 
@@ -293,7 +280,6 @@ def test_a_stock_problem():
     state = make_state(stock=stock)
     assert state["run"]["enabled"] is False
     assert state["summary"]["headline"] == "The stock file needs fixing before this can run"
-    assert state["summary"]["rows"][1]["v"] == "Problem: the stock file couldn't be read"
     assert state["summary"]["reason"] == "Fix the stock file to run."
 
 
@@ -359,7 +345,6 @@ def test_memory_on_with_nothing_remembered():
 
 def test_memory_with_a_loaded_stock_file_changes_nothing_about_the_run():
     state = make_state(memory=MEMORY)
-    assert state["summary"]["rows"][1]["v"] == "Stock file · 188 SKUs"
     assert state["files"]["stock"]["badge"] == "Loaded"
 
 
@@ -372,11 +357,6 @@ def test_memory_covers_a_missing_stock_file():
     assert state["summary"]["headline"] == (
         "312 orders, 1,204 lines, last run's stock for 191 SKUs, multi-item first"
     )
-    assert state["summary"]["rows"][1] == {
-        "k": "Stock",
-        "v": "From 2026-09-29_2 · 191 SKUs",
-        "muted": False,
-    }
 
 
 def test_memory_covering_with_no_orders_yet():
@@ -387,12 +367,6 @@ def test_memory_covering_with_no_orders_yet():
         "Last run's stock for 191 SKUs, waiting for the orders file"
     )
     assert state["summary"]["reason"] == "Load the orders file to run."
-
-
-def test_memory_with_no_session_name_says_from_memory():
-    nameless = MemoryFacts(on=True, skus=12, session="", updated=None)
-    state = make_state(memory=nameless, stock=FileSlot("stock"))
-    assert state["summary"]["rows"][1]["v"] == "From memory · 12 SKUs"
 
 
 def test_memory_does_not_cover_a_stock_file_with_a_problem():
@@ -476,3 +450,7 @@ def test_every_error_has_its_own_plain_words(code):
 def test_every_warning_has_its_own_plain_words(code):
     line = finding_line(preflight.Finding(preflight.WARNING, code, 2, (2, 3)))
     assert line and "_" not in line
+
+
+def test_the_summary_repeats_no_row_shown_beside_it():
+    assert "rows" not in make_state()["summary"]

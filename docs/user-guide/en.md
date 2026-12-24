@@ -21,9 +21,30 @@ Packing Tool packs the packing lists that Fulfilment made. The steps are:
 3. To change the language, click **EN** or **BG** at the bottom of the sidebar. To switch the theme, click **Light** or **Dark**.
 4. Click ⋯ at the top right. The menu has **User guide**, **Server connection…**, **Check for updates…** and **Keyboard shortcuts…**.
 
-![The main window when the app opens, with client ALMA chosen and no session open](img/en/start.png)
+![Setup with client ALMA chosen and no session open](img/en/start.png)
 
 ![The ⋯ menu open, with User guide, Server connection, Check for updates and Keyboard shortcuts](img/en/language.png)
+
+#### Today: every client's open sessions
+
+The app opens on **Today**. It needs no client chosen. It lists the open sessions of all clients, the ones that need you first.
+
+![The Today page listing open sessions with their stage and next step](img/en/today.png)
+
+| Stage | Button | What it does |
+|---|---|---|
+| Loaded | **Run analysis** | Opens the session on Setup. It does not start the run. |
+| Analysed | **Export packing lists** | Opens the session's results. |
+| Packed | **Add tracking** | Opens the session in Tools. |
+| Paused, Stale, Incomplete | **Open session** | Opens the session. |
+| Packing | none | Shows how many orders are packed. |
+
+- A button switches to the session's client for you.
+- **Refresh** (F5) reads the server again. Ctrl+0 comes back to Today.
+- A session with nothing new for 14 days is not listed. A line says how many there are in **Browse**.
+- **Finished in the last 2 days** opens a list of shipped and closed sessions.
+- **CLIENT_… could not be read** means that client's folder didn't answer. The other clients are still shown.
+- If the server can't be reached, the last rows stay and their buttons are off.
 
 ### 3. Choose a client
 
@@ -54,7 +75,7 @@ A session holds one day's orders for one client.
 
 ### 5. Run the analysis
 
-1. Check the **Run summary** card on the right. It shows the orders and lines, the stock used and the strategy.
+1. Check the **Run summary** card on the right. It says how many orders and lines the run takes, which stock and which strategy.
 2. Click **Run analysis**. You can also press **Ctrl+R**.
 3. Wait. The Setup page shows the step the run is on. When the run finishes, the **Results** tab opens.
 
@@ -65,9 +86,10 @@ Click **Results** in the sidebar. The table has one row for each order.
 - **Ready** means the whole order can ship. **Blocked** means at least one SKU line is short, so the whole order waits. Excel files and Settings still call it **Fulfillable**.
 - The buttons **All**, **Ready** and **Blocked** show how many orders there are of each. Click one to see only those.
 - To find an order, type in the search box **Order, customer or SKU**.
-- To narrow the list, click **Courier**, **Tags** or **Flags** and tick as many as you need. The flags are **Repeat**, **Unknown SKU**, **Low stock** and **3 or more lines**. To keep the choice for later, click **Save as view**; find it again under **Views**.
+- To narrow the list, click **Filters** and tick as many as you need under **Courier**, **Tags** or **Flags**. The number on the button shows how many are on. Tick **Starts with** to match only the beginning of a number, name or SKU. The flags are **Repeat**, **Unknown SKU**, **Low stock** and **3 or more lines**. To keep the choice for later, click **Save as view**; find it again under **Views**.
 - To choose and order the columns, click **Columns**. **Status** and **Order** always stay first.
-- Click a row. The **Order detail** pane on the right says whether the order can ship and, if it cannot, why.
+- Click a row. The **Order detail** pane on the right says whether the order can ship and, if it cannot, why. An order short of stock shows one line for each missing SKU. The copy button beside the order number copies it.
+- **Checks passed** at the end of the filter bar means the last run's self-check found nothing. A banner over the table means it did: open it to read what.
 - To hold a ready order, click **Hold** in the detail pane. To mark a blocked order as ready, click **Mark ready**.
 - Tick the boxes at the start of several rows to act on those orders together. The buttons appear under the table.
 - To make packing lists and stock exports, click **Export**. See section 7.

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Today</title>
+<!-- gui/web_page.py writes theme_css_vars() over the marker before the page
+     loads, then today.js keeps it current from the bridge. -->
+<style id="theme-vars">/* theme-vars */</style>
+<link rel="stylesheet" href="../../shared/web/kit.css">
+<link rel="stylesheet" href="today.css">
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="../../shared/web/page.js" defer></script>
+<script src="today.js" defer></script>
+</head>
+<body>
+<main id="today" data-view="">
+  <header class="head">
+    <h1 data-i18n>Today</h1>
+    <span id="summary" class="summary"></span>
+    <span class="spacer"></span>
+    <button id="refresh" class="btn secondary" type="button" data-i18n-attr="title" title="Refresh  F5" data-i18n>Refresh</button>
+    <button id="new-session" class="btn primary" type="button" data-i18n>New session</button>
+  </header>
+  <p id="offline" class="offline" role="alert" hidden></p>
+  <section id="panel" class="card panel" hidden></section>
+  <section id="list" class="card list" hidden>
+    <div class="list-head grid">
+      <span data-i18n>Client</span>
+      <span data-i18n>Session</span>
+      <span data-i18n>Stage</span>
+      <span data-i18n>Where it stands</span>
+      <span data-i18n>Next step</span>
+    </div>
+    <div id="rows"></div>
+  </section>
+  <div id="notes" class="notes"></div>
+  <section id="finished" hidden>
+    <button id="finished-toggle" class="btn ghost finished-toggle" type="button" aria-expanded="false" data-i18n>Finished in the last 2 days</button>
+    <div id="finished-rows" class="card" hidden></div>
+  </section>
+</main>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden>
+  <span id="toast-text"></span>
+</div>
+</body>
+</html>

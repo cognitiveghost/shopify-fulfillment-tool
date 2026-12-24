@@ -1,0 +1,133 @@
+// The Today page. Python words every row (gui/today_state.py) and sends it as
+// bridge.state; this file draws it and reports the buttons pressed, by row key.
+"use strict";
+
+const els = {};
+const TOAST_MS = 4000;
+const page = { bridge: null, state: { view: "" }, finishedOpen: false, renders: 0, toastTimer: null };
+
+function esc(value) {
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function badge(row) {
+  return `<span class="badge ${esc(row.tone)}"><span class="badge-dot ${esc(row.dot)}"></span>${esc(row.label)}</span>`;
+}
+
+function rowHtml(row, offline) {
+  const bar = row.pct === null || row.pct === undefined
+    ? ""
+    : `<span class="track"><span class="fill" style="width:${Number(row.pct) || 0}%"></span></span>`;
+  const step = row.action
+    ? `<button class="btn secondary" type="button" data-key="${esc(row.key)}"${offline ? " disabled" : ""}>${esc(row.action_label)}</button>`
+    : `<span class="idle">${esc(row.idle)}</span>`;
+  const comment = row.comment ? `<span class="sub" title="${esc(row.comment)}">${esc(row.comment)}</span>` : "";
+  return `<div class="row grid">
+    <span class="client">${esc(row.client)}</span>
+    <span class="session">${esc(row.session)}${comment}</span>
+    <span>${badge(row)}</span>
+    <span><span class="stands-line">${esc(row.stands)}${bar}</span><span class="sub">${esc(row.when)}</span></span>
+    <span>${step}</span>
+  </div>`;
+}
+
+const PANELS = {
+  loading: () => [t("Reading sessions from the server…"), ""],
+  lost: () => [t("The server can't be reached"), t("Check the network, then press Refresh.")],
+  no_clients: () => [t("No clients yet"), t("Create a client in the bar above.")],
+  nothing: () => [t("No open sessions"), t("Start one with New session.")],
+};
+
+function render() {
+  const s = page.state || {};
+  const view = s.view || "";
+  els.today.dataset.view = view;
+  const focused = document.activeElement && document.activeElement.dataset.key;
+  els.summary.textContent = s.summary || "";
+  // The panel says it itself when there is nothing else on the page.
+  els.offline.hidden = !(s.offline && view === "list");
+  els.offline.textContent = s.offline_note || "";
+  els.newSession.disabled = Boolean(s.offline);
+  const panel = PANELS[view];
+  els.panel.hidden = !panel;
+  if (panel) {
+    const [title, text] = panel();
+    els.panel.innerHTML = `<div class="state"><p class="state-title">${title}</p><p class="state-text">${text}</p></div>`;
+  }
+  const rows = s.rows || [];
+  els.list.hidden = view !== "list" || !rows.length;
+  els.rows.innerHTML = rows.map((row) => rowHtml(row, s.offline)).join("");
+  els.notes.innerHTML =
+    (s.unreadable || []).map((line) => `<span class="unreadable">${esc(line)}</span>`).join("") +
+    (s.older || []).map((line) => `<span>${esc(line)}</span>`).join("");
+  const finished = s.finished || [];
+  els.finished.hidden = !finished.length;
+  els.finishedToggle.setAttribute("aria-expanded", String(page.finishedOpen));
+  els.finishedRows.hidden = !page.finishedOpen;
+  els.finishedRows.innerHTML = finished
+    .map(
+      (row) => `<div class="done-row grid"><span>${esc(row.client)}</span><span class="session">${esc(row.session)}</span><span>${badge(row)}</span><span>${esc(row.orders)}</span><span></span></div>`,
+    )
+    .join("");
+  if (focused) {
+    const again = document.querySelector(`[data-key="${CSS.escape(focused)}"]`);
+    if (again && !again.disabled) again.focus();
+  }
+  page.renders += 1;
+  document.documentElement.dataset.renders = String(page.renders);
+}
+
+function raiseToast(text) {
+  els.toastText.textContent = text;
+  els.toast.hidden = false;
+  if (page.toastTimer !== null) clearTimeout(page.toastTimer);
+  page.toastTimer = setTimeout(() => { els.toast.hidden = true; }, TOAST_MS);
+}
+
+function bind() {
+  const ids = {
+    today: "today", summary: "summary", refresh: "refresh", newSession: "new-session",
+    offline: "offline", panel: "panel", list: "list", rows: "rows", notes: "notes",
+    finished: "finished", finishedToggle: "finished-toggle", finishedRows: "finished-rows",
+    themeVars: "theme-vars", toast: "toast", toastText: "toast-text",
+  };
+  for (const name of Object.keys(ids)) els[name] = document.getElementById(ids[name]);
+  els.refresh.addEventListener("click", () => page.bridge && page.bridge.refresh());
+  els.newSession.addEventListener("click", () => page.bridge && page.bridge.newSession());
+  els.rows.addEventListener("click", (event) => {
+    const button = event.target.closest("button[data-key]");
+    if (button && page.bridge) page.bridge.act(button.dataset.key);
+  });
+  els.finishedToggle.addEventListener("click", () => {
+    page.finishedOpen = !page.finishedOpen;
+    render();
+  });
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  bind();
+  new QWebChannel(qt.webChannelTransport, (channel) => {
+    const bridge = channel.objects.today;
+    page.bridge = bridge;
+    applyStrings(bridge);
+    const applyState = () => {
+      page.state = bridge.state || { view: "" };
+      render();
+    };
+    const applyTheme = () => {
+      els.themeVars.textContent = bridge.themeCss;
+      requestAnimationFrame(() => requestAnimationFrame(() => bridge.themeApplied()));
+    };
+    bridge.stateChanged.connect(applyState);
+    bridge.themeCssChanged.connect(applyTheme);
+    bridge.toastRaised.connect((text) => raiseToast(text));
+    applyTheme();
+    applyState();
+    reportPaints(bridge);
+    document.documentElement.dataset.bridge = "ready";
+  });
+});
