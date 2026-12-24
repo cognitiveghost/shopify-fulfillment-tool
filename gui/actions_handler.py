@@ -5,7 +5,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
-from PySide6.QtCore import QObject, Signal
+from PySide6.QtCore import QObject, QTimer, Signal
 from PySide6.QtWidgets import QFileDialog, QWidget
 
 from gui import export_state
@@ -73,6 +73,7 @@ class ActionsHandler(QObject):
         self._export_running = None  # the panel whose job is running
         self._export_session = None  # the session that job writes into
         self._export_keys = []  # the panel rows that job writes
+        self._close_after_reports = False  # the window was closed mid-export
         # Set by Cancel on the UI thread, read by the run at each step.
         self._cancel = threading.Event()
         self.analysis_progress.connect(self._on_analysis_progress)
@@ -733,9 +734,11 @@ class ActionsHandler(QObject):
         """What the panel needs to know about files already written."""
         made, withdrawn = export_state.files_made(session_path, lists, stock)
         try:
-            recorded = report_jobs.recorded_fingerprints(
-                self.mw.session_manager.get_session_info(str(session_path))
-            )
+            info = self.mw.session_manager.get_session_info(str(session_path))
+            recorded = {
+                **report_jobs.recorded_fingerprints(info),
+                **report_jobs.recorded_stock_fingerprints(info),
+            }
         except Exception:
             self.log.exception("Could not read the packing list fingerprints")
             recorded = {}
@@ -759,6 +762,13 @@ class ActionsHandler(QObject):
         self.mw.results_bridge.set_export_panel(
             export_state.panel_payload(panel, df, self._export_busy())
         )
+
+    def reports_running(self) -> bool:
+        return self._reports_worker is not None
+
+    def close_when_written(self) -> None:
+        self._close_after_reports = True
+        self._results_toast(_("Still writing files. The app closes when they're done."))
 
     def _export_busy(self) -> bool:
         """A report job or an analysis run: either way the files must wait."""
@@ -828,7 +838,7 @@ class ActionsHandler(QObject):
         job = export_state.export_with_labels if with_labels else report_jobs.generate_reports
         worker = Worker(job, batch, session_path, *self._report_snapshot(batch))
         worker.signals.result.connect(self._on_export_done)
-        worker.signals.error.connect(self.on_task_error)
+        worker.signals.error.connect(self._on_reports_error)
         worker.signals.finished.connect(self._on_reports_finished)
         self._reports_worker = worker
         self._export_running = self._export
@@ -841,6 +851,9 @@ class ActionsHandler(QObject):
     def _on_export_done(self, result) -> None:
         """A finished job, on the GUI thread: into the panel that started it, or toasts."""
         outcomes, labels = result if isinstance(result, tuple) else (result, {})
+        # A failure must be read, so the window then stays open.
+        if any(o.failed for o in outcomes) or any("error" in made for made in labels.values()):
+            self._close_after_reports = False
         panel = self._export
         in_panel = panel is not None and panel is self._export_running
         if in_panel:
@@ -852,7 +865,15 @@ class ActionsHandler(QObject):
             for name, value in self._files_in_session(panel.session_path, panel.lists, panel.stock).items():
                 setattr(panel, name, value)
             panel.recorded.update(
-                {Path(o.output_file).stem: o.fingerprint for o in outcomes if o.fingerprint}
+                {
+                    (
+                        report_jobs.stock_key(o.output_file)
+                        if o.report_type == export_state.STOCK
+                        else Path(o.output_file).stem
+                    ): o.fingerprint
+                    for o in outcomes
+                    if o.fingerprint
+                }
             )
         # Quiet only while the panel is in front of the operator.
         quiet = in_panel and self.mw.main_tabs.currentIndex() == 1
@@ -913,7 +934,8 @@ class ActionsHandler(QObject):
                     continue
                 detail = (
                     _(
-                        "{file} is open in another program. Close it, then generate again.",
+                        "Couldn't write {file}. Close it if it is open, check you can reach the folder, "
+                        "then generate again.",
                         file=outcome.locked_file,
                     )
                     if outcome.locked_file
@@ -957,10 +979,17 @@ class ActionsHandler(QObject):
         ):
             self.mw.session_browser.mark_dirty()
 
+    def _on_reports_error(self, error) -> None:
+        self._close_after_reports = False
+        self.on_task_error(error)
+
     def _on_reports_finished(self) -> None:
         self._reports_worker = None
         self._export_running = None
         self.refresh_export()
+        if self._close_after_reports:
+            self._close_after_reports = False
+            QTimer.singleShot(0, self.mw.close)
 
     def _apply_filters(self, df, filters):
         """Apply a report config's filters to a DataFrame.

@@ -1712,6 +1712,13 @@ class MainWindow(QMainWindow):
         """
         from shared.theme import save_window_geometry
 
+        # Closing mid-export would lose the files not written yet, the barcode
+        # labels above all: finish first, then close.
+        if self.actions_handler.reports_running():
+            self.actions_handler.close_when_written()
+            event.ignore()
+            return
+
         if not self.confirm_leaving_unsaved():
             event.ignore()
             return

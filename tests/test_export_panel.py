@@ -2,16 +2,20 @@
 
 import json
 import logging
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pandas as pd
 import pytest
+import shiboken6
+from PySide6.QtGui import QCloseEvent
 from test_stale_session import _open_with_state, main_window  # noqa: F401
 
 from gui import export_state
 from gui.export_state import ExportPanel, filter_words, panel_payload, result_rows
+from gui.log_handler import QtLogHandler
 from shopify_tool import report_jobs
 from shopify_tool.report_jobs import ReportOutcome
 
@@ -116,7 +120,7 @@ def test_failing_labels_leave_the_list_written(tmp_path, monkeypatch):
     assert not outcomes[0].failed
     rows = result_rows(outcomes, labels)
     assert [r["ok"] for r in rows] == [True, False]
-    assert "DHL_barcodes.pdf is open" in rows[1]["text"]
+    assert "write DHL_barcodes.pdf" in rows[1]["text"]
 
 
 def test_every_file_is_listed_when_one_fails():
@@ -369,3 +373,53 @@ def test_show_filters_the_table_to_the_orders_off_the_lists(qtbot, page):
     bridge.set_export_panel({})
     qtbot.waitUntil(lambda: _eval(qtbot, view, "document.getElementById('export-panel').hidden") is True)
     assert _eval(qtbot, view, shown) == "#2"  # the chip stays until it is removed
+
+
+def test_a_stock_export_reads_out_of_date_after_orders_change(exporting, qtbot):
+    window, _ = exporting
+    handler = window.actions_handler
+    handler.open_export_panel()
+    handler.run_export()
+    qtbot.waitUntil(lambda: handler._reports_worker is None, timeout=30000)
+    handler.close_export()
+    window.analysis_results_df.loc[0, "Order_Fulfillment_Status"] = "Not Fulfillable"
+    handler.open_export_panel()
+    assert [r["mark"] for r in _shown(window)["stock"]] == ["Out of date"]
+
+
+def test_closing_during_an_export_waits_for_it(exporting, qtbot, monkeypatch):
+    window, session = exporting
+    handler = window.actions_handler
+    release = threading.Event()
+    real = report_jobs.generate_reports
+
+    def slow(*args):
+        release.wait(10)
+        return real(*args)
+
+    monkeypatch.setattr(report_jobs, "generate_reports", slow)
+    closed = []
+    monkeypatch.setattr(window, "close", lambda: closed.append(True))
+    handler.open_export_panel()
+    handler.run_export()
+    event = QCloseEvent()
+    window.closeEvent(event)
+    assert not event.isAccepted() and not closed
+    release.set()
+    qtbot.waitUntil(lambda: bool(closed), timeout=30000)
+    assert (session / "packing_lists" / "DPD.json").exists()
+
+
+def test_a_folder_without_access_names_the_file_not_a_temp_file(tmp_path, monkeypatch):
+    def denied(*args, **kwargs):
+        raise PermissionError(13, "Access is denied", str(tmp_path / ".DHL_tmp_x1.tmp"))
+
+    monkeypatch.setattr(report_jobs.packing_lists, "create_packing_list", denied)
+    outcome = report_jobs.generate_report({**DHL, "report_type": "packing_lists"}, tmp_path, _df(), {}, "s")
+    assert outcome.locked_file == "DHL.xlsx"
+
+
+def test_a_log_line_after_the_window_is_gone_does_not_fail_the_work():
+    handler = QtLogHandler()
+    shiboken6.delete(handler)
+    handler.emit(logging.LogRecord("x", logging.INFO, "f", 1, "late", None, None))
