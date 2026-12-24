@@ -4,6 +4,7 @@ import json
 
 import pandas as pd
 import pytest
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from test_results_bridge import _eval, _until_js
 
@@ -127,14 +128,11 @@ def test_the_pane_is_339_wide_and_as_tall_as_its_slot(qtbot, doc):
     assert size[1] == size[2]
 
 
-def test_a_short_order_names_the_sku_and_both_numbers(qtbot, doc):
+def test_a_short_order_says_how_many_are_missing(qtbot, doc):
     view, _ = doc
     _select(qtbot, view, "#10445")
-    assert _text(qtbot, view, ".verdict-title") == "Blocked: 1 of 3 lines is short"
-    assert (
-        "There were 4 units of TS-4409-B left for this order, and it wants 6."
-        in _text(qtbot, view, ".verdict-text")
-    )
+    assert _text(qtbot, view, ".verdict-title") == "Short 2 of TS-4409-B"
+    assert _eval(qtbot, view, "document.querySelector('.verdict-text')") in (None, "")
     assert (
         _eval(qtbot, view, "document.querySelectorAll('#pane .line.short').length") == 1
     )
@@ -417,12 +415,12 @@ def test_a_line_says_what_stock_it_has(qtbot, doc):
     view, _ = doc
     _select(qtbot, view, "#10445")
     short = "#pane .line[data-index=\"0\"] .line-stock"
-    assert _text(qtbot, view, short) == "4 of 6 in stock, short 2"
+    assert _text(qtbot, view, short) == "4 in stock"
     assert (
         _eval(qtbot, view, f"document.querySelector('{short}').classList.contains('short')")
         is True
     )
-    assert _text(qtbot, view, "#pane .line[data-index=\"1\"] .line-stock") == "18 left in stock"
+    assert _text(qtbot, view, "#pane .line[data-index=\"1\"] .line-stock") == "covered"
     assert _text(qtbot, view, "#pane .line[data-index=\"0\"] .line-sku") == "TS-4409-B"
     assert _text(qtbot, view, "#pane .line[data-index=\"0\"] .line-qty") == "× 6"
     _select(qtbot, view, "#10449")
@@ -527,3 +525,49 @@ def test_an_sku_missing_from_the_stock_file_needs_a_second_press(qtbot, doc):
     with qtbot.waitSignal(bridge.productAddRequested, timeout=3000) as blocker:
         _js(qtbot, view, "document.getElementById('add-go').click()")
     assert list(blocker.args) == ["#10443", "NOPE-1", 1]
+
+
+def test_an_order_short_of_two_skus_has_a_line_for_each(qtbot, doc):
+    view, bridge = doc
+    frame = pane_lines()
+    frame.loc[frame["Order_Number"] == "#10445", "System_note"] = (
+        "Cannot fulfill: TS-4409-B: Insufficient stock (need 6, have 4); TS-9002-C: Out of stock"
+    )
+    bridge.set_orders(frame)
+    _select(qtbot, view, "#10445")
+    assert _text(qtbot, view, ".verdict-title") == "Short 2 of TS-4409-B\nShort 2 of TS-9002-C"
+    assert _text(qtbot, view, '#pane .line[data-index="1"] .line-stock') == "0 in stock"
+    assert _text(qtbot, view, '#pane .line[data-index="2"] .line-stock') == "covered"
+
+
+def test_the_pane_copies_the_order_number_as_shown(qtbot, doc):
+    view, _ = doc
+    _select(qtbot, view, "#10445")
+    QGuiApplication.clipboard().setText("")
+    _js(qtbot, view, "document.getElementById('pane-copy-order').click()")
+    qtbot.waitUntil(lambda: QGuiApplication.clipboard().text() == "#10445", timeout=3000)
+
+
+def test_a_line_added_after_the_run_is_not_called_covered(qtbot, doc):
+    view, bridge = doc
+    frame = pane_lines()
+    added = frame[frame["Order_Number"] == "#10445"].iloc[[1]].assign(
+        SKU="NEW-1", Quantity=5, Final_Stock=0
+    )
+    bridge.set_orders(pd.concat([frame, added], ignore_index=True))
+    _select(qtbot, view, "#10445")
+    assert _text(qtbot, view, '#pane .line[data-index="3"] .line-stock') == "0 left in stock"
+    assert _eval(
+        qtbot, view,
+        "document.querySelector('#pane .line[data-index=\\\"3\\\"] .line-stock').classList.contains('short')",
+    ) is True
+
+
+def test_a_quantity_cut_since_the_run_is_no_longer_short(qtbot, doc):
+    view, bridge = doc
+    frame = pane_lines()
+    frame.loc[(frame["Order_Number"] == "#10445") & (frame["SKU"] == "TS-4409-B"), "Quantity"] = 2
+    bridge.set_orders(frame)
+    _select(qtbot, view, "#10445")
+    assert _text(qtbot, view, ".verdict-title") == "On hold"
+    assert _text(qtbot, view, '#pane .line[data-index="0"] .line-stock') == "covered"

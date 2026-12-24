@@ -17,10 +17,10 @@ const REGISTRY = [
   { key: "value", title: () => t("Value"), width: 76, numeric: true, mono: true,
     text: (o) => fmtMoney(o.Total_Price), sortValue: (o) => num(o.Total_Price) },
   { key: "courier", title: () => t("Courier"), width: 72, shown: true, text: (o) => str(o.Shipping_Provider) },
-  { key: "internal_tags", title: () => t("Tags"), width: 120, maxWidth: 240, shown: true,
-    text: (o) => (o.Tag_List || []).map(String).join(", ") },
   { key: "missing", title: () => t("Missing"), width: 120, maxWidth: 240, shown: true, mono: true,
     text: (o) => missingText(o) },
+  { key: "internal_tags", title: () => t("Tags"), width: 120, maxWidth: 240, shown: true,
+    text: (o) => (o.Tag_List || []).map(String).join(", ") },
   { key: "age", title: () => t("Age"), width: 52, numeric: true, mono: true,
     text: (o) => fmtAge(o.Created_At), sortValue: (o) => ageMs(o.Created_At) },
   { key: "type", title: () => t("Type"), width: 64, maxWidth: 120, text: (o) => str(o.Order_Type) },
@@ -34,18 +34,25 @@ const REGISTRY = [
   { key: "status_note", title: () => t("Status note"), width: 120, maxWidth: 240, text: (o) => str(o.Status_Note) },
   { key: "repeat", title: () => t("Repeat"), width: 76, text: (o) => (o._repeat === true ? t("Repeat") : "") },
 ];
-// What a blocked order is short of, from the run's reasons: "SKU036 ×1".
-function missingText(o) {
-  if (isFulfillable(o)) return "";
+// What a blocked order is short of, one entry a SKU: the run's reasons against
+// the lines as they are now, which may have been edited since. The table's
+// Missing cell and the pane's verdict both read this.
+function skuUnits(o, sku) {
+  return (o.lines || []).filter((line) => str(line.SKU) === sku).reduce((sum, l) => sum + (num(l.Quantity) || 0), 0);
+}
+function shortages(o) {
+  if (isFulfillable(o)) return [];
   const out = [];
   for (const p of (o.Verdict && o.Verdict.problems) || []) {
-    if (p.code === "short") out.push(p.sku + " ×" + NUMBER.format(p.need - p.have));
-    else if (p.code === "out_of_stock") {
-      const lines = (o.lines || []).filter((line) => str(line.SKU) === p.sku);
-      out.push(p.sku + " ×" + NUMBER.format(lines.reduce((sum, l) => sum + (num(l.Quantity) || 0), 0)));
-    }
+    if (p.code !== "short" && p.code !== "out_of_stock") continue;
+    const have = p.code === "short" ? p.have : 0;
+    const n = skuUnits(o, p.sku) - have;
+    if (n > 0) out.push({ sku: p.sku, n, have });
   }
-  return out.join(", ");
+  return out;
+}
+function missingText(o) {
+  return shortages(o).map((s) => s.sku + " ×" + NUMBER.format(s.n)).join(", ");
 }
 const PINNED_KEYS = REGISTRY.filter((c) => c.pinned).map((c) => c.key);
 

@@ -11,6 +11,9 @@ const HEADER_PX = 36;
 const ROW_EXTRA_PX = 4; // a results row is the density's row plus this
 const OVERSCAN = 4;
 const TABLE_MIN_PX = 728;
+const CELL_PAD_PX = 16; // a cell's left and right padding together
+const TAG_PAD_PX = 14; // a .tag chip's padding and border
+const TAG_GAP_PX = 4; // its right margin
 const PANE_PX = 340;
 const DASH = "—";
 const FULFILLABLE = "Fulfillable"; // the stored value; the screen says "Ready"
@@ -55,6 +58,7 @@ const state = {
   columnSettings: { order: null, visible: null, auto_hide_empty: false, extras: [] },
   emptyKeys: new Set(),
   tableCols: [SELECT_COLUMN],
+  tagsRoom: 0, // the Tags column's width for chips
   filler: false,
   narrow: false,
   paneHidden: false,
@@ -193,7 +197,9 @@ function filterSentence() {
     parts.push(t("{key} is {value}", { key: CHIP_KEYS[kind](), value }));
   }
   const query = els.search.value.trim();
-  if (query) parts.push(t("search is “{query}”", { query }));
+  if (query) {
+    parts.push(state.prefix ? t("search starts with “{query}”", { query }) : t("search is “{query}”", { query }));
+  }
   return parts.join(" " + t("and") + " ") + ".";
 }
 
@@ -326,7 +332,7 @@ function filterChanged() {
 function render() {
   recompute();
   renderStatus();
-  renderFilterButtons();
+  renderFiltersButton();
   renderChips();
   renderCount();
   renderExport();
@@ -345,13 +351,20 @@ function reportSelection() {
   state.bridge.setSelection(state.view.filter((r) => state.selected.has(r.key)).map((r) => r.key));
 }
 
-// The run's self-check: one line, opening the list. Python words all of it.
+// The run's self-check. A clean one is a small mark in the filter bar; a failed
+// one or a data warning is a banner over it, opening its list. Python words all of it.
 function renderChecks() {
   const checks = state.bridge && state.bridge.summary && state.bridge.summary.checks;
-  els.checks.hidden = !checks;
-  els.results.classList.toggle("has-checks", !!checks);
+  const clean = Boolean(checks) && checks.tone !== "danger" && !checks.failed.length && !checks.warnings.length;
+  els.checksMark.hidden = !clean;
+  els.checksMark.replaceChildren();
+  if (clean) {
+    els.checksMark.insertAdjacentHTML("beforeend", svg(CHECK, "glyph"));
+    els.checksMark.append(checks.title);
+  }
+  els.checks.hidden = !checks || clean;
   els.checks.textContent = "";
-  if (!checks) return;
+  if (!checks || clean) return;
   els.checks.classList.toggle("danger", checks.tone === "danger");
   els.checks.classList.toggle("success", checks.tone !== "danger");
   const head = document.createElement("summary");
@@ -396,16 +409,20 @@ function renderStatus() {
   }));
 }
 
-function renderFilterButtons() {
-  for (const button of els.filterButtons) {
-    const kind = button.dataset.filter;
-    const on = state.chips.filter((c) => c.kind === kind).length;
-    button.disabled = state.records.length === 0;
-    button.classList.toggle("active", on > 0);
-    button.textContent = kind === "courier" ? t("Courier") : kind === "tag" ? t("Tags") : t("Flags");
-    if (on) button.append(" ", el("span", "segment-count", NUMBER.format(on)));
-    button.insertAdjacentHTML("beforeend", svg(CHEVRON_DOWN, "glyph"));
-  }
+// How many filters are on, "Starts with" included: it is inside the menu, so
+// the button is the only thing that shows it.
+function activeFilterCount() {
+  return state.chips.filter((c) => c.kind !== "status").length + (state.prefix ? 1 : 0);
+}
+
+function renderFiltersButton() {
+  const button = els.filtersButton;
+  const on = activeFilterCount();
+  button.disabled = state.records.length === 0;
+  button.classList.toggle("active", on > 0);
+  button.textContent = t("Filters");
+  if (on) button.append(" ", el("span", "segment-count", NUMBER.format(on)));
+  button.insertAdjacentHTML("beforeend", svg(CHEVRON_DOWN, "glyph"));
 }
 
 // One chip per kind: "Courier: DPD, Speedy". The status switch shows itself.
@@ -470,54 +487,65 @@ function renderStates() {
   els.viewsButton.disabled = none;
 }
 
-// --- the filter menus: tick as many as you like, the menu stays up -----------
+// --- the Filters menu: tick as many as you like, the menu stays up ----------
 
-let openFilter = ""; // "courier" | "tag" | "flag" while its menu is up
+const FILTER_SECTIONS = [
+  { kind: "courier", title: () => t("Courier") },
+  { kind: "tag", title: () => t("Tags") },
+  { kind: "flag", title: () => t("Flags") },
+];
+
+function menuToggle(kind, value, label, checked, hint, act) {
+  const button = el("button", "menu-item");
+  button.type = "button";
+  button.dataset.kind = kind;
+  button.dataset.value = value;
+  button.setAttribute("role", "menuitemcheckbox");
+  button.setAttribute("aria-checked", String(checked));
+  button.innerHTML = svg(CHECK, "check");
+  button.append(document.createTextNode(label));
+  if (hint !== "") button.append(el("span", "menu-hint", hint));
+  button.addEventListener("click", () => {
+    const top = els.menu.scrollTop;
+    act();
+    filterChanged();
+    renderMenu();
+    els.menu.scrollTop = top;
+    const again = [...els.menu.querySelectorAll(".menu-item")].find(
+      (b) => b.dataset.kind === kind && b.dataset.value === value);
+    if (again) again.focus();
+  });
+  return button;
+}
 
 function renderMenu() {
   els.menu.textContent = "";
-  const items = filterItems(openFilter);
-  if (!items.length) els.menu.append(el("div", "menu-group", t("No tags on these orders")));
-  for (const item of items) {
-    const button = el("button", "menu-item");
-    button.type = "button";
-    button.dataset.value = item.value;
-    button.setAttribute("role", "menuitemcheckbox");
-    button.setAttribute("aria-checked", String(hasChip(item)));
-    button.innerHTML = svg(CHECK, "check");
-    button.append(document.createTextNode(chipValue(item)), el("span", "menu-hint", NUMBER.format(item.count)));
-    button.addEventListener("click", () => {
-      toggleChip({ kind: item.kind, value: item.value });
-      filterChanged();
-      renderMenu();
-      const again = [...els.menu.querySelectorAll(".menu-item")].find((b) => b.dataset.value === item.value);
-      if (again) again.focus();
-    });
-    els.menu.appendChild(button);
+  for (const section of FILTER_SECTIONS) {
+    els.menu.append(el("div", "menu-group", section.title()));
+    const items = filterItems(section.kind);
+    if (!items.length && section.kind === "tag") els.menu.append(el("div", "menu-note", t("No tags on these orders")));
+    for (const item of items) {
+      els.menu.append(menuToggle(item.kind, item.value, chipValue(item), hasChip(item),
+        NUMBER.format(item.count), () => toggleChip({ kind: item.kind, value: item.value })));
+    }
   }
+  els.menu.append(el("div", "menu-separator"), menuToggle("prefix", "prefix", t("Starts with"), state.prefix, "",
+    () => { state.prefix = !state.prefix; }));
 }
 
-function filterButton(kind) {
-  return els.filterButtons.find((b) => b.dataset.filter === kind);
-}
-
-function openMenu(kind) {
+function openMenu() {
   closeViewMenus();
-  closeMenu();
-  openFilter = kind;
-  const button = filterButton(kind);
   renderMenu();
-  button.parentElement.appendChild(els.menu);
   els.menu.hidden = false;
-  button.setAttribute("aria-expanded", "true");
+  els.menu.scrollTop = 0;
+  els.filtersButton.setAttribute("aria-expanded", "true");
   const first = els.menu.querySelector(".menu-item");
-  if (first) first.focus();
+  if (first) first.focus({ preventScroll: true });
 }
 
 function closeMenu() {
   els.menu.hidden = true;
-  openFilter = "";
-  for (const b of els.filterButtons) b.setAttribute("aria-expanded", "false");
+  els.filtersButton.setAttribute("aria-expanded", "false");
 }
 
 // --- saved views: a name for the filters in force, kept per client -----------
@@ -652,6 +680,42 @@ function renderHeader() {
   if (state.filler) els.header.insertAdjacentHTML("beforeend", '<div class="cell filler" role="presentation">');
 }
 
+// A tag chip's text is set in the caption size; ctx keeps the font for the next call.
+function chipWidth(ctx, text) {
+  ctx.font = cssVar("--type-caption-size") + " " + getComputedStyle(document.body).fontFamily;
+  return Math.ceil(ctx.measureText(text).width) + TAG_PAD_PX;
+}
+
+function tagsWidth(ctx, tags) {
+  return tags.reduce((sum, tag) => sum + chipWidth(ctx, String(tag)) + TAG_GAP_PX, 0);
+}
+
+// The chips that fit the column, then "+N"; the cell's tooltip lists them all.
+function fillTags(cell, tags) {
+  const ctx = measureColumns.ctx;
+  cell.title = tags.join(", ");
+  let used = 0;
+  let shown = 0;
+  while (shown < tags.length) {
+    const rest = tags.length - shown - 1;
+    const more = rest ? chipWidth(ctx, "+" + rest) : 0;
+    const next = chipWidth(ctx, tags[shown]) + TAG_GAP_PX;
+    if (used + next + more > state.tagsRoom) break;
+    used += next;
+    shown += 1;
+  }
+  for (const tag of tags.slice(0, shown)) cell.append(el("span", "tag", tag));
+  if (!shown) {
+    // Even one is too wide: cut that one, keep the count readable.
+    const first = el("span", "tag clip", tags[0]);
+    const more = tags.length > 1 ? chipWidth(ctx, "+" + (tags.length - 1)) : 0;
+    first.style.maxWidth = Math.max(0, state.tagsRoom - more - TAG_GAP_PX) + "px";
+    cell.append(first);
+    shown = 1;
+  }
+  if (shown < tags.length) cell.append(el("span", "tag-more", "+" + NUMBER.format(tags.length - shown)));
+}
+
 function measureColumns() {
   measureColumns.ctx = measureColumns.ctx || document.createElement("canvas").getContext("2d");
   const ctx = measureColumns.ctx;
@@ -666,13 +730,17 @@ function measureColumns() {
     let widest = ctx.measureText(colTitle(col)).width + 14; // + the sort caret
     if (col.key === "status") {
       widest = Math.max(widest, ctx.measureText(t("Ready")).width + 18); // badge padding + edge
+    } else if (col.key === "internal_tags") {
+      for (const r of state.records) widest = Math.max(widest, tagsWidth(ctx, r.o.Tag_List || []));
     } else {
       ctx.font = (col.key === "order" ? "700 " : "") + (col.mono ? mono : sans);
       for (const r of state.records) widest = Math.max(widest, ctx.measureText(col.text(r.o) || DASH).width);
     }
-    const width = Math.max(col.width, Math.ceil(widest + 16));
+    const width = Math.max(col.width, Math.ceil(widest + CELL_PAD_PX));
     return col.maxWidth ? Math.min(col.maxWidth, width) : width;
   });
+  const tagsAt = cols.findIndex((c) => c.key === "internal_tags");
+  state.tagsRoom = tagsAt < 0 ? 0 : widths[tagsAt] - CELL_PAD_PX;
   const fixed = widths.reduce((a, b) => a + b, 0);
   const stretch = cols.some((c) => c.stretch);
   const customerMin = stretch ? Math.max(140, TABLE_MIN_PX - fixed) : 0;
@@ -805,7 +873,7 @@ function cellElement(col, record, selected) {
   } else if (col.key === "status") {
     cell.appendChild(statusBadge(record.o));
   } else if (col.key === "internal_tags" && (record.o.Tag_List || []).length) {
-    for (const tag of record.o.Tag_List) cell.append(el("span", "tag", String(tag)));
+    fillTags(cell, record.o.Tag_List.map(String));
   } else if (col.key === "repeat" && record.o._repeat === true) {
     const badge = document.createElement("span");
     badge.className = "badge info";
@@ -1000,7 +1068,7 @@ function onTheme() {
 
 function bind() {
   const ids = {
-    results: "results", checks: "checks", statusSeg: "status-seg", search: "search", searchPrefix: "search-prefix", chips: "chips", menu: "filter-menu",
+    results: "results", checks: "checks", statusSeg: "status-seg", checksMark: "checks-mark", filtersButton: "filters-button", search: "search", chips: "chips", menu: "filter-menu",
     chipRow: "chiprow", viewsButton: "views-button", viewsMenu: "views-menu", saveView: "save-view",
     clearAll: "clear-all", count: "count", screenMenu: "screen-menu", exportBtn: "export",
     tableArea: "table-area", table: "table", scroller: "scroller", header: "header", rows: "rows",
@@ -1018,28 +1086,18 @@ function bind() {
   };
   for (const name of Object.keys(ids)) els[name] = document.getElementById(ids[name]);
 
-  els.filterButtons = [...document.querySelectorAll("[data-filter]")];
-
   els.search.addEventListener("input", () => {
     state.query = els.search.value.trim().toLowerCase();
     filterChanged();
   });
-  els.searchPrefix.addEventListener("change", () => {
-    state.prefix = els.searchPrefix.checked;
-    filterChanged();
-  });
-  for (const button of els.filterButtons) {
-    button.addEventListener("click", () => {
-      if (openFilter === button.dataset.filter) closeMenu();
-      else openMenu(button.dataset.filter);
-    });
-  }
-  els.menu.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    const button = filterButton(openFilter);
+  els.filtersButton.addEventListener("click", () => (els.menu.hidden ? openMenu() : closeMenu()));
+  // On the document: a click on a section heading leaves focus outside the menu.
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || els.menu.hidden) return;
+    e.stopPropagation();
     closeMenu();
-    if (button) button.focus();
-  });
+    els.filtersButton.focus();
+  }, true);
   els.viewsButton.addEventListener("click", () => (els.viewsMenu.hidden ? openViewsMenu() : closeViewMenus()));
   els.saveView.addEventListener("click", () =>
     document.getElementById("save-popover") ? closeViewMenus() : openSaveView());
@@ -1051,10 +1109,10 @@ function bind() {
     });
   }
   document.addEventListener("mousedown", (e) => {
-    // A menu's own anchor, not any .menu-anchor: clicking another one must
-    // not leave this menu open behind it.
-    const anchor = els.menu.parentElement;
-    if (!els.menu.hidden && !(anchor && anchor.contains(e.target))) closeMenu();
+    // The menu redraws itself on a tick, so a target can be gone by now:
+    // composedPath still names the anchor it was in.
+    const anchor = document.getElementById("filters-anchor");
+    if (!els.menu.hidden && !e.composedPath().includes(anchor)) closeMenu();
     if (!e.target.closest("#views-anchor, #save-anchor")) closeViewMenus();
   });
   els.clearAll.addEventListener("click", clearFilters);
@@ -1100,7 +1158,11 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     renderHeader();
   });
   bridge.exportEnabledChanged.connect(renderExport);
-  bridge.focusSearchRequested.connect(() => els.search.focus());
+  bridge.focusSearchRequested.connect(() => {
+    closeMenu();
+    closeViewMenus();
+    els.search.focus();
+  });
   bridge.columnsChanged.connect(onColumns);
   bridge.sessionEpochChanged.connect(resetView);
   bridge.focusOrderChanged.connect(queueFocusOrder);

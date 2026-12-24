@@ -115,7 +115,7 @@
 .stat-k { font-size: var(--type-caption-size); color: var(--text-secondary); }
 /* pre: "Comma  ," keeps its two spaces. */
 .stat-v { font-family: var(--font-family-mono); font-weight: 700; white-space: pre; }
-.stat-v.muted, .summary-v.muted { color: var(--text-disabled); }
+.stat-v.muted { color: var(--text-disabled); }
 
 .file-card .banner { margin: 0 12px 12px; border-radius: var(--kit-radius); }
 .problem-title { font-weight: 700; color: var(--status-danger); }
@@ -160,21 +160,6 @@
   color: var(--text-secondary);
 }
 .summary-headline.ready { color: var(--text); }
-.summary-rows {
-  display: flex;
-  flex-direction: column;
-  border-top: 1px solid var(--border-subtle);
-}
-.summary-row {
-  display: grid;
-  grid-template-columns: 72px minmax(0, 1fr);
-  gap: 8px;
-  padding: 6px 0;
-  border-bottom: 1px solid var(--border-subtle);
-}
-.summary-k { color: var(--text-secondary); }
-.summary-v { min-width: 0; }
-
 .progress { display: flex; flex-direction: column; gap: 4px; }
 .progress-step { font-weight: 700; }
 .progress-bars { display: flex; gap: 3px; margin-top: 4px; }

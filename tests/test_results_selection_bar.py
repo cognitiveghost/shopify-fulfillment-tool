@@ -329,7 +329,7 @@ def test_opening_a_bar_menu_closes_the_filter_menu(qtbot, page):
     button must not leave the filter menu open behind it."""
     view, _ = page
     _select(qtbot, view, ["10443"])
-    _eval(qtbot, view, "document.getElementById('filter-tag').click(); true")
+    _eval(qtbot, view, "document.getElementById('filters-button').click(); true")
     assert _eval(qtbot, view, "document.getElementById('filter-menu').hidden") is False
 
     _eval(
