@@ -20,6 +20,8 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QHBoxLayout,
+    QLabel,
     QSizePolicy,
     QToolButton,
     QVBoxLayout,
@@ -107,6 +109,8 @@ class NavRail(QWidget):
             f" font-weight: bold; }}"
             f"NavRail QToolButton:focus {{ border: 1px solid {theme.focus_ring}; }}"
             f"NavRail QToolButton:disabled {{ color: {theme.text_disabled}; }}"
+            f"NavRail QLabel {{ background: transparent; color: {theme.text};"
+            f" font-weight: bold; {font_css('caption')} }}"
         )
 
     def _make_button(self, glyph: QIcon, label: str) -> QToolButton:
@@ -145,13 +149,19 @@ class NavRail(QWidget):
         self.setFixedWidth(self._expanded_width if expanded else self._width)
         for button in self._buttons:
             self._shape(button)
+            badge = button.findChild(QLabel)
+            if badge is not None:
+                badge.setVisible(expanded and bool(badge.text()))
         self._apply_theme()
 
     def is_expanded(self) -> bool:
         return self._expanded
 
-    def add_item(self, glyph: QIcon, label: str) -> int:
+    def add_item(self, glyph: QIcon, label: str, first: bool = False) -> int:
         """Append a destination and return its index.
+
+        `first` draws it above the others and leaves every index as it was:
+        the new item's index is still the next one.
 
         Takes a rendered QIcon rather than a glyph name: the caller owns the
         colour, which is the active theme's at call time, and its icon("name")
@@ -163,13 +173,30 @@ class NavRail(QWidget):
         index = len(self._buttons)
         self._buttons.append(button)
         self._group.addButton(button, index)
-        self._layout.insertWidget(index, button)
+        # Ahead of the trailing stretch, after any item drawn first.
+        self._layout.insertWidget(0 if first else self._layout.count() - 1, button)
         button.clicked.connect(lambda _checked, i=index: self.set_current(i))
 
         if index == 0:
             button.setChecked(True)
             self._current = 0
         return index
+
+    def set_badge(self, index: int, text: str) -> None:
+        """A short count at the right end of an item. Sidebar mode, expanded only."""
+        button = self._buttons[index]
+        badge = button.findChild(QLabel)
+        if badge is None:
+            if not text:
+                return
+            badge = QLabel(button)
+            badge.setAttribute(Qt.WA_TransparentForMouseEvents)
+            row = QHBoxLayout(button)
+            row.setContentsMargins(0, 0, 10, 0)
+            row.addStretch()
+            row.addWidget(badge)
+        badge.setText(text)
+        badge.setVisible(bool(text) and self._expanded)
 
     def button(self, index: int) -> QToolButton:
         return self._buttons[index]

@@ -62,7 +62,7 @@ SETTINGS_PAGES = {
     "reports": "Reports",
     "tags": "Tag categories",
 }
-TABS = {"browse": 2, "logs": 3, "tools": 4}
+TABS = {"browse": 2, "logs": 3, "tools": 4, "today": 5}
 
 
 def mask_server(text: str) -> str:
@@ -168,6 +168,12 @@ def render(window, out: Path, lang: str) -> None:
     bar = window.command_bar
     settle(window, 1200)
     pick_client(window, CLIENT)
+    settle(window, 1200)
+    window.main_tabs.setCurrentIndex(TABS["today"])
+    window.today_page.refresh()
+    settle(window, 2500)
+    grab(window, out, "today")
+    window.main_tabs.setCurrentIndex(0)
     settle(window, 1200)
     grab(window, out, "start")
 

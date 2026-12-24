@@ -423,3 +423,16 @@ def test_a_log_line_after_the_window_is_gone_does_not_fail_the_work():
     handler = QtLogHandler()
     shiboken6.delete(handler)
     handler.emit(logging.LogRecord("x", logging.INFO, "f", 1, "late", None, None))
+
+
+def test_todays_export_button_opens_the_session_with_the_panel(exporting, qtbot):
+    window, session = exporting
+    window.main_tabs.setCurrentIndex(0)
+    window.open_from_today("acme", str(session), "export")
+    qtbot.waitUntil(lambda: window.actions_handler._export is not None, timeout=10000)
+    assert window.main_tabs.currentIndex() == 1
+    # Pressed again on the open session, it stays open.
+    window.open_from_today("acme", str(session), "export")
+    qtbot.wait(300)
+    qtbot.waitUntil(lambda: window._session_job is None, timeout=10000)
+    assert window.actions_handler._export is not None

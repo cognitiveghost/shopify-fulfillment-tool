@@ -205,6 +205,10 @@ class MainWindow(QMainWindow):
         # Every file derived from a save is written here, off the click (AUDIT-07-H2).
         self.write_queue = SessionWriteQueue(self)
         self.write_queue.failed.connect(self._on_session_write_failed)
+        # The client whose settings are loaded, and what Today asked to open
+        # once a client's load ends: (client id, session path, then).
+        self._loaded_client_id: str | None = None
+        self._pending_open: tuple | None = None
         self._client_load_workers = set()  # keeps in-flight Workers (client switch, session jobs) alive
         # The one session job running, as (Worker, on_result, on_error); see run_session_job.
         self._session_job = None
@@ -249,6 +253,10 @@ class MainWindow(QMainWindow):
         # Emitted once the widgets exist, so every slot has something to
         # disable. Re-emitted by the Server Connection dialog on success.
         self.connectionChanged.emit(self.is_connected())
+        # Today is where the app opens. With no server, Setup says why and
+        # how to fix it.
+        if self.is_connected():
+            self.main_tabs.setCurrentIndex(UIManager.TODAY_PAGE)
 
     def is_connected(self) -> bool:
         return bool(getattr(self.profile_manager, "is_network_available", False))
@@ -260,7 +268,9 @@ class MainWindow(QMainWindow):
         the view (ADR 0007). False means "not a web page, use the Qt toast".
         """
         index = self.main_tabs.currentIndex()
-        if index == 2:
+        if index == UIManager.TODAY_PAGE:
+            bridge = self.today_page.bridge
+        elif index == 2:
             bridge = getattr(getattr(self, "session_browser", None), "bridge", None)
         elif index == 3:
             bridge = getattr(getattr(self, "logs_widget", None), "bridge", None)
@@ -348,6 +358,7 @@ class MainWindow(QMainWindow):
                 self.active_profile_config = config
                 self.push_tag_categories()
                 self.current_client_id = client_id
+                self._loaded_client_id = client_id
                 logger.info(f"Loaded configuration for CLIENT_{client_id}")
 
                 # Reset analysis data when switching clients
@@ -509,12 +520,14 @@ class MainWindow(QMainWindow):
         # Add Ctrl+Z shortcut for Undo
         QShortcut(QKeySequence("Ctrl+Z"), self, self.undo_last_operation)
 
-        # F5 reloads the session list, on Browse only
+        # F5 reloads Today or the session list, on those pages only
         QShortcut(QKeySequence("F5"), self, self._refresh_browse)
 
     def _refresh_browse(self):
-        """F5: reload the sessions, when Browse is the screen showing."""
-        if self.main_tabs.currentIndex() == 2:
+        """F5: reload the sessions, when Today or Browse is the screen showing."""
+        if self.main_tabs.currentIndex() == UIManager.TODAY_PAGE:
+            self.today_page.refresh()
+        elif self.main_tabs.currentIndex() == 2:
             self.session_browser.refresh_sessions()
 
     def show_results_when_painted(self):
@@ -740,9 +753,11 @@ class MainWindow(QMainWindow):
             if not self.confirm_leaving_unsaved():
                 return
             self.ui_manager.close_site_browser()
+            self._pending_open = None
             self._reset_session_state(wait=False)
             self.session_path = None
             self.current_client_id = None
+            self._loaded_client_id = None
             self.command_bar.set_current_client("")
             self.command_bar.set_client_loading(False)
             self.command_bar.set_recent_sessions([])
@@ -848,6 +863,13 @@ class MainWindow(QMainWindow):
         if not self.confirm_leaving_unsaved():
             self.command_bar.revert_to(self.current_client_id)
             return
+        if self._pending_open and self._pending_open[0] != client_id:
+            self._pending_open = None
+            toast(self, _("The session wasn't opened: you picked another client."), role="info")
+        self._switch_client(client_id)
+
+    def _switch_client(self, client_id: str) -> None:
+        """Load `client_id`. The caller has dealt with unsaved work."""
         logger.info(f"Client changed to: {client_id}")
         self.ui_manager.close_site_browser()
 
@@ -864,6 +886,7 @@ class MainWindow(QMainWindow):
             )
 
         self.current_client_id = client_id
+        self._loaded_client_id = None
         self._switch_started = (client_id, time.perf_counter())
         self._switch_timings = None
         # The flush happens in the load worker below, not on the GUI thread (spec B2).
@@ -913,6 +936,7 @@ class MainWindow(QMainWindow):
             )
             self.command_bar.set_client_loading(False)
             self.command_bar.forget_announced()
+            self._pending_open = None  # never under another client
             return
 
         try:
@@ -944,9 +968,11 @@ class MainWindow(QMainWindow):
             self._switch_timings = dict(
                 timings, apply_ms=round((self._switch_apply_end - apply_start) * 1000)
             )
+            self._run_pending_open(client_id)
 
         except Exception:
             logger.exception("Error applying loaded client data")
+            self._pending_open = None
             show_error(self, _("The client couldn't be switched"), _("Details are in Logs."))
             self.command_bar.set_client_loading(False)
             self.command_bar.forget_announced()
@@ -981,6 +1007,7 @@ class MainWindow(QMainWindow):
         # A stale failure must not make the bar re-announce -- and so reset the
         # session of -- the client that did load.
         if client_id == self.current_client_id:
+            self._pending_open = None
             self.command_bar.set_client_loading(False)
             self.command_bar.forget_announced()
 
@@ -1473,13 +1500,74 @@ class MainWindow(QMainWindow):
         """
         if not self.confirm_leaving_unsaved():
             return
+        self._open_session(session_path)
+
+    def _open_session(self, session_path: str, then=None, must_exist: bool = False) -> bool:
+        """load_existing_session without the question about unsaved work."""
         config = dict(self.active_profile_config or {})
         client = self.current_client_id
-        self.run_session_job(
+        extra = {"then": then, "must_exist": True} if must_exist else {}
+        return self.run_session_job(
             lambda: self._read_session_for_open(session_path, config),
-            lambda payload: self._on_session_read(client, session_path, payload),
+            lambda payload: self._on_session_read(client, session_path, payload, **extra),
             self._on_session_read_failed,
         )
+
+    def open_client_session(self, client_id: str, session_path: str, then=None) -> None:
+        """Open a session of any client: switch client if needed, then the session.
+
+        Asks about unsaved work once. `then`, when given, runs after the session
+        is applied and decides which page is shown. A client that doesn't load,
+        another client picked meanwhile, or a session folder that is gone stops
+        it: a session is never opened under the wrong client.
+        """
+        if self._analysis_running:
+            toast(self, _("Wait for the analysis to finish, or cancel it on Setup."), role="info")
+            return
+        if self._pending_open and self._pending_open[0] == client_id == self.current_client_id:
+            # Its load is already under way: only what to open changes.
+            self._pending_open = (client_id, session_path, then)
+            return
+        if not self.confirm_leaving_unsaved():
+            return
+        self._pending_open = None
+        if client_id == self.current_client_id and client_id == self._loaded_client_id:
+            self._open_session(session_path, then, must_exist=True)
+            return
+        self._pending_open = (client_id, session_path, then)
+        # Announces nothing: announcing would ask about unsaved work again.
+        self.command_bar.revert_to(client_id)
+        self._switch_client(client_id)
+        self.ui_manager._populate_overflow(self.command_bar)
+
+    def _run_pending_open(self, client_id: str) -> None:
+        pending, self._pending_open = self._pending_open, None
+        if not (pending and pending[0] == client_id == self._loaded_client_id):
+            return
+        if not self._open_session(pending[1], pending[2], must_exist=True):
+            toast(self, _("The session wasn't opened: the app was busy. Try again."), role="info")
+
+    def open_from_today(self, client_id: str, session_path: str, action: str) -> None:
+        """A Today row's button. Run analysis opens Setup and starts nothing."""
+        page = {"run": 0, "tracking": 4}.get(action)
+        then = None if page is None else (lambda: self.main_tabs.setCurrentIndex(page))
+        if action == "export":
+            then = self._open_export_from_today
+        self.open_client_session(client_id, session_path, then)
+
+    def _open_export_from_today(self) -> None:
+        self.main_tabs.setCurrentIndex(1)
+        self.actions_handler.close_export()  # opening an open panel would shut it
+        self.actions_handler.open_export_panel()
+
+    def new_session_from_today(self) -> None:
+        if self.current_client_id and self.current_client_id != self._loaded_client_id:
+            return  # its client is still loading
+        if not self.current_client_id:
+            # A session belongs to a client: ask which.
+            self.command_bar.client_selector.showPopup()
+            return
+        self.actions_handler.create_new_session()
 
     def _read_session_for_open(self, session_path: str, config: dict) -> tuple:
         """Runs on a worker: land the pending writes, then read the session.
@@ -1500,12 +1588,21 @@ class MainWindow(QMainWindow):
                 lot_table = core.session_lot_table(session_path, config)
         return session_info, loaded, scratch, lot_table
 
-    def _on_session_read(self, client: str, session_path: str, payload: tuple):
+    def _on_session_read(
+        self, client: str, session_path: str, payload: tuple, then=None, must_exist=False
+    ):
         """UI thread: apply an opened session, unless the client changed while it was read."""
         if client != self.current_client_id:
             logger.info(f"Session open dropped: the client changed while reading {session_path}")
             return
         session_info, loaded, scratch, lot_table = payload
+        if must_exist and not session_info:
+            show_error(
+                self,
+                _("The session wasn't opened"),
+                _("Its folder is gone or can't be read. Refresh the list."),
+            )
+            return
 
         try:
             # The read flushed the pending writes already, so do not wait again.
@@ -1545,7 +1642,8 @@ class MainWindow(QMainWindow):
                     self._update_all_views()
 
                     # Auto-switch to Analysis Results, once it has painted them
-                    self.show_results_when_painted()
+                    if then is None:
+                        self.show_results_when_painted()
 
                     self.log_activity("Session", f"Loaded session: {session_name}")
                     # On Results itself: the switch above may not have happened
@@ -1560,7 +1658,8 @@ class MainWindow(QMainWindow):
                 else:
                     # Session exists but no analysis yet: Setup is where its
                     # files and Run analysis are (phase 4 spec section 7).
-                    self.main_tabs.setCurrentIndex(0)
+                    if then is None:
+                        self.main_tabs.setCurrentIndex(0)
                     self.log_activity(
                         "Session", f"Opened session (no analysis): {session_name}"
                     )
@@ -1572,6 +1671,9 @@ class MainWindow(QMainWindow):
                         ),
                         role="info",
                     )
+
+                if then is not None:
+                    then()
 
                 # An edit writes memory past this window's copy: without this
                 # Setup names the session of the last client load.
@@ -1729,6 +1831,7 @@ class MainWindow(QMainWindow):
             logger.warning(f"Failed to save window geometry: {e}")
         # A closed window must not leave the cursor overridden or input blocked app-wide.
         self._end_session_job()
+        self.today_page.stop()
         self.ui_manager.shutdown_site_browser()
         # Session data is now managed by SessionManager on the server
         # No need to save local session files

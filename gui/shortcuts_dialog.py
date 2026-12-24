@@ -18,11 +18,12 @@ from shared.theme import current_tokens
 
 # The key combo stays as typed; the action is translated at display.
 SHORTCUTS = (
+    ("Ctrl+0", N_("Go to Today")),
     ("Ctrl+1 … Ctrl+5", N_("Go to Setup, Results, Browse, Logs, Tools")),
     ("Ctrl+R", N_("Run analysis")),
     ("Ctrl+F", N_("Search results")),
     ("Ctrl+Z", N_("Undo the last change")),
-    ("F5", N_("Refresh the session list, on Browse")),
+    ("F5", N_("Refresh Today, or the session list on Browse")),
     ("F1", N_("User guide")),
 )
 
