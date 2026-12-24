@@ -116,6 +116,10 @@ def test_a_whole_test_session_leaves_the_server_as_it_was(win, qtbot, server, fi
     assert not win.generate_reports_button_tab2.isEnabled()
     assert win.session_path is None
 
+    qtbot.wait(800)  # past the column layout's 500 ms debounce
+    win.threadpool.waitForDone(5000)
+    assert snapshot(server) == before
+
     # The other pages of the app, after Packer touched a session.
     import os
 
@@ -326,3 +330,25 @@ def test_a_sku_a_rule_adds_once_orders_are_ready_has_a_field(win, qtbot, files):
     win.trial.enough()
     run(win, qtbot)
     assert ready(win) == {"#1001", "#1002", "#1003"}
+
+
+def test_client_settings_says_why_it_is_off(win, qtbot, files, monkeypatch):
+    load(win, qtbot, *files)
+    said = []
+    monkeypatch.setattr(win, "web_toast", lambda text: said.append(text) or True)
+    win.sidebar.settings_button.click()
+    assert said == ["That is off in a test. Close the test first."]
+
+
+def test_saved_views_and_column_layout_are_not_written(win, qtbot, files, monkeypatch):
+    load(win, qtbot, *files)
+    writes = []
+    for name in ("update_results_view", "modify_client_config", "save_client_config"):
+        monkeypatch.setattr(win.profile_manager, name, lambda *a, _n=name, **k: writes.append(_n))
+    win.results_bridge.saveView({"name": "mine", "search": "x"})
+    win.results_bridge.deleteView("mine")
+    win.results_bridge.setColumnOrder(["Order_Number"])
+    win.results_bridge.setAutoHideEmpty(False)
+    qtbot.wait(800)
+    win.threadpool.waitForDone(5000)
+    assert writes == []
