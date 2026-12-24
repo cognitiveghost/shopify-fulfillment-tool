@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import time
+from pathlib import Path
 
 import pytest
 
@@ -114,3 +115,11 @@ def test_sweep_deletes_old_files_but_keeps_recent(tmp_path):
 
     assert not old_file.exists()
     assert recent_file.exists()
+
+
+def test_a_server_folder_that_is_not_there_is_not_created(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    typo = tmp_path / "typo"
+    setup_logging("TestTool", str(typo))
+    assert not typo.exists()
+    assert (tmp_path / "home" / ".testtool" / "logs").is_dir()

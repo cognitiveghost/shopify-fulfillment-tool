@@ -224,15 +224,18 @@ class ProfileManager:
     def _test_connection(self) -> bool:
         """Test if file server is accessible.
 
-        Creates base directories, then verifies write access via the shared
-        touch-file check.
+        Verifies write access via the shared touch-file check, then creates the
+        directories inside it. The server folder itself is never created: a
+        mistyped path would become a new, empty server.
 
         Returns:
             bool: True if server is accessible, False otherwise
         """
+        if not test_path_reachable(str(self.base_path), self.connection_timeout):
+            logger.error(f"Network connection FAILED: {self.base_path}")
+            return False
+
         try:
-            # Create base directories if they don't exist
-            self.base_path.mkdir(parents=True, exist_ok=True)
             self.clients_dir.mkdir(parents=True, exist_ok=True)
             self.sessions_dir.mkdir(parents=True, exist_ok=True)
             self.stats_dir.mkdir(parents=True, exist_ok=True)
@@ -247,11 +250,8 @@ class ProfileManager:
             logger.exception("Network connection FAILED - Unexpected error")
             return False
 
-        if test_path_reachable(str(self.base_path), self.connection_timeout):
-            logger.info(f"Network connection OK: {self.base_path}")
-            return True
-        logger.error(f"Network connection FAILED: {self.base_path}")
-        return False
+        logger.info(f"Network connection OK: {self.base_path}")
+        return True
 
     @staticmethod
     def validate_client_id(client_id: str) -> tuple[bool, str]:
@@ -316,7 +316,9 @@ class ProfileManager:
         """
         try:
             if not self.clients_dir.exists():
-                self.clients_dir.mkdir(parents=True, exist_ok=True)
+                # No parents=True: a missing server folder stays missing.
+                if self.base_path.is_dir():
+                    self.clients_dir.mkdir(exist_ok=True)
                 return []
 
             clients = []
