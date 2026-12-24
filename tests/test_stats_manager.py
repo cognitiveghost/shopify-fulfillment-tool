@@ -8,6 +8,8 @@ surface end to end.
 """
 from datetime import datetime, timedelta
 
+import pytest
+
 from shared.file_lock import FileLockError as SharedFileLockError
 from shared.stats_manager import FileLockError as StatsFileLockError
 from shared.stats_manager import StatsManager
@@ -158,3 +160,10 @@ def test_reset_stats_clears_history_and_counters(tmp_path):
 
     assert manager.get_global_stats()["total_orders_packed"] == 0
     assert manager.get_packing_history() == []
+
+
+def test_a_server_folder_that_is_not_there_is_not_created(tmp_path):
+    typo = tmp_path / "typo"
+    with pytest.raises(FileNotFoundError):
+        StatsManager(base_path=str(typo))
+    assert not typo.exists()

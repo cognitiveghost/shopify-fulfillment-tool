@@ -127,6 +127,10 @@ def setup_logging(
 
     log_dir = Path(base_path) / "Logs" / tool_name
     try:
+        # Never make the server folder itself: a mistyped path would become a
+        # new, empty server.
+        if not Path(base_path).is_dir():
+            raise FileNotFoundError(f"no server folder at {base_path}")
         log_dir.mkdir(parents=True, exist_ok=True)
     except OSError as e:
         log_dir = Path.home() / f".{tool_name.lower()}" / "logs"

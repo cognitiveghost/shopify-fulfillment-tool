@@ -48,6 +48,7 @@ def _save_failure_reported(ok, stats):
 @pytest.fixture
 def profiles(tmp_path):
     ProfileManager._config_cache.clear()  # class-level; one test's PCs only
+    (tmp_path / "server").mkdir()
     pm = ProfileManager(base_path=str(tmp_path / "server"))
     pm.create_client_profile("X", "Client X")
     yield pm
