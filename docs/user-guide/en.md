@@ -21,9 +21,40 @@ Packing Tool packs the packing lists that Fulfilment made. The steps are:
 3. To change the language, click **EN** or **BG** at the bottom of the sidebar. To switch the theme, click **Light** or **Dark**.
 4. Click ⋯ at the top right. The menu has **User guide**, **Server connection…**, **Check for updates…** and **Keyboard shortcuts…**.
 
-![The main window when the app opens, with client ALMA chosen and no session open](img/en/start.png)
+![Setup with client ALMA chosen and no session open](img/en/start.png)
 
 ![The ⋯ menu open, with User guide, Server connection, Check for updates and Keyboard shortcuts](img/en/language.png)
+
+#### Today: every client's open sessions
+
+The app opens on **Today**. It needs no client chosen. It lists the open sessions of all clients, the ones that need you first.
+
+![The Today page listing open sessions with their stage and next step](img/en/today.png)
+
+| Stage | Button | What it does |
+|---|---|---|
+| Loaded | **Run analysis** | Opens the session on Setup. It does not start the run. |
+| Analysed | **Export packing lists** | Opens the session's results. |
+| Packed | **Add tracking** | Opens the session in Tools. |
+| Paused, Stale, Incomplete | **Open session** | Opens the session. |
+| Packing | none | Shows how many orders are packed. |
+
+- A button switches to the session's client for you.
+- **Refresh** (F5) reads the server again. Ctrl+0 comes back to Today.
+- A session with nothing new for 14 days is not listed. A line says how many there are in **Browse**.
+- **Finished in the last 2 days** opens a list of shipped and closed sessions.
+- **CLIENT_… could not be read** means that client's folder didn't answer. The other clients are still shown.
+- If the server can't be reached, the last rows stay and their buttons are off.
+
+#### Find an order
+
+Press **Ctrl+K**, or **Find an order** in the top bar, and type the order number. The box lists every session of every client that has it, with Ready or Blocked and the tracking number. The chosen client comes first, then the newest.
+
+![The Find an order box listing the sessions that have an order](img/en/find-order.png)
+
+- A click opens that session with the cursor on the order. **Enter** does the same when the number matches exactly, or when you picked the row with the arrow keys. **Esc** closes the box.
+- Type at least three characters to see numbers that only start like that.
+- The first search reads every session, so it takes longer on a slow server. Results appear while it reads.
 
 ### 3. Choose a client
 

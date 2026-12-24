@@ -97,11 +97,12 @@ def test_every_long_lived_icon_name_resolves():
     from gui.ui_manager import UIManager
 
     assert UIManager._TAB_ICONS == (
-        "clipboard-list",
+        "folder-plus",
         "table",
         "folder-open",
         "info",
         "wrench",
+        "clipboard-list",
     )
     for name in UIManager._TAB_ICONS:
         assert not icon(name).isNull()

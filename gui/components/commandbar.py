@@ -21,6 +21,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import (
     QColor,
     QIcon,
+    QKeySequence,
     QPainter,
     QPixmap,
     QStandardItem,
@@ -335,6 +336,7 @@ class CommandBar(QWidget):
     newSessionRequested = Signal()
     sessionChosen = Signal(str)
     browseAllRequested = Signal()
+    findOrderRequested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -356,6 +358,7 @@ class CommandBar(QWidget):
         self._recent: list[tuple[str, str]] = []
         self._session_text = ""
         self._state = BarState.NO_CLIENT
+        self._connected = True
         self._step = (0, 0, "")
 
         layout = QHBoxLayout(self)
@@ -434,6 +437,13 @@ class CommandBar(QWidget):
         self.running_button.setEnabled(False)
         self.running_button.hide()
         layout.addWidget(self.running_button)
+
+        # Any client's sessions, so it needs no client chosen.
+        self.find_button = QPushButton(_("Find an order"), self)
+        set_button_role(self.find_button, "secondary")
+        self.find_button.setToolTip(QKeySequence("Ctrl+K").toString(QKeySequence.NativeText))
+        self.find_button.clicked.connect(self.findOrderRequested.emit)
+        layout.addWidget(self.find_button)
 
         self.overflow = OverflowMenu(self)
         self.overflow_button = overflow_button(self.overflow, self)
@@ -757,6 +767,11 @@ class CommandBar(QWidget):
         self._stock_text = text
         self._refresh_meta()
 
+    def set_connected(self, connected: bool) -> None:
+        """Find an order reads the server."""
+        self._connected = bool(connected)
+        self.find_button.setEnabled(self._connected)
+
     def set_state(self, state: BarState) -> None:
         """Which of the four situations the bar is in. See BarState."""
         self._state = state
@@ -780,6 +795,7 @@ class CommandBar(QWidget):
         usable = state in (BarState.NO_SESSION, BarState.SESSION) and not self._client_loading
 
         self.new_session_button.setEnabled(usable)
+        self.find_button.setEnabled(self._connected)
         self.session_button.setEnabled(usable)
 
         self.session_chip.setText(self._session_text)
@@ -816,3 +832,4 @@ class CommandBar(QWidget):
         )
 
         self.new_session_button.setText("" if "new_session" in fired else _("New session"))
+        self.find_button.setText(_("Find") if "client" in fired else _("Find an order"))

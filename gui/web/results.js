@@ -51,6 +51,7 @@ const state = {
   sort: null, // {key, dir: 1 | -1}
   selected: new Set(), // order numbers
   anchorKey: null, // the fixed end of a Shift range
+  focusSeq: 0, // the last bridge.focusOrder that was applied
   cursorKey: null, // the row the arrow keys move from
   rowH: 32,
   visible: 0,
@@ -970,6 +971,27 @@ function selectRange(fromKey, toKey, additive) {
   for (let i = Math.min(a, b); i <= Math.max(a, b); i++) state.selected.add(keys[i]);
 }
 
+// Find an order asks for one row. Applied after the current update is through,
+// so the new session's orders and its view reset are already in.
+function queueFocusOrder() {
+  setTimeout(applyFocusOrder, 0);
+}
+
+function applyFocusOrder() {
+  const wanted = (state.bridge && state.bridge.focusOrder) || {};
+  if (!wanted.seq || wanted.seq === state.focusSeq) return;
+  if (!state.records.some((r) => r.key === wanted.number)) return; // its orders are still coming
+  state.focusSeq = wanted.seq;
+  // Another tab, a filter or a search must not hide the order that was asked for.
+  state.tab = "orders";
+  clearFilters();
+  moveCursor(wanted.number);
+  render();
+  scrollIntoView(state.view.findIndex((r) => r.key === wanted.number));
+  renderRows();
+  els.table.focus({ preventScroll: true });
+}
+
 // The cursor is the one order the pane shows. Asking for an order brings a
 // pane the operator hid back; a pane folded because the page is narrow stays.
 function moveCursor(key) {
@@ -1097,6 +1119,7 @@ function onOrders() {
   state.chips = state.chips.filter((c) => c.kind !== "short" || skuRow(c.value));
   renderChecks(); // a session opened before the page connected
   refreshColumns();
+  queueFocusOrder();
 }
 
 function onTheme() {
@@ -1212,6 +1235,7 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
   bridge.columnsChanged.connect(onColumns);
   bridge.exportPanelChanged.connect(onExportPanel);
   bridge.sessionEpochChanged.connect(resetView);
+  bridge.focusOrderChanged.connect(queueFocusOrder);
   bridge.toastRaised.connect((text, undoable) => raiseToast(text, undoable));
   bridge.undoAvailableChanged.connect(updateToastUndo);
   state.columnSettings = Object.assign(state.columnSettings, bridge.columns || {});

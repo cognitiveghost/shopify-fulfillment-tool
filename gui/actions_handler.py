@@ -169,6 +169,9 @@ class ActionsHandler(QObject):
             self.mw.session_path = session_path
             self.mw.command_bar.set_state(BarState.SESSION)
             self.mw.ui_manager.update_session_chips()
+            # A new session needs its files: Today is not where they are loaded.
+            if self.mw.main_tabs.currentIndex() == self.mw.ui_manager.TODAY_PAGE:
+                self.mw.main_tabs.setCurrentIndex(0)
 
             # Update session info labels
             if hasattr(self.mw, "update_session_info_label"):
@@ -258,6 +261,7 @@ class ActionsHandler(QObject):
             return
 
         self.mw._analysis_running = True
+        self._run_session = self.mw.session_path
         self.mw._analysis_step = 0
         self.mw._analysis_cancelling = False
         self._cancel.clear()
@@ -330,6 +334,9 @@ class ActionsHandler(QObject):
     def _on_analysis_finished(self):
         """Reset analysis-running guard and update UI after analysis finishes."""
         self.mw._analysis_running = False
+        finder = getattr(self.mw, "_order_finder", None)
+        if finder is not None:
+            finder.expire()
         self.mw._analysis_cancelling = False
         self._cancel.clear()
         self.mw.command_bar.set_state(BarState.SESSION)
@@ -352,6 +359,18 @@ class ActionsHandler(QObject):
         """
         self.log.info("Analysis thread finished.")
         success, result_msg, df, stats = result
+        ran_for = getattr(self, "_run_session", None)
+        self._run_session = None
+        if ran_for is not None and ran_for != self.mw.session_path:
+            # Another session is open now: its orders are not these. The run
+            # saved its own result into its own session.
+            self.log.warning(f"Analysis of {ran_for} finished after that session was left")
+            toast(
+                self.mw,
+                _("The analysis finished for a session that's no longer open. Open it to see the results."),
+                role="info",
+            )
+            return
         if not success and result_msg == core.CANCELLED:
             self.log.info("Analysis cancelled by the operator")
             toast(self.mw, _("Analysis cancelled"))
