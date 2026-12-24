@@ -13,6 +13,8 @@
 <script src="columns.js" defer></script>
 <script src="pane.js" defer></script>
 <script src="bulk.js" defer></script>
+<script src="skus.js" defer></script>
+<script src="export.js" defer></script>
 <script src="results.js" defer></script>
 </head>
 <body>
@@ -35,6 +37,7 @@
               aria-haspopup="menu" aria-expanded="false">Views</button>
       <div id="views-menu" class="menu views-menu" role="menu" hidden></div>
     </div>
+    <span id="sku-note" class="count" hidden data-i18n>Order filters don't apply to this list</span>
     <span class="spacer"></span>
     <span id="checks-mark" class="checks-mark" role="status" hidden></span>
     <div id="columns-anchor" class="menu-anchor">
@@ -44,6 +47,7 @@
     </div>
     <button id="screen-menu" class="btn ghost icon" type="button" data-i18n-attr="title,aria-label"
             title="More actions for this screen" aria-label="More actions for this screen">⋯</button>
+    <button id="copy-skus" class="btn secondary" type="button" data-i18n hidden>Copy list for client</button>
     <button id="export" class="btn primary" type="button" disabled></button>
   </div>
 
@@ -66,18 +70,20 @@
           <div id="rows" class="rows" role="rowgroup"></div>
         </div>
       </div>
+      <div id="sku-table" class="sku-table" role="grid" tabindex="0" data-i18n-attr="aria-label" aria-label="Short SKUs" hidden></div>
       <div id="results-empty" class="state" hidden>
         <p id="empty-title" class="state-title" data-i18n>Nothing analysed yet</p>
         <p id="empty-text" class="state-text" data-i18n>Load the orders and stock files in Setup, then run the analysis. Every order it finds lands here.</p>
       </div>
       <div id="results-no-match" class="state" hidden>
         <svg class="state-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0zM21 21l-4.3-4.3M13.5 8.5l-5 5M8.5 8.5l5 5"/></svg>
-        <p class="state-title" data-i18n>No orders match</p>
+        <p id="no-match-title" class="state-title" data-i18n>No orders match</p>
         <p id="no-match-text" class="state-text"></p>
         <button id="no-match-clear" class="btn secondary" type="button" data-i18n>Clear filters</button>
       </div>
     </div>
     <div id="slot" class="slot">
+      <aside id="export-panel" class="pane" data-i18n-attr="aria-label" aria-label="Export" hidden></aside>
       <aside id="pane" class="pane" data-i18n-attr="aria-label" aria-label="Order detail" hidden></aside>
       <div id="pane-strip" class="pane-strip" hidden>
         <button id="pane-show" class="pane-rail" type="button" data-i18n-attr="aria-label,title"

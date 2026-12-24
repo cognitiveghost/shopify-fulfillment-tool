@@ -53,4 +53,9 @@ class QtLogHandler(logging.Handler, QObject):
             message=message,
             traceback=trace,
         )
-        self.entry_received.emit(entry)
+        try:
+            self.entry_received.emit(entry)
+        except RuntimeError:
+            # The window is gone while a worker is still logging. A log line
+            # must never fail the work that wrote it.
+            pass

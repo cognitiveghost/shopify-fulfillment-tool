@@ -23,7 +23,7 @@ from test_stale_session import (  # noqa: F401  main_window is a fixture
 )
 
 import gui.main_window_pyside as main_window_module
-from gui.report_selection_dialog import GenerateReportsDialog
+from gui.export_state import ExportPanel
 from shopify_tool import core, report_jobs
 
 
@@ -73,11 +73,10 @@ ONE_ORDER = pd.DataFrame(
 
 
 @pytest.mark.parametrize("mode", ["off", "merged", "separate"])
-def test_audit_10_2_the_dialog_preselects_the_given_mode(qapp, mode):
-    dialog = GenerateReportsDialog(PACKING, STOCK, ONE_ORDER, lambda df, f: df, writeoff_mode=mode)
-    checked = {"off": dialog.writeoff_off, "merged": dialog.writeoff_merged,
-               "separate": dialog.writeoff_separate}
-    assert checked[mode].isChecked()
+def test_audit_10_2_the_panel_preselects_the_given_mode(mode):
+    panel = ExportPanel("acme", "s", PACKING, STOCK, writeoff=mode)
+    assert panel.writeoff == mode
+    assert panel.batch()[-1]["writeoff_mode"] == mode
 
 
 def test_audit_10_2_generating_stores_the_mode_without_a_backup(main_window, monkeypatch):

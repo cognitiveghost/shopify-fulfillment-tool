@@ -80,7 +80,10 @@ def test_a_report_uses_the_frame_as_it_was_at_the_click(main_window, qtbot, monk
     finally:
         gate.set()
     qtbot.waitUntil(lambda: main_window.actions_handler._reports_worker is None, timeout=10_000)
-    data = json.loads((Path(main_window.session_path) / "packing_lists" / "ALL.json").read_text(encoding="utf-8"))
+    # Written from the click's frame, then withdrawn: the edit made it out of date (AUDIT-10-4).
+    lists = Path(main_window.session_path) / "packing_lists"
+    qtbot.waitUntil(lambda: not (lists / "ALL.json").exists(), timeout=10_000)
+    data = json.loads((lists / report_jobs.WITHDRAWN_DIR / "ALL.json").read_text(encoding="utf-8"))
     assert [o["order_number"] for o in data["orders"]] == ["#1001", "#1002"]
     assert stock_ledger.is_fulfillable(main_window.analysis_results_df, "#1002") is False
 

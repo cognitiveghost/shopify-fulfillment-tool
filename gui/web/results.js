@@ -62,6 +62,9 @@ const state = {
   narrow: false,
   paneHidden: false,
   paneForced: false,
+  tab: "orders", // or "skus", the Short SKUs tab (skus.js)
+  sku: null, // the SKU the pane shows there
+  offList: new Set(), // the Ready orders on no ticked list, for the export panel's Show
   columnsOpen: false,
 };
 
@@ -162,13 +165,16 @@ const CHIP_KEYS = {
   flag: () => t("Flag"),
   courier: () => t("Courier"),
   tag: () => t("Tag"),
+  short: () => t("Short SKU"), // set by "Show in orders", not in the menu
+  offlist: () => t("Packing lists"), // set by the export panel's "Show"
 };
 
 // What a chip or menu item says. Courier and tag values are names from the data,
 // shown as they are; the one word the page itself adds is "No courier".
 function chipValue(chip) {
   if (chip.kind === "courier") return courierName(chip.value);
-  if (chip.kind === "tag") return chip.value;
+  if (chip.kind === "tag" || chip.kind === "short") return chip.value;
+  if (chip.kind === "offlist") return t("not on a ticked list");
   // A status or flag shows the word its own table gives its value.
   const table = chip.kind === "status" ? STATUS_CHIPS : FLAGS;
   return table.find((c) => c.value === chip.value).label();
@@ -260,6 +266,11 @@ function matches(record) {
   if (couriers.length && !couriers.some((c) => c.value === courierOf(o))) return false;
   const tags = of("tag");
   const own = (o.Tag_List || []).map(String);
+  for (const c of of("short")) {
+    const row = skuRow(c.value);
+    if (!row || !row.orders.some((b) => str(b.number) === record.key)) return false;
+  }
+  if (of("offlist").length && !state.offList.has(record.key)) return false;
   if (tags.length && !tags.some((c) => own.includes(c.value))) return false;
   return true;
 }
@@ -330,11 +341,13 @@ function filterChanged() {
 
 function render() {
   recompute();
+  if (onSkus() && !skuRows()) state.tab = "orders";
   renderStatus();
   renderFiltersButton();
   renderChips();
   renderCount();
   renderExport();
+  renderTab();
   renderStates();
   renderSlot();
   renderHeader();
@@ -390,17 +403,24 @@ function renderStatus() {
   const options = [["", t("All"), total],
     ["fulfillable", plural(t("Ready (all)"), "Ready (all)", t("Ready")), ready],
     ["blocked", plural(t("Blocked (all)"), "Blocked (all)", t("Blocked")), total - ready]];
+  const skus = skuRows();
+  if (skus) options.push(["skus", t("Short SKUs"), skus.length]);
   els.statusSeg.replaceChildren(...options.map(([value, label, count]) => {
     const b = el("button", "segment", label);
     b.type = "button";
     b.dataset.status = value;
     b.setAttribute("role", "radio");
-    b.setAttribute("aria-checked", String(current === value));
-    b.disabled = total === 0;
+    b.setAttribute("aria-checked", String(value === (onSkus() ? "skus" : current)));
+    b.disabled = total === 0 && value !== "skus";
     b.append(" ", el("span", "segment-count", NUMBER.format(count)));
     b.addEventListener("click", () => {
-      setStatusFilter(value);
-      filterChanged();
+      if (value === "skus") {
+        openSkuTab();
+      } else {
+        state.tab = "orders";
+        setStatusFilter(value);
+        filterChanged();
+      }
       const again = els.statusSeg.querySelector('[data-status="' + value + '"]');
       if (again) again.focus();
     });
@@ -411,7 +431,7 @@ function renderStatus() {
 // How many filters are on, "Starts with" included: it is inside the menu, so
 // the button is the only thing that shows it.
 function activeFilterCount() {
-  return state.chips.filter((c) => c.kind !== "status").length + (state.prefix ? 1 : 0);
+  return state.chips.filter((c) => c.kind !== "status" && c.kind !== "short" && c.kind !== "offlist").length + (state.prefix ? 1 : 0);
 }
 
 function renderFiltersButton() {
@@ -427,7 +447,7 @@ function renderFiltersButton() {
 // One chip per kind: "Courier: DPD, Speedy". The status switch shows itself.
 function renderChips() {
   els.chips.textContent = "";
-  for (const kind of ["courier", "tag", "flag"]) {
+  for (const kind of ["courier", "tag", "flag", "short", "offlist"]) {
     const chips = state.chips.filter((c) => c.kind === kind);
     if (!chips.length) continue;
     const box = el("span", "chip-filter");
@@ -447,8 +467,9 @@ function renderChips() {
     box.append(key, " ", value, remove);
     els.chips.appendChild(box);
   }
-  els.chipRow.hidden = !(state.chips.length || state.query);
-  els.saveView.hidden = !state.chips.length;
+  els.chipRow.hidden = onSkus() || !(state.chips.length || state.query);
+  // A saved view doesn't keep a short SKU, so it isn't offered over one.
+  els.saveView.hidden = !state.chips.length || state.chips.some((c) => c.kind === "short" || c.kind === "offlist");
 }
 
 function renderCount() {
@@ -469,7 +490,22 @@ function renderExport() {
   els.exportBtn.disabled = !(state.bridge && state.bridge.exportEnabled && n > 0);
 }
 
+// What the filter bar and the table area hold on each tab.
+function renderTab() {
+  const skus = onSkus();
+  for (const id of ["filters-anchor", "views-anchor", "columns-anchor"]) document.getElementById(id).hidden = skus;
+  els.copySkus.hidden = !skus;
+  els.copySkus.disabled = !clientList().length;
+  els.skuNote.hidden = !skus || !state.chips.some((c) => c.kind !== "status");
+}
+
 function renderStates() {
+  if (onSkus()) {
+    renderSkuStates();
+    return;
+  }
+  els.skuTable.hidden = true;
+  els.noMatchTitle.textContent = t("No orders match");
   const none = state.records.length === 0;
   const noMatch = !none && state.view.length === 0;
   // A run that has been emptied by removals is not one that never ran.
@@ -484,6 +520,24 @@ function renderStates() {
   els.table.hidden = none || noMatch;
   els.search.disabled = none;
   els.viewsButton.disabled = none;
+}
+
+function renderSkuStates() {
+  const none = skuRows().length === 0;
+  const noMatch = !none && shownSkus().length === 0;
+  els.table.hidden = true;
+  els.empty.hidden = !none;
+  els.emptyTitle.textContent = t("No SKU is blocking an order");
+  els.emptyText.textContent = unlistedNote();
+  els.noMatch.hidden = !noMatch;
+  els.noMatchTitle.textContent = t("No SKUs match");
+  if (noMatch) {
+    const query = els.search.value.trim();
+    els.noMatchText.textContent = (state.prefix ? t("search starts with “{query}”", { query }) : t("search is “{query}”", { query })) + ".";
+  }
+  els.skuTable.hidden = none || noMatch;
+  els.search.disabled = false;
+  if (!els.skuTable.hidden) renderSkuTable();
 }
 
 // --- the Filters menu: tick as many as you like, the menu stays up ----------
@@ -784,7 +838,8 @@ function refreshColumns() {
 }
 
 function slotMode() {
-  if (!state.records.length) return "none";
+  if (exportOpen()) return "export";
+  if (onSkus() ? !currentSku() : !state.records.length) return "none";
   return state.paneHidden || (state.narrow && !state.paneForced) ? "rail" : "pane";
 }
 
@@ -792,9 +847,10 @@ function renderSlot() {
   const mode = slotMode();
   els.tableArea.dataset.slot = mode;
   els.pane.hidden = mode !== "pane";
+  els.exportPanel.hidden = mode !== "export";
   els.paneStrip.hidden = mode !== "rail";
   // The column manager is a popover of its own; it only needs a session.
-  if (mode === "none") state.columnsOpen = false;
+  if (mode === "none" || onSkus()) state.columnsOpen = false;
   els.columnsPanel.hidden = !state.columnsOpen;
   els.columnsButton.disabled = mode === "none";
   els.columnsButton.setAttribute("aria-expanded", String(state.columnsOpen));
@@ -808,7 +864,11 @@ function renderSlot() {
   label.textContent = t("Columns") + " ";
   els.columnsButton.title = t("Columns");
   els.columnsButton.append(label, count);
-  if (mode === "pane") renderPane();
+  if (mode === "export") renderExportPanel();
+  if (mode === "pane") {
+    if (onSkus()) renderSkuPane();
+    else renderPane();
+  }
   if (state.columnsOpen) renderColumnsPanel();
 }
 
@@ -995,7 +1055,8 @@ function onTableKey(event) {
 function clearFilters() {
   state.query = "";
   els.search.value = "";
-  state.chips = [];
+  // The Short SKUs tab follows only the search: the order filters stay.
+  if (!onSkus()) state.chips = [];
   filterChanged();
 }
 
@@ -1011,6 +1072,8 @@ function resetView() {
   state.cursorKey = null;
   state.paneHidden = false;
   state.paneForced = false;
+  state.tab = "orders";
+  state.sku = null;
   closeMenu();
   closeViewMenus();
   closeBulkPopover();
@@ -1030,6 +1093,8 @@ function onOrders() {
     o: o, index: index, key: str(o.Order_Number), hay: searchText(o), fields: searchFields(o),
   }));
   state.add = null; // what the box said about stock is out of date
+  // A SKU that stopped blocking takes its "Show in orders" filter with it.
+  state.chips = state.chips.filter((c) => c.kind !== "short" || skuRow(c.value));
   renderChecks(); // a session opened before the page connected
   refreshColumns();
 }
@@ -1058,6 +1123,8 @@ function bind() {
     selectionHold: "selection-hold", selectionTag: "selection-tag", selectionExport: "selection-export",
     selectionRemove: "selection-remove", selectionExclude: "selection-exclude", selectionClear: "selection-clear",
     selectionMenu: "selection-menu",
+    exportPanel: "export-panel",
+    skuTable: "sku-table", skuNote: "sku-note", copySkus: "copy-skus", noMatchTitle: "no-match-title",
     toast: "toast", toastText: "toast-text", toastBadge: "toast-badge",
     toastUndo: "toast-undo", toastDismiss: "toast-dismiss",
   };
@@ -1104,6 +1171,8 @@ function bind() {
     renderRows();
   }).observe(els.tableArea);
   bindPane();
+  bindSkus();
+  bindExport();
   bindColumns();
   bindSelectionBar();
   bindToast();
@@ -1141,11 +1210,13 @@ new QWebChannel(qt.webChannelTransport, function (channel) {
     els.search.focus();
   });
   bridge.columnsChanged.connect(onColumns);
+  bridge.exportPanelChanged.connect(onExportPanel);
   bridge.sessionEpochChanged.connect(resetView);
   bridge.toastRaised.connect((text, undoable) => raiseToast(text, undoable));
   bridge.undoAvailableChanged.connect(updateToastUndo);
   state.columnSettings = Object.assign(state.columnSettings, bridge.columns || {});
   onOrders();
+  onExportPanel(); // opened before the page connected
   window.resultsBridge = bridge;
   reportPaints(bridge);
   document.documentElement.dataset.bridge = "ready";
