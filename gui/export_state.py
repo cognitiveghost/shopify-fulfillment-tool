@@ -82,10 +82,10 @@ class ExportPanel:
     ticked: set = field(default_factory=set)  # (kind, index)
     results: list = field(default_factory=list)  # [{"name", "ok", "text"}]
     # What the session already holds, from files_made(), and the fingerprints
-    # its packing lists were written from.
-    made: dict = field(default_factory=dict)  # (kind, index) -> list stem or ""
+    # its lists and stock exports were written from.
+    made: dict = field(default_factory=dict)  # (kind, index) -> key into recorded
     withdrawn: set = field(default_factory=set)  # (kind, index)
-    recorded: dict = field(default_factory=dict)  # list stem -> fingerprint
+    recorded: dict = field(default_factory=dict)  # list stem or stock_key -> fingerprint
 
     def __post_init__(self):
         if self.writeoff not in WRITEOFF_MODES:
@@ -122,7 +122,7 @@ def files_made(session_path, lists: list, stock: list) -> tuple[dict, set]:
                 path = Path(report_jobs._output_file(kind, config.get("name", "Unknown"), config, folder))
                 if kind == STOCK:
                     if stock_export.earlier_versions(path):
-                        made[(kind, index)] = ""
+                        made[(kind, index)] = report_jobs.stock_key(path)
                 elif path.exists() or path.with_suffix(".json").exists():
                     made[(kind, index)] = path.stem
                 elif (folder / report_jobs.WITHDRAWN_DIR / f"{path.stem}.json").exists():
@@ -271,7 +271,10 @@ def export_with_labels(batch, session_path, analysis_df, tag_categories, session
             cause = error if isinstance(error, PermissionError) else error.__cause__
             held = ""
             if isinstance(cause, PermissionError):
-                held = Path(cause.filename or barcode_pdf_path(barcodes_dir(session_path, stem), stem)).name
+                # A failed rename names its temp source first; the target is filename2.
+                held = Path(
+                    cause.filename2 or cause.filename or barcode_pdf_path(barcodes_dir(session_path, stem), stem)
+                ).name
             labels[outcome.output_file] = {"error": held}
     return outcomes, labels
 
@@ -282,7 +285,8 @@ def result_rows(outcomes, labels: dict) -> list:
     for outcome in outcomes:
         if outcome.failed:
             text = (
-                _("{file} is open in another program. Close it, then export again.",
+                _("Couldn't write {file}. Close it if it is open, check you can reach the folder, "
+                  "then export again.",
                   file=outcome.locked_file)
                 if outcome.locked_file
                 else _("Not written. Details are in Logs.")
@@ -300,7 +304,8 @@ def result_rows(outcomes, labels: dict) -> list:
             continue
         if "error" in made:
             text = (
-                _("{file} is open in another program. Close it, then export again.",
+                _("Couldn't write {file}. Close it if it is open, check you can reach the folder, "
+                  "then export again.",
                   file=made["error"])
                 if made["error"]
                 else _("Not written. Details are in Logs.")

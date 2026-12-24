@@ -110,7 +110,8 @@ class StatsManager:
         self.max_retries = max_retries
         self.retry_delay = retry_delay
 
-        self.stats_file.parent.mkdir(parents=True, exist_ok=True)
+        # Not parents=True, here or below: the server folder itself is never made.
+        self.stats_file.parent.mkdir(exist_ok=True)
 
     def _get_default_stats(self) -> dict[str, Any]:
         """Get default statistics structure."""
@@ -209,7 +210,7 @@ class StatsManager:
 
         for attempt in range(self.max_retries):
             try:
-                self.stats_file.parent.mkdir(parents=True, exist_ok=True)
+                self.stats_file.parent.mkdir(exist_ok=True)
 
                 mode = 'r+' if self.stats_file.exists() else 'w+'
                 with open(self.stats_file, mode, encoding='utf-8') as f, locked_file(f):
@@ -245,7 +246,7 @@ class StatsManager:
         for attempt in range(self.max_retries):
             try:
                 if not self.stats_file.exists():
-                    self.stats_file.parent.mkdir(parents=True, exist_ok=True)
+                    self.stats_file.parent.mkdir(exist_ok=True)
                     with open(self.stats_file, 'w', encoding='utf-8') as f:
                         json.dump(self._get_default_stats(), f, indent=4)
 

@@ -1638,10 +1638,16 @@ class MainWindow(QMainWindow):
 
     def open_from_today(self, client_id: str, session_path: str, action: str) -> None:
         """A Today row's button. Run analysis opens Setup and starts nothing."""
-        # Export packing lists opens Results, which a loaded session does itself.
         page = {"run": 0, "tracking": 4}.get(action)
         then = None if page is None else (lambda: self.main_tabs.setCurrentIndex(page))
+        if action == "export":
+            then = self._open_export_from_today
         self.open_client_session(client_id, session_path, then)
+
+    def _open_export_from_today(self) -> None:
+        self.main_tabs.setCurrentIndex(1)
+        self.actions_handler.close_export()  # opening an open panel would shut it
+        self.actions_handler.open_export_panel()
 
     def new_session_from_today(self) -> None:
         if self.current_client_id and self.current_client_id != self._loaded_client_id:
@@ -1896,6 +1902,13 @@ class MainWindow(QMainWindow):
             event: The close event.
         """
         from shared.theme import save_window_geometry
+
+        # Closing mid-export would lose the files not written yet, the barcode
+        # labels above all: finish first, then close.
+        if self.actions_handler.reports_running():
+            self.actions_handler.close_when_written()
+            event.ignore()
+            return
 
         if not self.confirm_leaving_unsaved():
             event.ignore()

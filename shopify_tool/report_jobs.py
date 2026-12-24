@@ -15,6 +15,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -86,6 +87,41 @@ def recorded_fingerprints(session_info) -> dict[str, str]:
     return {k: v for k, v in found.items() if isinstance(k, str) and isinstance(v, str)}
 
 
+def stock_key(path) -> str:
+    """A stock export's name without its date and time stamp."""
+    stem = re.sub(r"(_\d{4}-\d{2}-\d{2}(_\d{4})?)?$", "", Path(path).stem)
+    return f"stock_exports/{stem.lower()}"
+
+
+def recorded_stock_fingerprints(session_info) -> dict[str, str]:
+    """stock_key -> the fingerprint that export was written from."""
+    stats = (session_info or {}).get("statistics")
+    found = stats.get("stock_export_fingerprints") if isinstance(stats, dict) else None
+    if not isinstance(found, dict):
+        return {}
+    return {k: v for k, v in found.items() if isinstance(k, str) and isinstance(v, str)}
+
+
+def record_stock_fingerprints(session_manager, session_path, outcomes) -> None:
+    """Remember what each stock export was written from, so a later change shows. Never raises."""
+    written = {
+        stock_key(o.output_file): o.fingerprint
+        for o in outcomes
+        if o.report_type == "stock_exports" and o.fingerprint and o.output_file
+    }
+    if not written:
+        return
+    try:
+        info = session_manager.get_session_info(str(session_path))
+        if not info:
+            return
+        statistics = info.get("statistics", {})
+        statistics["stock_export_fingerprints"] = {**recorded_stock_fingerprints(info), **written}
+        session_manager.update_session_info(str(session_path), {"statistics": statistics})
+    except Exception as e:
+        logger.warning(f"Failed to record stock export fingerprints: {e}")
+
+
 def withdraw_lists(session_path, names) -> list[str]:
     """Move unstarted packing lists out of the Packer's reach (AUDIT-10-4, ADR 0019).
 
@@ -150,6 +186,7 @@ def generate_report(
     report_name = report_config.get("name", "Unknown")
     logger.info(f"Generating {report_type}: {report_name}")
 
+    output_file = None
     try:
         if report_type == "packing_lists":
             output_dir = Path(session_path) / "packing_lists"
@@ -224,13 +261,16 @@ def generate_report(
                 tag_categories=tag_categories,
             )
             logger.info(f"Stock export created: {output_file}")
+            outcome.fingerprint = packing_fingerprint(analysis_df)
 
         logger.info(f"Report generated: {output_file}")
         return outcome
 
     except PermissionError as e:
         logger.exception(f"Failed to generate report '{report_name}'")
-        locked = Path(e.filename).name if e.filename else "The file"
+        locked = Path(e.filename).name if e.filename else ""
+        if not locked or locked.startswith("."):  # a temp file names nothing
+            locked = Path(output_file).name if output_file else report_name
         return ReportOutcome(report_name, report_type, failed=True, locked_file=locked)
     except Exception:
         logger.exception(f"Failed to generate report '{report_name}'")
@@ -267,6 +307,8 @@ def generate_reports(
     # (AUDIT-10-4, AUDIT-09-O5), and the statistics must follow.
     if session_manager is not None and any(o.report_type == "packing_lists" for o in outcomes):
         update_packing_list_statistics(session_manager, session_path, outcomes)
+    if session_manager is not None:
+        record_stock_fingerprints(session_manager, session_path, outcomes)
     return outcomes
 
 

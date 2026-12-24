@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 TMP = Path(tempfile.mkdtemp(prefix="render-i18n-"))
 os.environ["FULFILLMENT_SERVER_PATH"] = str(TMP / "server")
+(TMP / "server").mkdir()
 
 # Redirect QSettings before any app import touches it.
 from PySide6.QtCore import QSettings

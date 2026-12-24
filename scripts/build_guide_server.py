@@ -106,6 +106,7 @@ def build(dest: Path) -> None:
     if dest.exists() and any(dest.iterdir()):
         raise ValueError(f"{dest} is not empty; give a new folder")
 
+    dest.mkdir(parents=True, exist_ok=True)  # the app never makes the server folder
     pm = ProfileManager(base_path=str(dest))
     sm = SessionManager(pm)
     for client_id, (client_name, count) in CLIENTS.items():
