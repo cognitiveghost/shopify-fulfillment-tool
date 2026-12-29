@@ -157,11 +157,12 @@ class NavRail(QWidget):
     def is_expanded(self) -> bool:
         return self._expanded
 
-    def add_item(self, glyph: QIcon, label: str, first: bool = False) -> int:
+    def add_item(self, glyph: QIcon, label: str, first: bool = False, after: int | None = None) -> int:
         """Append a destination and return its index.
 
         `first` draws it above the others and leaves every index as it was:
         the new item's index is still the next one.
+        `after` draws it just below that destination, and leaves indexes alone too.
 
         Takes a rendered QIcon rather than a glyph name: the caller owns the
         colour, which is the active theme's at call time, and its icon("name")
@@ -174,7 +175,13 @@ class NavRail(QWidget):
         self._buttons.append(button)
         self._group.addButton(button, index)
         # Ahead of the trailing stretch, after any item drawn first.
-        self._layout.insertWidget(0 if first else self._layout.count() - 1, button)
+        if first:
+            at = 0
+        elif after is None:
+            at = self._layout.count() - 1
+        else:
+            at = self._layout.indexOf(self._buttons[after]) + 1
+        self._layout.insertWidget(at, button)
         button.clicked.connect(lambda _checked, i=index: self.set_current(i))
 
         if index == 0:

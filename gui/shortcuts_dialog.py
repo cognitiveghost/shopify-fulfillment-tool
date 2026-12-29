@@ -20,6 +20,7 @@ from shared.theme import current_tokens
 SHORTCUTS = (
     ("Ctrl+0", N_("Go to Today")),
     ("Ctrl+1 … Ctrl+5", N_("Go to Setup, Results, Browse, Logs, Tools")),
+    ("Ctrl+6", N_("Go to Reports")),
     ("Ctrl+R", N_("Run analysis")),
     ("Ctrl+F", N_("Search results")),
     ("Ctrl+K", N_("Find an order in any session")),

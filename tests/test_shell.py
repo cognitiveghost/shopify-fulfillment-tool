@@ -87,7 +87,7 @@ def test_the_tab_bar_is_gone_and_the_rail_took_its_place(main_window):
     assert not main_window.main_tabs.tabBar().isVisible()
     assert main_window.nav_rail.button(4) is not None
     with pytest.raises(IndexError):
-        main_window.nav_rail.set_current(6)
+        main_window.nav_rail.set_current(7)
 
 
 def test_the_pages_keep_the_old_tab_titles(main_window):
