@@ -108,7 +108,7 @@ class UIManager:
     # Only long-lived icons need re-theming on a theme toggle. The context
     # menu in main_window_pyside.py is rebuilt on every right-click, so its
     # icons pick up the new colour for free.
-    _TAB_ICONS = ("folder-plus", "table", "folder-open", "info", "wrench", "clipboard-list")
+    _TAB_ICONS = ("folder-plus", "table", "folder-open", "info", "wrench", "clipboard-list", "chart-column")
     # The page titles. Today is page 5, drawn first in the rail; the others are
     # the five former tab titles. Still the pages' own titles; the rail uses
     # _RAIL_LABELS instead -- see below.
@@ -119,15 +119,17 @@ class UIManager:
         N_("Logs"),
         N_("Tools"),
         N_("Today"),
+        N_("Reports"),
     )
     TODAY_PAGE = 5
+    REPORTS_PAGE = 6
     # 8.6 shipped the rail with _TAB_LABELS verbatim, because guardrail 2 of
     # the parent spec's §6 forbids renaming a destination and moving it in the
     # same release. The move has shipped, so the rename is allowed now -- and
     # needed: at 56px the rail elides five of the six to "Ses...tup" /
     # "Anal...ults" / "Ses...ser", which is worse than no label. The full names
     # survive as the tooltips in _TAB_TOOLTIPS.
-    _RAIL_LABELS = (N_("Setup"), N_("Results"), N_("Browse"), N_("Logs"), N_("Tools"), N_("Today"))
+    _RAIL_LABELS = (N_("Setup"), N_("Results"), N_("Browse"), N_("Logs"), N_("Tools"), N_("Today"), N_("Reports"))
     _TAB_TOOLTIPS = (
         N_("Session setup and file loading (Ctrl+1)"),
         N_("View and edit analysis results (Ctrl+2)"),
@@ -135,6 +137,7 @@ class UIManager:
         N_("Activity and execution logs (Ctrl+4)"),
         N_("PDF processing and utilities (Ctrl+5)"),
         N_("Every client's open sessions (Ctrl+0)"),
+        N_("Questions about every session (Ctrl+6)"),
     )
     # No long-lived button icon is re-themed here: the bar re-renders its own.
     _BUTTON_ICONS: ClassVar[dict[str, str]] = {}
@@ -294,6 +297,7 @@ class UIManager:
             connected and has_client,
             # Today needs no client, and keeps its last rows if the server goes.
             connected or self.mw.today_page.has_rows(),
+            connected,
         )
         rail = self.mw.nav_rail
         for index, on in enumerate(offered):
@@ -316,6 +320,7 @@ class UIManager:
         this is False. Spec §5.1.
         """
         self.mw.today_page.set_connected(connected)
+        self.mw.reports_page.set_connected(connected)
         self._refresh_nav()
 
         # The selector is not just empty while disconnected, it is disabled:
@@ -363,6 +368,7 @@ class UIManager:
             self._create_tab4_logs(),
             self._create_tab5_tools(),
             self._create_tab6_today(),
+            self._create_tab7_reports(),
         )
         for page, label, rail_label, icon_name, tip in zip(
             pages,
@@ -377,6 +383,8 @@ class UIManager:
                 icon(icon_name),
                 _(rail_label),
                 first=self.mw.main_tabs.count() - 1 == self.TODAY_PAGE,
+                # Reports is drawn under Browse and keeps the next free index.
+                after=2 if self.mw.main_tabs.count() - 1 == self.REPORTS_PAGE else None,
             )
             # The rail label is abbreviated, so the tooltip is the only place
             # the destination's full name still appears. _TAB_TOOLTIPS holds
@@ -406,7 +414,7 @@ class UIManager:
         # heads show it; the analysis age on Results.
         self.mw.main_tabs.currentChanged.connect(
             lambda index: self.mw.command_bar.set_screen(
-                chip=index not in (0, 4, self.TODAY_PAGE), meta=index == 1
+                chip=index not in (0, 4, self.TODAY_PAGE, self.REPORTS_PAGE), meta=index == 1
             )
         )
 
@@ -478,7 +486,8 @@ class UIManager:
         if not client_id:
             return
         window = self._shops_window
-        if window is None or window.client_id != client_id:
+        # A closed one is read again: another PC may have saved since.
+        if window is None or window.client_id != client_id or not window.isVisible():
             self.close_shops()
             try:
                 from gui.shops_dialog import ShopsWindow
@@ -496,6 +505,7 @@ class UIManager:
                 )
                 return
             window.saved.connect(page.shop_counts.reload)
+            window.saved.connect(self._relist_sites)
             window.signInRequested.connect(self.open_shop_sign_in)
             self._shops_window = window
         window.show()
@@ -510,6 +520,11 @@ class UIManager:
         window.close()
         window.deleteLater()
 
+    def _relist_sites(self) -> None:
+        """Shops were saved: the open Client sites window lists them at once."""
+        if self._site_browser is not None:
+            self._site_browser.refresh_sites()
+
     def open_shop_sign_in(self, client_id: str, address: str) -> None:
         """Client sites of `client_id`, at one shop's address."""
         window = self._show_client_sites(client_id)
@@ -523,6 +538,7 @@ class UIManager:
         rest of the app carries on.
         """
         if self.mw.current_client_id:
+            self.mw.order_desk.hide_panel()
             self._show_client_sites(self.mw.current_client_id)
 
     def _show_client_sites(self, client_id: str):
@@ -531,7 +547,8 @@ class UIManager:
             toast(self.mw, _("That is off in a test. Close the test first."), role="info")
             return None
         window = self._site_browser
-        if window is None or window.client_id != client_id:
+        fresh = window is None or window.client_id != client_id
+        if fresh:
             self.close_site_browser()
             try:
                 from gui.site_browser import SiteBrowserWindow
@@ -550,6 +567,8 @@ class UIManager:
         window.show()
         window.raise_()
         window.activateWindow()
+        if not fresh:  # after it is up: the share can be slow
+            window.refresh_sites()  # another PC may have saved a shop
         return window
 
     def close_site_browser(self) -> None:
@@ -558,6 +577,7 @@ class UIManager:
         window, self._site_browser = self._site_browser, None
         if window is None:
             return
+        self.mw.order_desk.window_closed()
         try:
             window.release()
             window.close()
@@ -614,12 +634,30 @@ class UIManager:
             self.mw,
             lambda: self._go_to_destination(self.TODAY_PAGE),
         )
+        QShortcut(
+            QKeySequence("Ctrl+6"),
+            self.mw,
+            lambda: self._go_to_destination(self.REPORTS_PAGE),
+        )
         QShortcut(QKeySequence("F1"), self.mw, self._open_user_guide)
 
     def _go_to_destination(self, index: int) -> None:
         """Navigate to a rail destination, if the rail is offering it."""
         if self.mw.nav_rail.button(index).isEnabled():
             self.mw.main_tabs.setCurrentIndex(index)
+
+    def _create_tab7_reports(self):
+        """Reports: ready questions about every client's sessions."""
+        from gui.reports_page import ReportsPage
+
+        page = ReportsPage(self.mw.profile_manager, self.mw.session_manager)
+        self.mw.reports_page = page
+        page.sessionRequested.connect(self.mw.open_from_reports)
+        page.orderRequested.connect(self.mw.open_found_order)
+        page.serverLost.connect(
+            lambda: self.mw.sidebar.set_connection(False, str(self.mw.profile_manager.base_path))
+        )
+        return page
 
     def _create_tab6_today(self):
         """Today: every client's open sessions and their next step."""
@@ -798,6 +836,14 @@ class UIManager:
         bridge = mount_results_page(view)
         self.mw.results_bridge = bridge
         bridge.selectionChanged.connect(self.mw.selection_helper.set_selected_orders)
+        desk = self.mw.order_desk
+        bridge.set_marker(desk.stamp)
+        bridge.openShopRequested.connect(desk.open)
+        bridge.openTrackingRequested.connect(lambda n, t, walk: desk.open(n, walk, t))
+        # Tracking added on Setup or Tools, or a tick from another PC.
+        self.mw.main_tabs.currentChanged.connect(
+            lambda i: bridge.restamp() if self.mw.main_tabs.widget(i) is tab else None
+        )
         bridge.exportRequested.connect(self.mw.generate_reports_button_tab2.click)
         # Looked up when asked: the handler is built after this page.
         bridge.exportCloseRequested.connect(lambda: self.mw.actions_handler.close_export())

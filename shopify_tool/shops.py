@@ -37,16 +37,25 @@ _KEPT_FOR = timedelta(days=30)
 # A number dated further ahead than this is from a PC with a wrong clock.
 _CLOCK_SLACK = timedelta(minutes=5)
 
-# The filter values a count may hold; gui/shops_dialog.py words them.
-FULFILLMENT = ("unfulfilled", "partial", "unshipped")
-PAYMENT = ("any", "paid", "pending")
-AGE_DAYS = (7, 30, 90, 0)  # 0 is any age
+# The filter values a count may hold, in menu order; gui/shops_state.py words
+# them. "any" fulfilment or payment, and "open" orders, are never sent as such.
+FULFILLMENT = ("any", "unfulfilled", "unshipped", "partial", "shipped")
+PAYMENT = (
+    "any", "paid", "partially_paid", "pending", "authorized",
+    "refunded", "partially_refunded", "voided",
+)
+# Which orders are counted: open ones (not saved), archived, or both.
+ORDER_STATUS = ("open", "closed", "any")
+# "days" is 0 for any date, a number of rolling days, or one of these.
+CALENDAR_DAYS = ("today", "month")
+MAX_DAYS = 365
 # WooCommerce's own statuses, offered before the first Test read finds the shop's.
 WOO_STATUSES = (
     ("wc-processing", "Processing"),
     ("wc-on-hold", "On hold"),
     ("wc-pending", "Pending payment"),
     ("wc-completed", "Completed"),
+    ("wc-refunded", "Refunded"),
 )
 
 # Why a read gave no number.
@@ -96,14 +105,19 @@ def _filters(kind: str, raw) -> dict | None:
             "payment": raw.get("payment"),
             "days": raw.get("days"),
         }
+        status = raw.get("status", "open")
+        days = out["days"]
         known = (
             out["fulfillment"] in FULFILLMENT
             and out["payment"] in PAYMENT
-            and type(out["days"]) is int
-            and out["days"] in AGE_DAYS
+            and status in ORDER_STATUS
+            and (days in CALENDAR_DAYS or (type(days) is int and 0 <= days <= MAX_DAYS))
         )
         # A filter this version doesn't know would make the number too large.
-        return out if known and set(raw) <= set(out) else None
+        if not known or not set(raw) <= {*out, "status"}:
+            return None
+        # Left out when open, so numbers saved by an older version still match.
+        return out if status == "open" else {**out, "status": status}
     statuses = raw.get("statuses")
     if set(raw) != {"statuses"} or not isinstance(statuses, list) or not statuses:
         return None
@@ -150,11 +164,17 @@ def with_shops(config: dict, shops: list[dict]) -> dict:
     old = old if isinstance(old, list) else []
     unread = [s for s in old if not saved_shops({CONFIG_KEY: [s]})]
     out = []
+    names = {(s.get("name"), s.get("type")) for s in shops}
     for shop in shops:
         kept = []
         for before in old:
             readable = saved_shops({CONFIG_KEY: [before]})
-            if not readable or (readable[0]["name"], readable[0]["type"]) != (shop.get("name"), shop.get("type")):
+            if not readable or readable[0]["type"] != shop.get("type"):
+                continue
+            # By name; a renamed shop is known by its address.
+            was = readable[0]
+            renamed = (was["name"], was["type"]) not in names and was["address"] == shop.get("address")
+            if was["name"] != shop.get("name") and not renamed:
                 continue
             counts = before.get("counts")
             kept = [
@@ -165,20 +185,37 @@ def with_shops(config: dict, shops: list[dict]) -> dict:
     return {**config, CONFIG_KEY: [*out, *unread]}
 
 
+def _since(days, now: datetime) -> datetime:
+    """Where a date filter starts. Today and This month are the PC's calendar."""
+    if days not in CALENDAR_DAYS:
+        return now - timedelta(days=days)
+    local = now.astimezone()
+    # From a naive midnight, so a clock change in between gets its own offset.
+    return datetime(local.year, local.month, 1 if days == "month" else local.day).astimezone()
+
+
+def is_current(filters: dict, read: datetime, now: datetime) -> bool:
+    """Whether a number read then still answers these filters now: yesterday's
+    "Today only" is another question."""
+    if filters.get("days") not in CALENDAR_DAYS:
+        return True
+    return read >= _since(filters["days"], now)
+
+
 def count_url(shop: dict, filters: dict, now: datetime) -> str:
     """Shopify's order count, as the signed-in admin serves it.
 
     A filter set to "any" is left out, not sent: with financial_status=any the
-    admin answers 0 (seen on a real shop, 2026-12-29). `fulfillment` None
-    counts every open order.
+    admin answers 0 (seen on a real shop, 2026-12-29). A `fulfillment` of
+    "any" or None counts every order of the status asked.
     """
-    query = {"status": "open"}
-    if filters["fulfillment"]:
+    query = {"status": filters.get("status", "open")}
+    if filters["fulfillment"] not in (None, "any"):
         query["fulfillment_status"] = filters["fulfillment"]
     if filters["payment"] != "any":
         query["financial_status"] = filters["payment"]
     if filters["days"]:
-        since = now.astimezone(UTC) - timedelta(days=filters["days"])
+        since = _since(filters["days"], now).astimezone(UTC)
         query["created_at_min"] = f"{since:%Y-%m-%dT%H:%M:%SZ}"
     return f"{shop['address']}/orders/count.json?{urlencode(query)}"
 
@@ -186,20 +223,23 @@ def count_url(shop: dict, filters: dict, now: datetime) -> str:
 def zero_checks(filters: dict) -> list[dict]:
     """The two counts that must match to bear out this 0, or [] to take it as is.
 
-    Shopify answers 0, not an error, to a filter it doesn't understand. The
-    payment and age filters were matched against a real shop (2026-12-29), and
-    no pending payments or nothing this week is ordinary, so their 0 stands.
-    A 0 with neither means nothing to ship at all, and is checked.
+    Shopify answers 0, not an error, to a filter it doesn't understand. A 0
+    with a payment or date filter stands: nothing pending or nothing this week
+    is ordinary. So does a 0 with no fulfilment filter at all. The others are
+    checked, against the same open, archived or all orders.
     """
-    if filters["payment"] != "any" or filters["days"]:
-        return []
     state = filters["fulfillment"]
-    plain = {"fulfillment": state, "payment": "any", "days": 0}
+    if filters["payment"] != "any" or filters["days"] or state in (None, "any"):
+        return []
+    plain = {**filters, "payment": "any", "days": 0}
     # "unfulfilled" is "unshipped" and "partial" together.
     if state == "unfulfilled":
-        return [{**plain, "fulfillment": None}, {**plain, "fulfillment": "shipped"}]
-    other = "unshipped" if state == "partial" else "partial"
-    return [{**plain, "fulfillment": "unfulfilled"}, {**plain, "fulfillment": other}]
+        pair = (None, "shipped")
+    elif state == "shipped":
+        pair = (None, "unfulfilled")
+    else:
+        pair = ("unfulfilled", "unshipped" if state == "partial" else "partial")
+    return [{**plain, "fulfillment": other} for other in pair]
 
 
 def orders_urls(shop: dict) -> tuple[str, str]:
@@ -216,6 +256,7 @@ class Outcome:
     count: int | None = None  # Shopify
     statuses: dict | None = None  # WooCommerce: slug -> (label, orders)
     complete: bool = True  # the links account for every order under "All"
+    asked: datetime | None = None  # when the address with its date was made
 
 
 def is_sign_in_url(url: str) -> bool:

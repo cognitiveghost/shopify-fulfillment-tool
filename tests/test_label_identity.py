@@ -70,6 +70,6 @@ def test_phone_numbers_and_postal_codes_are_not_postone_ids(tmp_path):
 
 
 def test_a_listed_id_after_an_unknown_one_keeps_the_name_match(tmp_path):
-    mapping = _mapping(tmp_path, ("P8732810087", "TRK000001", "#1001", "Maria Petrova"))
+    mapping = _mapping(tmp_path, ("P0000000003", "TRK000001", "#1001", "Maria Petrova"))
 
-    assert match_reference("P1234567890 P8732810087\nMaria Petrova", mapping)["ref"] == "#1001"
+    assert match_reference("P1234567890 P0000000003\nMaria Petrova", mapping)["ref"] == "#1001"

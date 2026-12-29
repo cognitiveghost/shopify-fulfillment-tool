@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Reports</title>
+<!-- gui/web_page.py writes theme_css_vars() over the marker before the page
+     loads, then reports.js keeps it current from the bridge. -->
+<style id="theme-vars">/* theme-vars */</style>
+<link rel="stylesheet" href="../../shared/web/kit.css">
+<link rel="stylesheet" href="reports.css">
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="../../shared/web/page.js" defer></script>
+<script src="reports.js" defer></script>
+</head>
+<body>
+<main id="reports">
+  <header class="head">
+    <h1 data-i18n>Reports</h1>
+    <div class="pick">
+      <button class="btn secondary" type="button" data-menu="client"><span class="k" data-i18n>Client</span> <b id="client-label"></b></button>
+      <div class="menu" id="menu-client" role="menu" hidden></div>
+    </div>
+    <div class="pick">
+      <button class="btn secondary" type="button" data-menu="period"><span class="k" data-i18n>Dates</span> <b id="period-label"></b> <span class="k" id="period-text"></span></button>
+      <div class="menu" id="menu-period" role="menu" hidden>
+        <div id="periods"></div>
+        <div class="menu-separator"></div>
+        <div class="custom">
+          <label for="from" data-i18n>From</label> <input id="from" class="field" type="date">
+          <label for="to" data-i18n>To</label> <input id="to" class="field" type="date">
+          <button id="apply" class="btn secondary" type="button" data-i18n>Apply</button>
+        </div>
+      </div>
+    </div>
+    <span id="reading" class="summary" role="status"></span>
+    <span class="spacer"></span>
+    <button id="export" class="btn secondary" type="button" data-i18n>Export to CSV</button>
+  </header>
+  <p id="offline" class="offline" role="alert" hidden></p>
+  <div id="tabs" class="tabs" role="tablist"></div>
+  <section class="card view">
+    <div id="tools" class="tools">
+      <div id="segments" class="segmented" role="radiogroup" hidden></div>
+      <div class="pick" id="pick-status" hidden>
+        <button class="btn secondary" type="button" data-menu="status"><span class="k" data-i18n>Status</span> <b id="status-label"></b></button>
+        <div class="menu" id="menu-status" role="menu" hidden></div>
+      </div>
+      <button id="only-never" class="btn secondary" type="button" hidden></button>
+      <span class="spacer" id="tools-gap"></span>
+      <div class="pick" id="pick-courier" hidden>
+        <button class="btn secondary" type="button" data-menu="courier"><span class="k" data-i18n>Courier</span> <b id="courier-label"></b></button>
+        <div class="menu" id="menu-courier" role="menu" hidden></div>
+      </div>
+    </div>
+    <div id="body" class="body"></div>
+    <div class="foot">
+      <span id="foot"></span>
+      <button id="show-them" class="btn link" type="button" hidden></button>
+      <span class="spacer"></span>
+      <span id="foot-right"></span>
+    </div>
+  </section>
+  <div id="unreadable" class="unreadable"></div>
+</main>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden><span id="toast-text"></span></div>
+</body>
+</html>

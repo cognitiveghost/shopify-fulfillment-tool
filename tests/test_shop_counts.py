@@ -11,10 +11,10 @@ import pytest
 import shiboken6
 from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import QApplication
-from test_results_bridge import _until_js
+from test_results_bridge import _eval, _until_js
 
 from gui import shop_reader, site_browser
-from gui.shop_counts import ShopCounts
+from gui.shop_counts import ShopCounts, _title
 from gui.shops_dialog import ShopsWindow
 from gui.today_page import TodayPage
 from shopify_tool import client_sites, shops
@@ -89,15 +89,20 @@ def _read(qtbot, counts):
 
 
 def _cells(view):
-    return {row["shop"]: row["cells"] for row in view["rows"]}
+    """Each shop's counts, without their names."""
+    return {
+        row["title"].split(" · ")[-1]: [{k: v for k, v in c.items() if k != "name"} for c in row["counts"]]
+        for row in view["rows"]
+    }
 
 
 def test_read_now_reads_and_saves_for_every_pc(qtbot, pm):
     view = _read(qtbot, _counts(pm))
-    assert view["columns"] == ["To ship", "Part"]
+    assert [[c["name"] for c in row["counts"]] for row in view["rows"]] == [["To ship", "Part"], ["To ship"]]
+    assert [row["title"] for row in view["rows"]] == ["M Cosmetics · Main store", "M Cosmetics · herbs.invalid"]
     cells = _cells(view)
     assert [c["value"] for c in cells["Main store"]] == [14, 2]
-    assert cells["herbs.invalid"] == [{"value": 9, "when": ""}, {"none": True}]
+    assert cells["herbs.invalid"] == [{"value": 9, "when": ""}]
     assert view["header"].startswith("read today")
     assert sorted(v["value"] for v in shops.load_counts(_client_dir(pm), datetime.now().astimezone()).values()) == [2, 9, 14]
 
@@ -208,59 +213,108 @@ def _window(qtbot, pm):
     return window
 
 
-def test_test_read_shows_the_numbers_and_the_shops_statuses(qtbot, pm):
+def _shop(window):
+    return window.state()["shop"]
+
+
+def _tested(qtbot, window):
+    window.test_read()
+    qtbot.waitUntil(lambda: not _shop(window)["reading"], timeout=10000)
+    return _shop(window)
+
+
+def _count_id(window, index=0):
+    return _shop(window)["counts"][index]["id"]
+
+
+def _chip(window, count, key):
+    return next(c for c in _shop(window)["counts"][count]["chips"] if c["key"] == key)
+
+
+def test_test_read_puts_each_number_beside_its_count(qtbot, pm):
     window = _window(qtbot, pm)
-    main, herbs = window.forms()
-    main.test_read()
-    qtbot.waitUntil(lambda: main.result.text() == "Read: To ship 14, Part 2", timeout=10000)
-    herbs.test_read()
-    qtbot.waitUntil(lambda: herbs.result.text() == "Read: To ship 9", timeout=10000)
-    assert herbs.statuses["wc-completed"] == "Shipped"  # the shop's own word
-    assert herbs.rows[0].ticked() == {"wc-processing"}
+    main = _tested(qtbot, window)
+    assert [c["number"] for c in main["counts"]] == ["14", "2"]
+    assert main["note"] == "read just now"
+    window.apply("select", [1])
+    assert [c["number"] for c in _tested(qtbot, window)["counts"]] == ["9"]
+    options = {o["value"]: o["label"] for o in _chip(window, 0, "statuses")["options"]}
+    assert options["wc-completed"] == "Shipped"  # the shop's own word
+    assert _chip(window, 0, "statuses")["value"] == "Processing"
 
 
 def test_test_read_offers_the_sign_in(qtbot, pm, fake_web):
     fake_web["shopify"] = "login"
     window = _window(qtbot, pm)
-    main = window.forms()[0]
-    main.test_read()
-    qtbot.waitUntil(lambda: not main.sign_in_button.isHidden(), timeout=10000)
-    assert main.result.text() == "Couldn't read. Sign in needed."
+    main = _tested(qtbot, window)
+    assert main["sign_in"] and main["error"] == "Couldn't read. Sign in needed."
     asked = []
     window.signInRequested.connect(lambda *a: asked.append(a))
-    main.sign_in_button.click()
+    window.sign_in()
     assert asked == [("M", "https://admin.shopify.com/")]
+
+
+def test_choosing_fulfilled_counts_archived_orders_from_the_last_week(qtbot, pm):
+    window = _window(qtbot, pm)
+    window.apply("set_filter", [_count_id(window), "days", "0"])
+    window.apply("set_filter", [_count_id(window), "fulfillment", "shipped"])
+    shown = [c["value"] for c in _shop(window)["counts"][0]["chips"]]
+    assert shown == ["Fulfilled", "All", "Last 7 days", "With archived"]
+    window.apply("set_filter", [_count_id(window), "days", "0"])  # any date again, if asked for
+    assert _chip(window, 0, "days")["value"] == "Any date"
+    window.apply("set_filter", [_count_id(window), "days", "14"])
+    assert _chip(window, 0, "days")["value"] == "Last 14 days"
+    assert _chip(window, 0, "days")["custom"] == "14"
+    window.apply("set_filter", [_count_id(window), "days", "900"])  # not offered: ignored
+    window.save()
+    stored = shops.saved_shops(pm.load_client_config("M"))[0]["counts"][0]["filters"]
+    assert stored == {"fulfillment": "shipped", "payment": "any", "days": 14, "status": "any"}
 
 
 def test_saving_writes_the_setup(qtbot, pm):
     window = _window(qtbot, pm)
-    window.add_shop({"type": "shopify"})
-    new = window.forms()[2]
-    new.name.setText("Second")
-    new.address.setText("second.myshopify.com")
+    window.apply("add_shop", [])
+    window.apply("set_name", [_shop(window)["id"], "Second"])
+    window.apply("set_address", [_shop(window)["id"], "second.myshopify.com"])
     window.save()  # its one count has no name yet
-    assert window.error_label.text() == "Give every count a name."
-    new.rows[0].name.setText("Waiting")
+    assert window.state()["error"] == "Give every count a name."
+    window.apply("set_count_name", [_count_id(window), "Waiting"])
     saved = []
     window.saved.connect(lambda: saved.append(1))
     window.save()
     stored = shops.saved_shops(pm.load_client_config("M"))
     assert saved and [s["name"] for s in stored] == ["Main store", "herbs.invalid", "Second"]
     assert stored[2]["address"] == "https://admin.shopify.com/store/second"
+    assert not window.state()["error"]
+
+
+def test_a_removed_shop_is_gone_after_save(qtbot, pm):
+    window = _window(qtbot, pm)
+    window.apply("remove_shop", [])
+    window.apply("remove_shop", [])
+    assert window.state()["shop"] is None
+    window.save()
+    assert shops.saved_shops(pm.load_client_config("M")) == []
 
 
 def test_what_stops_a_save(qtbot, pm):
     window = _window(qtbot, pm)
-    main, herbs = window.forms()
-    herbs.name.setText("main store")
+    window.apply("select", [1])
+    window.apply("set_name", [_shop(window)["id"], "main store"])
     window.save()
-    assert window.error_label.text() == "Two shops have the same name."
-    main.address.setText("nonsense.example")
+    assert window.state()["error"] == "Two shops have the same name."
+    window.apply("select", [0])
+    window.apply("set_address", [_shop(window)["id"], "nonsense.example"])
+    window.apply("select", [1])
     window.save()
-    assert "admin.shopify.com" in window.error_label.text()
-    main.kind.setCurrentIndex(1)  # the counts keep their names, not their filters
-    assert [r.name.text() for r in main.rows] == ["To ship", "Part"]
-    assert main.problem() == "Tick at least one status in every count."
+    assert "admin.shopify.com" in window.state()["error"]
+    assert window.state()["current"] == 0  # the shop with the problem is shown
+    window.apply("set_type", ["woocommerce"])  # the counts keep their names, not their filters
+    assert [c["name"] for c in _shop(window)["counts"]] == ["To ship", "Part"]
+    assert window.draft().problem() == "Tick at least one status in every count."
+    window.apply("toggle_status", [_count_id(window, 0), "wc-processing"])
+    window.apply("toggle_status", [_count_id(window, 1), "wc-on-hold"])
+    assert window.draft().problem() == ""
 
 
 def test_a_cancelled_read_leaves_nothing_waiting(qtbot, pm):
@@ -295,26 +349,43 @@ def test_another_pcs_save_is_not_written_over(qtbot, pm):
     window = _window(qtbot, pm)
     pm.modify_client_config("M", lambda c: shops.with_shops(c, [SHOPIFY]))
     window.save()
-    assert window.error_label.text().startswith("Another PC changed these shops.")
+    assert window.state()["error"].startswith("Another PC changed these shops.")
     assert len(shops.saved_shops(pm.load_client_config("M"))) == 1
 
 
 def test_editing_during_a_test_read_drops_its_answer(qtbot, pm):
     window = _window(qtbot, pm)
-    herbs = window.forms()[1]
-    herbs.test_read()
-    herbs.kind.setCurrentIndex(0)
-    assert herbs.test_button.isEnabled() and not herbs.result.text()
+    window.apply("select", [1])
+    window.test_read()
+    window.apply("set_type", ["shopify"])
+    assert not _shop(window)["reading"] and not _shop(window)["note"]
     qtbot.waitUntil(lambda: not window.reader.busy(), timeout=10000)
-    assert not herbs.result.text()
+    assert not _shop(window)["note"] and not _shop(window)["error"]
 
 
 def test_statuses_with_no_orders_stay_choices(qtbot, pm):
     window = _window(qtbot, pm)
-    herbs = window.forms()[1]
-    herbs.test_read()
-    qtbot.waitUntil(lambda: herbs.result.text().startswith("Read:"), timeout=10000)
-    assert "wc-on-hold" in herbs.rows[0].boxes
+    window.apply("select", [1])
+    _tested(qtbot, window)
+    assert "wc-on-hold" in [o["value"] for o in _chip(window, 0, "statuses")["options"]]
+
+
+def test_the_page_draws_the_shops_and_its_menus_change_them(qtbot, pm):
+    window = _window(qtbot, pm)
+    window.show()
+    view = window.view
+    first = _count_id(window)
+    _until_js(qtbot, view, "document.documentElement.dataset.bridge === 'ready'")
+    _until_js(qtbot, view, "document.querySelectorAll('.shop-item').length === 2")
+    _until_js(qtbot, view, "document.getElementById('name').value === 'Main store'")
+    view.page().runJavaScript(f"document.getElementById('chip-{first}-fulfillment').click()")
+    _until_js(qtbot, view, "document.querySelectorAll('.menu .menu-item').length === 5")
+    view.page().runJavaScript(f"document.getElementById('opt-{first}-fulfillment-shipped').click()")
+    _until_js(qtbot, view, f"document.getElementById('chip-{first}-status').textContent.includes('With archived')")
+    _until_js(qtbot, view, f"!document.querySelector('.menu') && document.activeElement.id === 'chip-{first}-fulfillment'")
+    assert window.draft().counts[0]["filters"]["fulfillment"] == "shipped"
+    view.page().runJavaScript("document.getElementById('test').click()")
+    _until_js(qtbot, view, "document.querySelector('.number').textContent === '14'")
 
 
 @pytest.mark.parametrize(
@@ -465,3 +536,99 @@ def test_a_zero_is_shown_only_when_it_is_borne_out(qtbot, pm, monkeypatch, filte
     assert len(asked) == len(answers) and len(done) == 1
     assert done[0].error == error
     assert done[0].count == (None if error else answers[0])
+
+
+def test_yesterdays_today_only_number_is_not_todays(qtbot, pm, fake_web):
+    filters = {**FILTERS, "days": "today"}
+    shop = {**SHOPIFY, "counts": [{"name": "New", "filters": filters}]}
+    pm.modify_client_config("M", lambda c: shops.with_shops(c, [shop]))
+    then = (datetime.now().astimezone() - timedelta(days=1)).isoformat(timespec="seconds")
+    saved = shops.load_counts(_client_dir(pm), datetime.now().astimezone())
+    assert not saved
+    shops.save_counts(
+        _client_dir(pm),
+        {shops.fingerprint(shop, filters): {"value": 41, "at": then, "pc": "PC-2"}},
+        datetime.now().astimezone(),
+    )
+    counts = _counts(pm)
+    counts.reload()
+    view = counts.view(datetime.now().astimezone())
+    assert view["rows"][0]["counts"][0]["reading"] == "Not read yet"
+    assert view["header"] == ""
+    assert _read(qtbot, counts)["rows"][0]["counts"][0]["value"] == 14
+
+
+def _page(qtbot, window):
+    window.show()
+    _until_js(qtbot, window.view, "document.documentElement.dataset.bridge === 'ready'")
+    _until_js(qtbot, window.view, "!!document.querySelector('.count input')")
+    return window.view
+
+
+def test_a_redraw_keeps_the_caret_in_the_field_being_typed(qtbot, pm):
+    window = _window(qtbot, pm)
+    view = _page(qtbot, window)
+    first = _count_id(window)
+    view.page().runJavaScript(
+        f"const i = document.getElementById('count-{first}'); i.focus(); i.setSelectionRange(2, 2);")
+    _until_js(qtbot, view, f"document.activeElement.id === 'count-{first}'")
+    before = int(_eval(qtbot, view, "page.renders"))
+    window._push()
+    _until_js(qtbot, view, f"page.renders > {before}")
+    _until_js(qtbot, view, "document.activeElement.selectionStart === 2")
+
+
+def test_count_ids_are_never_shared_between_shops(qtbot, pm):
+    window = _window(qtbot, pm)
+    ids = [c["id"] for d in window.drafts for c in d.counts]
+    assert len(ids) == len(set(ids))
+
+
+def test_a_name_typed_for_one_shop_never_lands_in_another(qtbot, pm):
+    window = _window(qtbot, pm)
+    first = window.state()["shop"]
+    window.apply("select", [1])  # the page hasn't redrawn yet
+    window.apply("set_name", [first["id"], "Typed late"])
+    window.apply("set_count_name", [first["counts"][0]["id"], "Also late"])
+    assert [d.name for d in window.drafts] == ["Typed late", "herbs.invalid"]
+    assert window.drafts[0].counts[0]["name"] == "Also late"
+
+
+def test_a_click_outside_an_open_menu_is_not_lost(qtbot, pm):
+    window = _window(qtbot, pm)
+    view = _page(qtbot, window)
+    first = _count_id(window)
+    view.page().runJavaScript(f"document.getElementById('chip-{first}-payment').click()")
+    _until_js(qtbot, view, "!!document.querySelector('.menu')")
+    view.page().runJavaScript(
+        "window.kept = document.getElementById('shop-1');"
+        "kept.dispatchEvent(new MouseEvent('mousedown', {bubbles: true}));")
+    _until_js(qtbot, view, "!document.querySelector('.menu') && window.kept.isConnected")
+
+
+def test_a_read_that_ends_after_midnight_is_still_yesterdays(qtbot, pm):
+    shop = {**SHOPIFY, "counts": [{"name": "New", "filters": {**FILTERS, "days": "today"}}]}
+    pm.modify_client_config("M", lambda c: shops.with_shops(c, [shop]))
+    counts = _counts(pm)
+    counts.reload()
+    key = shops.fingerprint(shop, shop["counts"][0]["filters"])
+    asked = datetime.now().astimezone() - timedelta(days=1)
+    counts._on_read(counts._base, "M", [(shop["counts"][0]["filters"], key)],
+                    shops.Outcome(count=41, asked=asked))
+    assert counts.view(datetime.now().astimezone())["rows"][0]["counts"][0]["reading"] == "Not read yet"
+
+
+def test_renaming_a_shop_keeps_a_count_this_version_cannot_read():
+    newer = {"name": "Later", "filters": {**FILTERS, "tag": "x"}}
+    config = {"shops": [{**SHOPIFY, "counts": [*SHOPIFY["counts"], newer]}]}
+    saved = shops.with_shops(config, [{**SHOPIFY, "name": "Renamed"}])
+    assert saved["shops"][0]["counts"][-1] == newer and len(saved["shops"]) == 1
+
+
+@pytest.mark.parametrize(("client", "shop", "title"), [
+    ("Alma Derm", "Alma Derm", "Alma Derm"),
+    ("Lida Green", "lida green BG", "lida green BG"),
+    ("M", "Main store", "M · Main store"),
+])
+def test_a_shop_title_says_the_client_unless_its_name_does(client, shop, title):
+    assert _title(client, shop) == title

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shops</title>
+<!-- gui/web_page.py writes theme_css_vars() over the marker before the page
+     loads, then shops.js keeps it current from the bridge. -->
+<style id="theme-vars">/* theme-vars */</style>
+<link rel="stylesheet" href="../../shared/web/kit.css">
+<link rel="stylesheet" href="shops.css">
+<script src="qrc:///qtwebchannel/qwebchannel.js"></script>
+<script src="../../shared/web/page.js" defer></script>
+<script src="shops.js" defer></script>
+</head>
+<body>
+<div id="shops">
+  <nav class="side" data-i18n-attr="aria-label" aria-label="Shops">
+    <div id="shop-list"></div>
+    <button id="add-shop" class="btn ghost" type="button"><span aria-hidden="true">+</span><span data-i18n>Add shop</span></button>
+  </nav>
+  <main class="pane">
+    <p id="none" class="none" data-i18n hidden>No shops yet. Add one on the left.</p>
+    <div id="shop" hidden>
+      <div class="fields">
+        <label for="name" data-i18n>Name</label>
+        <span class="label" data-i18n>Type</span>
+        <label for="address" data-i18n>Address</label>
+        <input id="name" class="field" type="text" autocomplete="off" spellcheck="false">
+        <div id="type" class="segmented" role="radiogroup" data-i18n-attr="aria-label" aria-label="Type">
+          <button class="segment" type="button" role="radio" data-type="shopify">Shopify</button>
+          <button class="segment" type="button" role="radio" data-type="woocommerce">WooCommerce</button>
+        </div>
+        <input id="address" class="field" type="text" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="bar">
+        <h2 data-i18n>Counts on Today</h2>
+        <span class="spacer"></span>
+        <span id="note" class="quiet" role="status"></span>
+        <span id="problem" class="problem" role="alert"></span>
+        <button id="sign-in" class="btn secondary" type="button" data-i18n hidden>Open and sign in</button>
+        <button id="test" class="btn secondary" type="button" data-i18n>Test read</button>
+      </div>
+      <div class="card">
+        <div id="counts"></div>
+        <div class="add"><button id="add-count" class="btn ghost" type="button"><span aria-hidden="true">+</span><span data-i18n>Add count</span></button></div>
+      </div>
+    </div>
+  </main>
+  <footer class="foot">
+    <button id="remove-shop" class="btn ghost danger" type="button" data-i18n>Remove shop</button>
+    <span class="spacer"></span>
+    <span id="error" class="problem" role="alert"></span>
+    <span id="hint" class="quiet" data-i18n>Every PC sees this setup.</span>
+    <button id="close" class="btn secondary" type="button" data-i18n>Close</button>
+    <button id="save" class="btn primary" type="button" data-i18n>Save</button>
+  </footer>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden><span id="toast-text"></span></div>
+</body>
+</html>

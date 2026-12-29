@@ -14,6 +14,7 @@ const TABLE_MIN_PX = 728;
 const CELL_PAD_PX = 16; // a cell's left and right padding together
 const TAG_PAD_PX = 14; // a .tag chip's padding and border
 const TAG_GAP_PX = 4; // its right margin
+const TICK_PX = 18; // the checked tick and its margin, after an order number
 const PANE_PX = 340;
 const DASH = "—";
 const FULFILLABLE = "Fulfillable"; // the stored value; the screen says "Ready"
@@ -149,6 +150,7 @@ const FLAGS = [
   { value: "unknown_sku", label: () => t("Unknown SKU"), test: (o) => o.Unknown_SKU === true },
   { value: "low_stock", label: () => t("Low stock"), test: (o) => o.Low_Stock === true },
   { value: "lines3", label: () => t("3 or more lines"), test: (o) => (num(o.Items) || 0) >= 3 },
+  { value: "unchecked", label: () => t("Not checked"), test: (o) => o._checked !== true },
 ];
 
 // The two status choices, as chips.
@@ -799,7 +801,10 @@ function measureColumns() {
       for (const r of state.records) widest = Math.max(widest, tagsWidth(ctx, r.o.Tag_List || []));
     } else {
       ctx.font = (col.key === "order" || col.key === "compared" ? "700 " : "") + (col.mono ? mono : sans);
-      for (const r of state.records) widest = Math.max(widest, ctx.measureText(col.text(r.o) || DASH).width);
+      for (const r of state.records) {
+        const tick = col.key === "order" && r.o._checked ? TICK_PX : 0;
+        widest = Math.max(widest, ctx.measureText(col.text(r.o) || DASH).width + tick);
+      }
     }
     const width = Math.max(col.width, Math.ceil(widest + CELL_PAD_PX));
     return col.maxWidth ? Math.min(col.maxWidth, width) : width;
@@ -962,6 +967,13 @@ function cellElement(col, record, selected) {
     const missing = text === "" || text === DASH;
     cell.textContent = missing ? DASH : text;
     cell.classList.toggle("missing", missing);
+    if (col.key === "order" && record.o._checked) {
+      const tick = el("span", "order-tick");
+      tick.title = t("Checked");
+      tick.setAttribute("aria-label", t("Checked"));
+      tick.innerHTML = svg(CHECK, "glyph");
+      cell.appendChild(tick);
+    }
   }
   return cell;
 }
@@ -1044,6 +1056,52 @@ function onRowClick(event) {
   }
 }
 
+// The list as it stands, which the panel beside the shop walks.
+function walkList() {
+  return state.view.map((r) => r.key);
+}
+
+function openInShop(order) {
+  if (state.bridge) state.bridge.openInShop(order, walkList());
+}
+
+function onRowMenu(event) {
+  const row = event.target.closest(".row");
+  if (!row || !row.dataset.order) return;
+  event.preventDefault();
+  const record = state.view[Number(row.dataset.index)];
+  if (!record || !record.o._open) return;
+  moveCursor(record.key);
+  render();
+  closeRowMenu();
+  const menu = el("div", "menu row-menu");
+  menu.id = "row-menu";
+  menu.setAttribute("role", "menu");
+  const item = el("button", "menu-item", t("Open in shop"));
+  item.type = "button";
+  item.setAttribute("role", "menuitem");
+  item.addEventListener("click", () => {
+    closeRowMenu();
+    openInShop(record.key);
+  });
+  menu.append(item);
+  menu.style.left = Math.min(event.clientX, window.innerWidth - MENU_WIDTH) + "px";
+  menu.style.top = Math.min(event.clientY, window.innerHeight - 48) + "px";
+  menu.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    e.stopPropagation();
+    closeRowMenu();
+    els.table.focus();
+  });
+  document.body.append(menu);
+  item.focus();
+}
+
+function closeRowMenu() {
+  const menu = document.getElementById("row-menu");
+  if (menu) menu.remove();
+}
+
 function scrollIntoView(index) {
   const top = index * state.rowH;
   const s = els.scroller;
@@ -1121,6 +1179,7 @@ function resetView() {
   closePaneMenus(false);
   state.add = null;
   closeColumnsPanel(false);
+  closeRowMenu();
   els.scroller.scrollTop = 0;
   render();
 }
@@ -1200,12 +1259,14 @@ function bind() {
     const anchor = document.getElementById("filters-anchor");
     if (!els.menu.hidden && !e.composedPath().includes(anchor)) closeMenu();
     if (!e.target.closest("#views-anchor, #save-anchor")) closeViewMenus();
+    if (!e.target.closest("#row-menu")) closeRowMenu();
   });
   els.clearAll.addEventListener("click", clearFilters);
   els.noMatchClear.addEventListener("click", clearFilters);
   els.screenMenu.addEventListener("click", () => state.bridge && state.bridge.openScreenMenu());
   els.exportBtn.addEventListener("click", () => state.bridge && state.bridge.openExport());
   els.rows.addEventListener("click", onRowClick);
+  els.rows.addEventListener("contextmenu", onRowMenu);
   els.table.addEventListener("keydown", onTableKey);
   els.scroller.addEventListener("scroll", renderRows);
   new ResizeObserver(() => {
