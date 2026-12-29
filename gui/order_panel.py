@@ -25,7 +25,6 @@ from shared.icons import icon
 from shared.theme import StatusChip, current_tokens, font_css, on_theme_changed
 
 PANEL_PX = 340
-_RAIL_PX = 32
 _STEP_PX = 40
 # A click this soon after another order appears was meant for the one before.
 _ARM_S = 0.4
@@ -69,21 +68,18 @@ class OrderPanel(QFrame):
     untickRequested = Signal()
     courierRequested = Signal(str)  # a tracking number
     shopRequested = Signal()
+    foldedChanged = Signal(bool)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("orderPanel")
         self._data: dict = {}
-        self._folded = False
+        self.folded = False
         self._shown_at = 0.0
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(1, 0, 0, 0)
         outer.setSpacing(0)
-
-        self.rail = _button("‹", "ghost", self, "panelShow", _("Show the order"))
-        self.rail.clicked.connect(lambda: self.set_folded(False))
-        outer.addWidget(self.rail, 0, Qt.AlignmentFlag.AlignTop)
 
         self.body = QWidget(self)
         outer.addWidget(self.body, 1)
@@ -168,10 +164,11 @@ class OrderPanel(QFrame):
             self.show_order(self._data)
 
     def set_folded(self, folded: bool) -> None:
-        self._folded = folded
+        """Folded, it takes no room: the window's bar has the button back."""
+        self.folded = folded
         self.body.setVisible(not folded)
-        self.rail.setVisible(folded)
-        self.setFixedWidth(_RAIL_PX if folded else PANEL_PX)
+        self.setFixedWidth(0 if folded else PANEL_PX)
+        self.foldedChanged.emit(folded)
 
     def _copy_button(self, tip: str, slot) -> QPushButton:
         button = _button("", "ghost", name="copy", tip=tip)

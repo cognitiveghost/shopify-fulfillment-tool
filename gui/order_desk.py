@@ -221,7 +221,7 @@ class OrderDesk(QObject):
             self._note = ""
         self._draw(shop, len(shop_list) > 1 and ref is not None)
         if page and url:
-            window.open_url("shopify" if shop["type"] == "shopify" else "woo", url)
+            window.open_url(shop["address"], url)  # the switch marks that shop
 
     def _draw(self, shop: dict | None, several: bool) -> None:
         number = self._current()
