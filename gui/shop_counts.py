@@ -1,4 +1,4 @@
-"""The "Waiting in shops" card on Today: what is saved, what to read, what to show.
+"""The "Shops" card on Today: what is saved, what to read, what to show.
 
 Shop setups and saved numbers are read off the GUI thread; the pages are read by
 gui/shop_reader.py on it. A failed read is remembered on this PC only, so a PC
@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import platform
+import re
 import threading
 from datetime import datetime
 
@@ -158,8 +159,15 @@ class ShopCounts(QObject):
         if self.reader is not None:
             self.reader.cancel()
 
-    def _due(self, client_id: str, key: str, now: datetime) -> bool:
+    def _saved(self, client_id: str, key: str, filters: dict, now: datetime) -> dict | None:
+        """The number saved for this question, unless it was for another day or month."""
         entry = self._clients[client_id]["saved"].get(key)
+        if entry and shops.is_current(filters, shops.parse_time(entry["at"]), now):
+            return entry
+        return None
+
+    def _due(self, client_id: str, key: str, filters: dict, now: datetime) -> bool:
+        entry = self._saved(client_id, key, filters, now)
         if entry is None:
             return True
         at = shops.parse_time(entry["at"])
@@ -182,7 +190,7 @@ class ShopCounts(QObject):
                 due = [
                     (filters, key)
                     for filters, key in asked
-                    if (client_id, key) not in self._pending and self._due(client_id, key, now)
+                    if (client_id, key) not in self._pending and self._due(client_id, key, filters, now)
                 ]
                 if not due:
                     continue
@@ -225,7 +233,9 @@ class ShopCounts(QObject):
                 self._failed[(client_id, key)] = (error, now)
                 continue
             self._failed.pop((client_id, key), None)
-            entries[key] = {"value": value, "at": now.isoformat(timespec="seconds"), "pc": platform.node()}
+            # Stamped when asked: a "today" count answered after midnight is yesterday's.
+            at = (outcome.asked or now).isoformat(timespec="seconds")
+            entries[key] = {"value": value, "at": at, "pc": platform.node()}
         if entries:
             client["saved"].update(entries)
             self._save(client["dir"], entries, now)
@@ -253,20 +263,21 @@ class ShopCounts(QObject):
         return None
 
     def view(self, now: datetime) -> dict:
-        """The card's map for the page; {} when no client has a shop."""
-        columns: list[str] = []
-        for client in self._clients.values():
-            for shop in client["shops"]:
-                columns += [c["name"] for c in shop["counts"] if c["name"] not in columns]
-        if not columns:
+        """The card's map for the page; {} when no shop has a count."""
+        if not any(s["counts"] for c in self._clients.values() for s in c["shops"]):
             return {}
 
-        shown = [
-            client["saved"][key]
+        asked = [
+            (client_id, shops.fingerprint(shop, c["filters"]), c["filters"])
             for client_id, client in self._clients.items()
             for shop in client["shops"]
-            for key in (shops.fingerprint(shop, c["filters"]) for c in shop["counts"])
-            if key in client["saved"] and (client_id, key) not in self._failed
+            for c in shop["counts"]
+        ]
+        shown = [
+            entry
+            for client_id, key, filters in asked
+            if (client_id, key) not in self._failed
+            and (entry := self._saved(client_id, key, filters, now))
         ]
         oldest = min(shown, key=lambda e: shops.parse_time(e["at"]), default=None)
         header = ""
@@ -282,26 +293,25 @@ class ShopCounts(QObject):
             for i, shop in enumerate(client["shops"]):
                 if not shop["counts"]:
                     continue
-                by_name = {c["name"]: shops.fingerprint(shop, c["filters"]) for c in shop["counts"]}
-                cells = [self._cell(client_id, by_name.get(name), now) for name in columns]
+                counts = [
+                    {"name": c["name"], **self._cell(client_id, shop, c["filters"], now)}
+                    for c in shop["counts"]
+                ]
                 rows.append({
                     "key": f"{client_id}/{i}",
-                    "client": client["name"],
-                    "shop": shop["name"],
-                    "cells": cells,
-                    "sign_in": any(c.get("sign_in") for c in cells),
+                    "title": _title(client["name"], shop["name"]),
+                    "counts": counts,
+                    "sign_in": any(c.get("sign_in") for c in counts),
                 })
         return {
             "header": header,
             "busy": bool(self._pending),
-            "columns": columns,
             "rows": rows,
         }
 
-    def _cell(self, client_id: str, key: str | None, now: datetime) -> dict:
-        if key is None:
-            return {"none": True}
-        entry = self._clients[client_id]["saved"].get(key)
+    def _cell(self, client_id: str, shop: dict, filters: dict, now: datetime) -> dict:
+        key = shops.fingerprint(shop, filters)
+        entry = self._saved(client_id, key, filters, now)
         failed = self._failed.get((client_id, key))
         at = shops.parse_time(entry["at"]).astimezone() if entry else None
         # Another PC's read after this one's failure says more than the failure.
@@ -319,6 +329,12 @@ class ShopCounts(QObject):
         # A number that isn't fresh says its own time.
         old = now - at >= shops.STALE_AFTER
         return {"value": entry["value"], "when": clock_text(at, now) if old else ""}
+
+
+def _title(client: str, shop: str) -> str:
+    """The shop's name, with the client's before it when it doesn't say it."""
+    said = re.search(rf"(?<!\w){re.escape(client.casefold())}(?!\w)", shop.casefold())
+    return shop if said else f"{client} · {shop}"
 
 
 def admin_address(shop: dict) -> str:
