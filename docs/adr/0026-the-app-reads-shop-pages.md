@@ -25,10 +25,20 @@ shops. There are no API keys, and Client sites (the window) only shows pages.
   is shown only with its time.
 - **A Shopify 0 is checked.** The admin answers 0, not an error, to a filter it
   doesn't understand (`financial_status=any` did). So "any" filters are left
-  out. A 0 with a payment or age filter is shown as read: those filters matched
-  the admin on a real shop, and such a 0 is ordinary. A 0 with neither is shown
-  only when two related counts match (`shops.zero_checks`), else "couldn't
-  read".
+  out. A 0 with a payment or date filter is shown as read, and so is a 0 with
+  no fulfilment filter. Any other 0 is shown only when two related counts of
+  the same open, archived or all orders match (`shops.zero_checks`), else
+  "couldn't read". Each filter value must be compared with the admin's own
+  number on a real shop before a release: a new value is otherwise unproven.
+- **Filters.** Shopify: fulfilment, payment, order date and open/archived.
+  `status` is left out when open, so numbers saved by 2.10.0 still match; a
+  version that doesn't know a value skips that count and keeps it on Save.
+  "Today only" and "This month" start at the PC's local midnight, and a saved
+  number from an earlier day or month is not shown.
+- WooCommerce is counted by status only. A date filter would need the list's
+  own total, which hasn't been tried on a real site.
+- The Shops window is a web page (`gui/web/shops.js` draws
+  `gui/shops_state.py`).
 - Numbers are saved per client in `shop_counts.json`, keyed by shop address and
   filters, so changed filters never show an old answer. Failures are not saved:
   a PC that isn't signed in must not write over another's read.

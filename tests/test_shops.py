@@ -39,7 +39,7 @@ def _config(**count):
 
 def test_a_count_with_a_filter_this_version_does_not_know_is_not_read():
     assert shops.saved_shops(_config())[0]["counts"][0]["filters"] == FILTERS
-    for bad in ({"tag": "hold"}, {"days": 45}, {"days": True}, {"payment": "half"}):
+    for bad in ({"tag": "hold"}, {"days": 4500}, {"days": True}, {"payment": "half"}):
         assert shops.saved_shops(_config(**bad))[0]["counts"] == []
 
 
@@ -191,3 +191,87 @@ def test_only_an_unfiltered_zero_is_checked():
     assert [f["fulfillment"] for f in shops.zero_checks(plain)] == [None, "shipped"]
     assert [f["fulfillment"] for f in shops.zero_checks({**plain, "fulfillment": "partial"})] == [
         "unfulfilled", "unshipped"]
+
+
+# --- the wider filters ---
+
+
+@pytest.mark.parametrize(
+    "filters",
+    [
+        {"fulfillment": "shipped", "payment": "any", "days": 7, "status": "any"},
+        {"fulfillment": "any", "payment": "partially_refunded", "days": 0},
+        {"fulfillment": "unfulfilled", "payment": "voided", "days": "today"},
+        {"fulfillment": "unfulfilled", "payment": "any", "days": "month", "status": "closed"},
+        {"fulfillment": "partial", "payment": "authorized", "days": 14},
+        {"fulfillment": "shipped", "payment": "any", "days": 365},
+    ],
+)
+def test_the_wider_filters_are_read_back(filters):
+    assert shops.saved_shops(_config(**filters))[0]["counts"][0]["filters"] == filters
+
+
+def test_an_open_status_is_left_out_so_old_fingerprints_survive():
+    read = shops.saved_shops(_config(status="open"))[0]["counts"][0]["filters"]
+    assert read == FILTERS
+
+
+def test_values_no_version_knows_are_still_refused():
+    for bad in ({"status": "cancelled"}, {"days": 366}, {"days": -1}, {"days": "week"},
+                {"days": "7"}, {"fulfillment": "restocked"}, {"days": [7]}, {"status": ["any"]}):
+        assert shops.saved_shops(_config(**bad))[0]["counts"] == [], bad
+
+
+def _query(filters, now=NOW):
+    from urllib.parse import parse_qs, urlsplit
+
+    url = shops.count_url({"address": SHOPIFY}, filters, now)
+    return {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+
+
+def test_fulfilled_with_archived_orders():
+    query = _query({"fulfillment": "shipped", "payment": "any", "days": 0, "status": "any"})
+    assert query == {"status": "any", "fulfillment_status": "shipped"}
+
+
+def test_any_fulfilment_and_any_payment_are_never_sent():
+    assert _query({"fulfillment": "any", "payment": "any", "days": 0}) == {"status": "open"}
+
+
+@pytest.mark.parametrize(("days", "first"), [("today", (2026, 12, 29)), ("month", (2026, 12, 1))])
+def test_calendar_dates_start_at_local_midnight(days, first):
+    since = datetime.fromisoformat(_query({**FILTERS, "days": days})["created_at_min"])
+    assert since == datetime(*first).astimezone()
+
+
+def _state(**over):
+    return {"fulfillment": None, "payment": "any", "days": 0, **over}
+
+
+def _checks(filters):
+    return [(c["fulfillment"], c.get("status")) for c in shops.zero_checks(filters)]
+
+
+def test_which_zeros_are_checked():
+    # No fulfilment, payment or date filter: nothing to misunderstand.
+    assert shops.zero_checks({"fulfillment": "any", "payment": "any", "days": 0}) == []
+    assert shops.zero_checks({**FILTERS, "days": "today"}) == []
+    assert _checks({**FILTERS, "fulfillment": "shipped", "days": 0}) == [(None, None), ("unfulfilled", None)]
+    assert _checks({**FILTERS, "days": 0}) == [(None, None), ("shipped", None)]
+    # The checks ask about the same orders as the count.
+    assert _checks({**FILTERS, "days": 0, "status": "closed"}) == [(None, "closed"), ("shipped", "closed")]
+
+
+@pytest.mark.parametrize(
+    ("days", "read", "current"),
+    [
+        (30, datetime(2026, 11, 1), True),
+        ("today", datetime(2026, 12, 29, 0, 5), True),
+        ("today", datetime(2026, 12, 28, 23, 55), False),
+        ("month", datetime(2026, 12, 1, 0, 5), True),
+        ("month", datetime(2026, 11, 30, 23, 55), False),
+    ],
+)
+def test_a_number_for_another_day_or_month_is_not_an_answer(days, read, current):
+    now = datetime(2026, 12, 29, 12, 0).astimezone()
+    assert shops.is_current({**FILTERS, "days": days}, read.astimezone(), now) is current

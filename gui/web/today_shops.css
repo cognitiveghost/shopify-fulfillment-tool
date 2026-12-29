@@ -1,23 +1,40 @@
-/* The "Waiting in shops" card. Layout only: every colour is a theme token. */
+/* The "Shops" side card. Layout only: every colour is a theme token. */
 
-.shops { overflow: hidden; }
-.shops-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
-.shops-bar h2 { margin: 0; font-size: var(--type-body-size); font-weight: 700; }
-/* About six rows, then it scrolls, so the sessions stay in sight. */
-.shops-scroll { max-height: 240px; overflow: auto; }
-.shops table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-.shops th {
+/* Stays in view beside a long session list, and scrolls on its own. */
+.shops {
   position: sticky;
   top: 0;
-  padding: 6px 12px;
-  background: var(--surface-raised);
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 84px);
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+.shops-bar { display: flex; flex: none; align-items: center; gap: 8px; padding: 10px 14px 2px; }
+.shops-bar h2 { margin: 0; font-size: var(--type-body-size); font-weight: 700; }
+.shops-header {
+  flex: none;
+  margin: 0;
+  padding: 0 14px 10px;
   border-bottom: 1px solid var(--border-subtle);
   font-size: var(--type-caption-size);
   color: var(--text-secondary);
-  text-align: left;
 }
-.shops td { padding: 6px 12px; border-top: 1px solid var(--border-subtle); vertical-align: top; overflow-wrap: anywhere; }
-.shops .muted { color: var(--text-secondary); }
+.shops-list { min-height: 0; overflow: auto; }
+.shop { padding: 9px 14px; }
+.shop + .shop { border-top: 1px solid var(--border-subtle); }
+.shop-name { font-weight: 700; overflow-wrap: anywhere; }
+.shop-count { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 3px; }
+.shop-count > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.shop-count > :last-child { flex: none; text-align: right; }
 .shops-n { font-size: var(--type-heading-size); font-weight: 700; }
-.shops-why { display: block; font-size: var(--type-caption-size); color: var(--text-secondary); }
-.shops-step { text-align: right; white-space: nowrap; }
+.muted { color: var(--text-secondary); }
+.shop-when { display: block; font-size: var(--type-caption-size); color: var(--text-secondary); }
+.shop-failed { display: flex; align-items: center; gap: 10px; padding-top: 4px; }
+.shop-failed > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.shop-why { color: var(--status-danger); }
+.shop-last { display: block; font-size: var(--type-caption-size); color: var(--text-secondary); }
+
+@media (max-width: 1039px) {
+  .shops { position: static; max-height: none; }
+}

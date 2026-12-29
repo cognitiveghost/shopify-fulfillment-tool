@@ -478,7 +478,8 @@ class UIManager:
         if not client_id:
             return
         window = self._shops_window
-        if window is None or window.client_id != client_id:
+        # A closed one is read again: another PC may have saved since.
+        if window is None or window.client_id != client_id or not window.isVisible():
             self.close_shops()
             try:
                 from gui.shops_dialog import ShopsWindow

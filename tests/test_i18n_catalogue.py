@@ -31,6 +31,7 @@ ALLOW = {
     "Fulfilment Tool",   # brand
     "Packer Assistant",  # brand
     "Shopify",           # brand
+    "WooCommerce",       # brand
     "Ctrl+S",            # keyboard shortcut, shown as typed
     "{APP_NAME} {__version__}",  # window title: the brand and the version, nothing to translate
 }
