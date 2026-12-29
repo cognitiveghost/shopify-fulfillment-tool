@@ -83,7 +83,7 @@ def _counts(pm):
 
 
 def _read(qtbot, counts):
-    counts.reload()
+    counts.read_now()
     qtbot.waitUntil(lambda: not counts.view(datetime.now().astimezone())["busy"], timeout=20000)
     return counts.view(datetime.now().astimezone())
 
@@ -92,7 +92,7 @@ def _cells(view):
     return {row["shop"]: row["cells"] for row in view["rows"]}
 
 
-def test_stale_counts_are_read_and_saved_for_every_pc(qtbot, pm):
+def test_read_now_reads_and_saves_for_every_pc(qtbot, pm):
     view = _read(qtbot, _counts(pm))
     assert view["columns"] == ["To ship", "Part"]
     cells = _cells(view)
@@ -108,8 +108,35 @@ def test_fresh_numbers_are_not_read_again(qtbot, pm, fake_web):
     second = _counts(pm)
     assert _cells(_read(qtbot, second))["herbs.invalid"][0]["value"] == 9
     assert not fake_web["loads"]
-    second.read()  # "Read now"
-    qtbot.waitUntil(lambda: len(fake_web["loads"]) == 3, timeout=20000)
+
+
+def test_loading_the_card_asks_no_shop(qtbot, pm, fake_web):
+    counts = _counts(pm)
+    counts.reload()
+    assert _cells(counts.view(datetime.now().astimezone()))["herbs.invalid"][0] == {"reading": "Not read yet"}
+    assert not fake_web["loads"]
+
+
+def test_read_now_asks_again_after_a_few_minutes_or_a_failure(qtbot, pm, fake_web):
+    fake_web["woocommerce"] = "login"
+    counts = _counts(pm)
+    _read(qtbot, counts)
+    fake_web.update(woocommerce="orders")
+    fake_web["loads"].clear()
+    assert _cells(_read(qtbot, counts))["herbs.invalid"][0]["value"] == 9  # the failed one only
+    assert len(fake_web["loads"]) == 1
+
+    told = []
+    counts.nothing_due.connect(lambda: told.append(True))
+    _read(qtbot, counts)
+    assert told and len(fake_web["loads"]) == 1
+
+    six = datetime.now().astimezone() - timedelta(minutes=6)
+    for entry in counts._clients["M"]["saved"].values():
+        entry["at"] = six.isoformat(timespec="seconds")
+    (_client_dir(pm) / shops.COUNTS_FILE).unlink()
+    _read(qtbot, counts)
+    assert len(fake_web["loads"]) == 4
 
 
 def test_a_failed_read_shows_no_number_and_writes_nothing(qtbot, pm, fake_web):
@@ -156,6 +183,9 @@ def test_the_card_is_on_today_and_opens_the_sign_in(qtbot, pm, fake_web):
     asked = []
     page.shopSignInRequested.connect(lambda *a: asked.append(a))
     page.refresh()
+    _until_js(qtbot, page.view, "document.querySelector('#shops-table').textContent.includes('Not read yet')")
+    assert not fake_web["loads"]  # opening Today asks no shop
+    _until_js(qtbot, page.view, "document.querySelector('#shops-read').click() === undefined")
     _until_js(qtbot, page.view, "!!document.querySelector('#shops-table button[data-shop]')")
     _until_js(qtbot, page.view, "document.querySelector('#shops-table').textContent.includes('14')")
     _until_js(qtbot, page.view, "document.querySelector('#shops-table button').click() === undefined")
@@ -235,7 +265,7 @@ def test_what_stops_a_save(qtbot, pm):
 
 def test_a_cancelled_read_leaves_nothing_waiting(qtbot, pm):
     counts = _counts(pm)
-    counts.reload()
+    counts.read_now()
     assert counts.view(datetime.now().astimezone())["busy"]
     counts.reader.cancel(client_sites.profile_key("M", pm.load_client_config("M")))
     assert not counts.view(datetime.now().astimezone())["busy"]

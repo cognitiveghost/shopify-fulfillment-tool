@@ -73,6 +73,7 @@ def load_all(base) -> tuple[dict, list]:
 
 class ShopCounts(QObject):
     changed = Signal()
+    nothing_due = Signal()  # "Read now" found every number only minutes old
     _loaded = Signal(int, object)
 
     # Class variable for testing - set to False to read and save in line.
@@ -87,6 +88,7 @@ class ShopCounts(QObject):
         self._run = 0
         self._failed: dict = {}  # (client id, fingerprint) -> (reason, when tried)
         self._pending: set = set()  # (client id, fingerprint) queued or being read
+        self._read_wanted = False  # a button press waiting for the saved numbers
         self._loaded.connect(self._on_loaded)
 
     def get_reader(self):
@@ -98,12 +100,18 @@ class ShopCounts(QObject):
             self.reader = ShopReader()
         return self.reader
 
-    def reload(self) -> None:
-        """Read the setups and saved numbers again, then read what is stale."""
+    def read_now(self) -> None:
+        """A person asked. The saved numbers come first: another PC may have just read."""
+        self.reload(read=True)
+
+    def reload(self, read: bool = False) -> None:
+        """Load the setups and saved numbers. No shop is asked unless read."""
         base = self.profile_manager.base_path
         if str(base) != self._base:
             self.stop()
             self._base, self._clients, self._failed = str(base), {}, {}
+        # Kept until a load lands: a later reload may overtake this one.
+        self._read_wanted = self._read_wanted or read
         self._run += 1
         run = self._run
 
@@ -112,7 +120,7 @@ class ShopCounts(QObject):
                 found = load_all(base)
             except OSError:
                 logger.warning("The shop setups couldn't be read", exc_info=True)
-                return
+                found = None
             try:
                 self._loaded.emit(run, found)
             except RuntimeError:  # the app closed meanwhile
@@ -126,6 +134,9 @@ class ShopCounts(QObject):
     def _on_loaded(self, run: int, result: tuple) -> None:
         if run != self._run:
             return
+        wanted, self._read_wanted = self._read_wanted, False
+        if result is None:  # the server didn't answer; the press is dropped
+            return
         found, failed = result
         # A locked file or a blip must not make a client vanish from the card.
         found.update({c: self._clients[c] for c in failed if c in self._clients})
@@ -136,25 +147,30 @@ class ShopCounts(QObject):
                 client["saved"][key] = shops.newer(entry, client["saved"].get(key))
         self._clients = found
         self.changed.emit()
-        self.read(force=False)
+        if wanted:
+            self._read_due()
 
     def stop(self) -> None:
         """Drop every read in hand: the server went away or the app is closing."""
         self._run += 1
+        self._read_wanted = False
         self._pending.clear()
         if self.reader is not None:
             self.reader.cancel()
 
-    def _stale(self, client_id: str, key: str, now: datetime) -> bool:
-        tried = self._failed.get((client_id, key))
-        if tried and now - tried[1] < shops.STALE_AFTER:
-            return False
+    def _due(self, client_id: str, key: str, now: datetime) -> bool:
         entry = self._clients[client_id]["saved"].get(key)
+        if entry is None:
+            return True
+        at = shops.parse_time(entry["at"])
+        failed = self._failed.get((client_id, key))
+        if failed and not at > failed[1]:  # the card shows the failure: try again
+            return True
         # abs(): a PC whose clock runs ahead must not freeze a number for hours.
-        return entry is None or abs(now - shops.parse_time(entry["at"])) >= shops.STALE_AFTER
+        return abs(now - at) >= shops.FRESH_FOR
 
-    def read(self, force: bool = True) -> None:
-        """Read every count, or with force=False only the stale ones."""
+    def _read_due(self) -> None:
+        """Ask the shops for the numbers that are missing, failed or not fresh."""
         now = datetime.now().astimezone()
         queued = False
         for client_id, client in self._clients.items():
@@ -166,8 +182,7 @@ class ShopCounts(QObject):
                 due = [
                     (filters, key)
                     for filters, key in asked
-                    if (client_id, key) not in self._pending
-                    and (force or self._stale(client_id, key, now))
+                    if (client_id, key) not in self._pending and self._due(client_id, key, now)
                 ]
                 if not due:
                     continue
@@ -184,6 +199,8 @@ class ShopCounts(QObject):
                     )
         if queued:
             self.changed.emit()
+        elif not self._pending and any(s["counts"] for c in self._clients.values() for s in c["shops"]):
+            self.nothing_due.emit()
 
     def _on_read(self, base: str, client_id: str, group: list, outcome) -> None:
         if outcome.error == shops.CANCELLED:

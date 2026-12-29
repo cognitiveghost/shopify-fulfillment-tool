@@ -163,6 +163,9 @@ class TodayPage(QWidget):
         self.shop_counts = ShopCounts(profile_manager, self)
         self.shop_counts.USE_ASYNC = self.USE_ASYNC
         self.shop_counts.changed.connect(self._push)
+        self.shop_counts.nothing_due.connect(
+            lambda: self.bridge.raise_toast(_("The numbers are only a few minutes old."))
+        )
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -368,7 +371,7 @@ class TodayPage(QWidget):
 
     def _read_shops(self) -> None:
         if not self._lost and self._connected:
-            self.shop_counts.read()
+            self.shop_counts.read_now()
 
     def _sign_in_shop(self, key: str) -> None:
         found = self.shop_counts.address_of(key)

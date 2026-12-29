@@ -29,7 +29,10 @@ COUNTS_FILE = "shop_counts.json"
 TYPES = (("shopify", "Shopify"), ("woocommerce", "WooCommerce"))
 
 # Saved numbers older than this are read again when Today opens.
+# A number this old says its own time on the card.
 STALE_AFTER = timedelta(minutes=30)
+# "Read now" shows a number younger than this instead of asking the shop again.
+FRESH_FOR = timedelta(minutes=5)
 _KEPT_FOR = timedelta(days=30)
 # A number dated further ahead than this is from a PC with a wrong clock.
 _CLOCK_SLACK = timedelta(minutes=5)
