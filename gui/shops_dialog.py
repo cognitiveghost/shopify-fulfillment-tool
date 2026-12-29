@@ -54,8 +54,14 @@ def _combo(parent, options, value, translate: bool = True) -> QComboBox:
     return combo
 
 
+class ShopsChanged(Exception):
+    """Another PC saved the shops after this window read them."""
+
+
 class CountRow(QWidget):
     """One count: its name, and the filters of the shop's type."""
+
+    changed = Signal()  # what it asks a shop changed
 
     def __init__(self, parent, kind: str, count: dict, statuses: dict) -> None:
         super().__init__(parent)
@@ -72,6 +78,7 @@ class CountRow(QWidget):
             self.days = _combo(self, _AGE_DAYS, filters.get("days", 30))
             for combo in (self.fulfillment, self.payment, self.days):
                 layout.addWidget(combo)
+                combo.currentIndexChanged.connect(lambda _i: self.changed.emit())
         else:
             self.boxes: dict[str, QCheckBox] = {}
             self.boxes_layout = QVBoxLayout()
@@ -93,6 +100,7 @@ class CountRow(QWidget):
             # A shop's own words: "&" must not become a shortcut.
             box = QCheckBox((statuses.get(slug) or slug).replace("&", "&&"), self)
             box.setChecked(slug in ticked)
+            box.toggled.connect(lambda _on: self.changed.emit())
             self.boxes_layout.addWidget(box)
             self.boxes[slug] = box
 
@@ -163,6 +171,7 @@ class ShopForm(QWidget):
         if not self.rows:
             self.add_count()
         self.kind.currentIndexChanged.connect(self._on_kind)
+        self.address.textChanged.connect(lambda _t: self.forget_test())
         self._on_kind(None)
 
     def add_count(self, count: dict | None = None) -> None:
@@ -171,20 +180,30 @@ class ShopForm(QWidget):
         )
         row.remove_button.clicked.connect(lambda _c=False, r=row: self.remove_count(r))
         self.rows.append(row)
+        row.changed.connect(self.forget_test)
+        self.forget_test()
         self.rows_layout.insertWidget(self.rows_layout.count() - 1, row)
 
     def remove_count(self, row: CountRow) -> None:
         self.rows.remove(row)
         row.hide()
         row.deleteLater()
+        self.forget_test()
+
+    def forget_test(self) -> None:
+        """What was tested is no longer what is typed: drop the answer."""
+        self._test += 1
+        if hasattr(self, "result"):
+            self.result.clear()
+            self.sign_in_button.hide()
+            self.test_button.setEnabled(True)
 
     def _on_kind(self, _index) -> None:
         kind = self.kind.currentData()
         self.address.setPlaceholderText(
             "admin.shopify.com/store/…" if kind == "shopify" else "https://…"
         )
-        self.result.clear()
-        self.sign_in_button.hide()
+        self.forget_test()
         # The other type's filters mean nothing here: keep the names only.
         if any(row.kind != kind for row in self.rows):
             names = [row.name.text() for row in self.rows]
@@ -261,6 +280,9 @@ class ShopForm(QWidget):
     def _on_tested(self, run: int, shop: dict, got: dict, wanted: int, i: int, outcome) -> None:
         if run != self._test:
             return
+        if outcome.error == shops.CANCELLED:
+            self.forget_test()
+            return
         got[i] = outcome
         if len(got) < wanted:
             return
@@ -274,7 +296,12 @@ class ShopForm(QWidget):
             values = [(c["name"], got[n].count) for n, c in enumerate(shop["counts"])]
         else:
             found = outcome.statuses
-            self.statuses = {slug: label for slug, (label, _n) in found.items()}
+            # A status with no orders isn't listed; it stays a choice.
+            self.statuses = {
+                **dict(shops.WOO_STATUSES),
+                **self.statuses,
+                **{slug: label for slug, (label, _n) in found.items()},
+            }
             for row in self.rows:
                 row.show_statuses(self.statuses, row.ticked())
             values = [
@@ -302,6 +329,7 @@ class ShopsWindow(QWidget):
         if config is None:
             raise RuntimeError(f"No client config for CLIENT_{client_id}")
         self.profile_key = client_sites.profile_key(client_id, config)
+        self._read_as = config.get(shops.CONFIG_KEY)  # to notice another PC's save
         self.setWindowTitle(_("Shops: {client}", client=config.get("client_name") or client_id))
         self.resize(760, 560)
 
@@ -356,6 +384,7 @@ class ShopsWindow(QWidget):
         form = self.tabs.currentWidget()
         if form is None:
             return
+        form.forget_test()
         self.tabs.removeTab(self.tabs.currentIndex())
         form.deleteLater()
         self.remove_button.setEnabled(self.tabs.count() > 0)
@@ -379,10 +408,16 @@ class ShopsWindow(QWidget):
         if len(set(names)) != len(names):
             self._fail(_("Two shops have the same name."))
             return
+        def apply(config):
+            if config.get(shops.CONFIG_KEY) != self._read_as:
+                raise ShopsChanged
+            return shops.with_shops(config, entries)
+
         try:
-            self.profile_manager.modify_client_config(
-                self.client_id, lambda config: shops.with_shops(config, entries)
-            )
+            saved = self.profile_manager.modify_client_config(self.client_id, apply)
+        except ShopsChanged:
+            self._fail(_("Another PC changed these shops. Close this window and open it again."))
+            return
         except Exception:
             logger.exception("Saving shops for CLIENT_%s", self.client_id)
             show_error(
@@ -391,6 +426,7 @@ class ShopsWindow(QWidget):
                 _("Check the server connection and try again."),
             )
             return
+        self._read_as = saved.get(shops.CONFIG_KEY)
         self.error_label.hide()
         toast(self, _("Shops saved."), role="success")
         self.saved.emit()

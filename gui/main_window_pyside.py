@@ -828,6 +828,7 @@ class MainWindow(QMainWindow):
             if not self.confirm_leaving_unsaved():
                 return
             self.ui_manager.close_site_browser()
+            self.ui_manager.close_shops()
             self._pending_open = None
             self._reset_session_state(wait=False)
             self.session_path = None
@@ -947,6 +948,7 @@ class MainWindow(QMainWindow):
         """Load `client_id`. The caller has dealt with unsaved work."""
         logger.info(f"Client changed to: {client_id}")
         self.ui_manager.close_site_browser()
+        self.ui_manager.close_shops()
 
         if hasattr(self, "command_bar") and (
             self.command_bar.current_client() != client_id

@@ -31,6 +31,8 @@ TYPES = (("shopify", "Shopify"), ("woocommerce", "WooCommerce"))
 # Saved numbers older than this are read again when Today opens.
 STALE_AFTER = timedelta(minutes=30)
 _KEPT_FOR = timedelta(days=30)
+# A number dated further ahead than this is from a PC with a wrong clock.
+_CLOCK_SLACK = timedelta(minutes=5)
 
 # The filter values a count may hold; gui/shops_dialog.py words them.
 FULFILLMENT = ("unfulfilled", "partial", "unshipped")
@@ -46,6 +48,7 @@ WOO_STATUSES = (
 
 # Why a read gave no number.
 SIGN_IN, NO_PAGE, NO_COUNT, BUSY = "sign_in", "no_page", "no_count", "busy"
+CANCELLED = "cancelled"  # nobody is told about this one
 
 _HANDLE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
@@ -105,12 +108,16 @@ def _filters(kind: str, raw) -> dict | None:
     return {"statuses": sorted(set(statuses))}
 
 
+def _known_type(shop: dict) -> bool:
+    return isinstance(shop.get("type"), str) and shop["type"] in dict(TYPES)
+
+
 def saved_shops(config: dict | None) -> list[dict]:
     """The shops this version can read, each with the counts it can read."""
     shops = (config or {}).get(CONFIG_KEY)
     out: list[dict] = []
     for shop in shops if isinstance(shops, list) else []:
-        if not isinstance(shop, dict) or shop.get("type") not in dict(TYPES):
+        if not isinstance(shop, dict) or not _known_type(shop):
             continue
         name, kind = shop.get("name"), shop["type"]
         address = shop_address(kind, str(shop.get("address") or ""))
@@ -133,13 +140,25 @@ def saved_shops(config: dict | None) -> list[dict]:
 
 
 def with_shops(config: dict, shops: list[dict]) -> dict:
-    """`config` with these shops. A newer version's shop types are kept."""
+    """`config` with these shops. What this version can't read is kept: a newer
+    version's shop or count must survive a Save here."""
     old = config.get(CONFIG_KEY)
-    newer = [
-        s for s in (old if isinstance(old, list) else [])
-        if isinstance(s, dict) and s.get("type") not in dict(TYPES)
-    ]
-    return {**config, CONFIG_KEY: [*shops, *newer]}
+    old = old if isinstance(old, list) else []
+    unread = [s for s in old if not saved_shops({CONFIG_KEY: [s]})]
+    out = []
+    for shop in shops:
+        kept = []
+        for before in old:
+            readable = saved_shops({CONFIG_KEY: [before]})
+            if not readable or (readable[0]["name"], readable[0]["type"]) != (shop.get("name"), shop.get("type")):
+                continue
+            counts = before.get("counts")
+            kept = [
+                c for c in (counts if isinstance(counts, list) else [])
+                if not saved_shops({CONFIG_KEY: [{**before, "counts": [c]}]})[0]["counts"]
+            ]
+        out.append({**shop, "counts": [*shop["counts"], *kept]} if kept else shop)
+    return {**config, CONFIG_KEY: [*out, *unread]}
 
 
 def count_url(shop: dict, filters: dict, now: datetime) -> str:
@@ -198,7 +217,8 @@ def read_woocommerce(shop: dict, url: str, page: dict) -> Outcome | None:
     the status links above the list.
     """
     parts, home = urlsplit(url), urlsplit(shop["address"])
-    if parts.hostname != home.hostname:
+    # Many sites send example.com on to www.example.com, or back.
+    if (parts.hostname or "").removeprefix("www.") != (home.hostname or "").removeprefix("www."):
         return None
     if parts.path.endswith("/wp-login.php") or page.get("login"):
         return Outcome(error=SIGN_IN)
@@ -254,7 +274,7 @@ def _valid_entry(entry) -> bool:
     )
 
 
-def load_counts(client_dir: Path) -> dict:
+def load_counts(client_dir: Path, now: datetime) -> dict:
     """{fingerprint: {"value", "at", "pc"}}. Empty when there is nothing usable.
 
     Raises:
@@ -271,7 +291,10 @@ def load_counts(client_dir: Path) -> dict:
     counts = data.get("counts") if isinstance(data, dict) else None
     if not isinstance(counts, dict):
         return {}
-    return {k: v for k, v in counts.items() if _valid_entry(v)}
+    return {
+        k: v for k, v in counts.items()
+        if _valid_entry(v) and parse_time(v["at"]) - now <= _CLOCK_SLACK
+    }
 
 
 def newer(a: dict | None, b: dict | None) -> dict | None:
@@ -292,7 +315,7 @@ def save_counts(client_dir: Path, entries: dict, now: datetime) -> None:
         open(client_dir / f"{COUNTS_FILE}.lock", "a+") as handle,
         locked_file(handle, timeout=5),
     ):
-        merged = load_counts(client_dir)
+        merged = load_counts(client_dir, now)
         for key, entry in entries.items():
             merged[key] = newer(merged.get(key), entry)
         merged = {

@@ -98,7 +98,7 @@ def test_stale_counts_are_read_and_saved_for_every_pc(qtbot, pm):
     assert [c["value"] for c in cells["Main store"]] == [14, 2]
     assert cells["herbs.invalid"] == [{"value": 9, "when": ""}, {"none": True}]
     assert view["header"].startswith("read today")
-    assert sorted(v["value"] for v in shops.load_counts(_client_dir(pm)).values()) == [2, 9, 14]
+    assert sorted(v["value"] for v in shops.load_counts(_client_dir(pm), datetime.now().astimezone()).values()) == [2, 9, 14]
 
 
 def test_fresh_numbers_are_not_read_again(qtbot, pm, fake_web):
@@ -142,7 +142,8 @@ def test_signing_out_destroys_the_reading_page_before_its_profile(qtbot, pm):
     reader.read(key, shops.saved_shops({"shops": [WOO]})[0], None, done.append)
     qtbot.waitUntil(lambda: reader._page is not None, timeout=5000)
     site_browser.forget_sign_ins(key)
-    assert reader._page is None and not reader.busy() and not done
+    assert reader._page is None and not reader.busy()
+    assert [o.error for o in done] == [shops.CANCELLED]
 
 
 def test_the_card_is_on_today_and_opens_the_sign_in(qtbot, pm, fake_web):
@@ -183,7 +184,7 @@ def test_test_read_shows_the_numbers_and_the_shops_statuses(qtbot, pm):
     qtbot.waitUntil(lambda: main.result.text() == "Read: To ship 14, Part 2", timeout=10000)
     herbs.test_read()
     qtbot.waitUntil(lambda: herbs.result.text() == "Read: To ship 9", timeout=10000)
-    assert herbs.statuses == {"wc-processing": "Processing", "wc-completed": "Shipped"}
+    assert herbs.statuses["wc-completed"] == "Shipped"  # the shop's own word
     assert herbs.rows[0].ticked() == {"wc-processing"}
 
 
@@ -229,3 +230,57 @@ def test_what_stops_a_save(qtbot, pm):
     main.kind.setCurrentIndex(1)  # the counts keep their names, not their filters
     assert [r.name.text() for r in main.rows] == ["To ship", "Part"]
     assert main.problem() == "Tick at least one status in every count."
+
+
+def test_a_cancelled_read_leaves_nothing_waiting(qtbot, pm):
+    counts = _counts(pm)
+    counts.reload()
+    assert counts.view(datetime.now().astimezone())["busy"]
+    counts.reader.cancel(client_sites.profile_key("M", pm.load_client_config("M")))
+    assert not counts.view(datetime.now().astimezone())["busy"]
+
+
+def test_a_refused_order_screen_still_tries_the_older_one(qtbot, pm, fake_web, monkeypatch):
+    original = shop_reader.ShopReader._load
+
+    def load(reader, job):
+        if job.shop["type"] == "woocommerce" and "wc-orders" in job.urls[0]:
+            reader._on_loaded(job, False)
+        else:
+            original(reader, job)
+
+    monkeypatch.setattr(shop_reader.ShopReader, "_load", load)
+    assert _cells(_read(qtbot, _counts(pm)))["herbs.invalid"][0]["value"] == 9
+
+
+def test_a_client_that_cannot_be_read_stays_on_the_card(qtbot, pm):
+    counts = _counts(pm)
+    _read(qtbot, counts)
+    (_client_dir(pm) / "client_config.json").write_text("{", encoding="utf-8")
+    assert _cells(_read(qtbot, counts))["herbs.invalid"][0]["value"] == 9
+
+
+def test_another_pcs_save_is_not_written_over(qtbot, pm):
+    window = _window(qtbot, pm)
+    pm.modify_client_config("M", lambda c: shops.with_shops(c, [SHOPIFY]))
+    window.save()
+    assert window.error_label.text().startswith("Another PC changed these shops.")
+    assert len(shops.saved_shops(pm.load_client_config("M"))) == 1
+
+
+def test_editing_during_a_test_read_drops_its_answer(qtbot, pm):
+    window = _window(qtbot, pm)
+    herbs = window.forms()[1]
+    herbs.test_read()
+    herbs.kind.setCurrentIndex(0)
+    assert herbs.test_button.isEnabled() and not herbs.result.text()
+    qtbot.waitUntil(lambda: not window.reader.busy(), timeout=10000)
+    assert not herbs.result.text()
+
+
+def test_statuses_with_no_orders_stay_choices(qtbot, pm):
+    window = _window(qtbot, pm)
+    herbs = window.forms()[1]
+    herbs.test_read()
+    qtbot.waitUntil(lambda: herbs.result.text().startswith("Read:"), timeout=10000)
+    assert "wc-on-hold" in herbs.rows[0].boxes

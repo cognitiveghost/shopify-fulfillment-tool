@@ -48,7 +48,7 @@ def test_broken_setup_gives_no_shops():
 
 
 def test_saving_keeps_a_newer_versions_shop_types():
-    config = {"shops": [{"type": "magento", "name": "M"}, {"type": "shopify"}]}
+    config = {"shops": [{"type": "magento", "name": "M"}]}
     assert shops.with_shops(config, [{"type": "shopify", "name": "S"}])["shops"] == [
         {"type": "shopify", "name": "S"},
         {"type": "magento", "name": "M"},
@@ -123,7 +123,7 @@ def test_saving_keeps_another_pcs_newer_number(tmp_path):
     shops.save_counts(tmp_path, {"a": _entry(5), "b": _entry(1)}, NOW)
     shops.save_counts(tmp_path, {"a": _entry(9, NOW - timedelta(hours=1), "PC-2")}, NOW)
     shops.save_counts(tmp_path, {"c": _entry(2)}, NOW)
-    saved = shops.load_counts(tmp_path)
+    saved = shops.load_counts(tmp_path, NOW)
     assert (saved["a"]["value"], saved["b"]["value"], saved["c"]["value"]) == (5, 1, 2)
 
 
@@ -131,7 +131,30 @@ def test_old_and_broken_saved_numbers_are_dropped(tmp_path):
     file = tmp_path / shops.COUNTS_FILE
     for text in ("", "{", "[]", '{"counts": 1}', '{"counts": {"a": {"value": -1, "at": "x"}}}'):
         file.write_text(text, encoding="utf-8")
-        assert shops.load_counts(tmp_path) == {}
+        assert shops.load_counts(tmp_path, NOW) == {}
     shops.save_counts(tmp_path, {"old": _entry(1, NOW - timedelta(days=31))}, NOW)
-    assert shops.load_counts(tmp_path) == {}
-    assert shops.load_counts(tmp_path / "missing") == {}
+    assert shops.load_counts(tmp_path, NOW) == {}
+    assert shops.load_counts(tmp_path / "missing", NOW) == {}
+
+
+def test_a_fast_clock_does_not_pin_a_number(tmp_path):
+    shops.save_counts(tmp_path, {"a": _entry(50, NOW + timedelta(hours=5))}, NOW + timedelta(hours=5))
+    shops.save_counts(tmp_path, {"a": _entry(3)}, NOW)
+    assert shops.load_counts(tmp_path, NOW)["a"]["value"] == 3
+
+
+def test_saving_keeps_what_this_version_cannot_read():
+    newer = {"name": "By tag", "filters": {**FILTERS, "tag": "x"}}
+    config = _config()
+    config["shops"][0]["counts"].append(newer)
+    broken = {"name": "", "type": "shopify"}
+    config["shops"].append(broken)
+    edited = shops.saved_shops(config)
+    after = shops.with_shops(config, edited)["shops"]
+    assert after[0]["counts"] == [*edited[0]["counts"], newer] and after[1] == broken
+    assert shops.saved_shops({"shops": [{"type": []}]}) == []
+
+
+def test_a_www_redirect_is_the_same_shop():
+    url = ORDERS.replace("herbs.example", "www.herbs.example")
+    assert shops.read_woocommerce(WOO, url, {"login": True}).error == shops.SIGN_IN

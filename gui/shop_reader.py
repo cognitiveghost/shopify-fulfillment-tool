@@ -76,17 +76,20 @@ class ShopReader(QObject):
 
     def cancel(self, profile_key: str | None = None) -> None:
         """Drop the reads of one profile, or all, and destroy their pages now:
-        a page must never outlive its profile.
+        a page must never outlive its profile. Each dropped read's `done` hears
+        CANCELLED.
 
         Raises:
             RuntimeError: this reader is already destroyed, pages and all.
         """
         if not shiboken6.isValid(self):
             raise RuntimeError("reader is gone")
-        self._queue = deque(j for j in self._queue if profile_key not in (None, j.profile_key))
+        dropped = [j for j in self._queue if profile_key in (None, j.profile_key)]
+        self._queue = deque(j for j in self._queue if j not in dropped)
         running = self._job is not None and profile_key in (None, self._job.profile_key)
         keep = None if running else self._page
         if running:
+            dropped.insert(0, self._job)
             self._timeout.stop()
             self._job = self._page = None
         # Also the finished ones still waiting for deleteLater. findChildren
@@ -96,6 +99,11 @@ class ShopReader(QObject):
                 shiboken6.delete(page)
         if running:
             QTimer.singleShot(0, self, self._next)
+        for job in dropped:
+            try:
+                job.done(shops.Outcome(error=shops.CANCELLED))
+            except RuntimeError:  # the window that asked is gone
+                logger.debug("Shop read: nobody left to tell", exc_info=True)
 
     def _next(self) -> None:
         if self._job is not None or not self._queue:
@@ -123,8 +131,14 @@ class ShopReader(QObject):
         self._page.load(QUrl(job.urls[0]))
 
     def _on_loaded(self, job: _Job, ok: bool) -> None:
-        if job is not self._job or not ok:
-            return  # a redirect aborts the load before it; the timeout catches the rest
+        if job is not self._job:
+            return
+        if not ok:
+            # WooCommerce's older screen: the new one is refused with a 403,
+            # which arrives as a failed load. A redirect's abort does too.
+            if len(job.urls) > 1:
+                QTimer.singleShot(self._settle_ms, self, lambda j=job: self._fall_back(j))
+            return
         job.loaded = True
         script = _TEXT if job.shop["type"] == "shopify" else _SCRAPE
         self._page.runJavaScript(script, 0, lambda result, j=job: self._on_text(j, result))

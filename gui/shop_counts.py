@@ -28,13 +28,16 @@ REASONS = {
 }
 
 
-def load_all(base) -> dict:
-    """{client id: its shops and saved numbers}, for the clients that have shops.
+def load_all(base) -> tuple[dict, list]:
+    """({client id: its shops and saved numbers}, for the clients that have shops,
+    [ids of the clients whose setup couldn't be read]).
 
     Raises:
         OSError: the client list couldn't be read.
     """
     out: dict = {}
+    failed: list = []
+    now = datetime.now().astimezone()
     with os.scandir(base / "Clients") as entries:
         folders = sorted(
             (d.name, d.path) for d in entries if d.name.startswith("CLIENT_") and d.is_dir()
@@ -48,10 +51,15 @@ def load_all(base) -> dict:
             setup = shops.saved_shops(config)
             if not setup:
                 continue
-            saved = shops.load_counts(path)
-        except (OSError, ValueError, AttributeError):
+        except (OSError, ValueError, AttributeError, TypeError):
             logger.warning("Shops of CLIENT_%s couldn't be read", client_id, exc_info=True)
+            failed.append(client_id)
             continue
+        try:
+            saved = shops.load_counts(path, now)
+        except OSError:
+            logger.warning("Shop numbers of CLIENT_%s couldn't be read", client_id, exc_info=True)
+            saved = {}
         out[client_id] = {
             "name": config.get("client_name") or client_id,
             "profile": client_sites.profile_key(client_id, config),
@@ -59,7 +67,7 @@ def load_all(base) -> dict:
             "shops": setup,
             "saved": saved,
         }
-    return out
+    return out, failed
 
 
 class ShopCounts(QObject):
@@ -114,9 +122,12 @@ class ShopCounts(QObject):
         else:
             work()
 
-    def _on_loaded(self, run: int, found: dict) -> None:
+    def _on_loaded(self, run: int, result: tuple) -> None:
         if run != self._run:
             return
+        found, failed = result
+        # A locked file or a blip must not make a client vanish from the card.
+        found.update({c: self._clients[c] for c in failed if c in self._clients})
         # A number just read here may not be in the file yet.
         for client_id, client in found.items():
             old = self._clients.get(client_id, {}).get("saved", {})
@@ -174,6 +185,12 @@ class ShopCounts(QObject):
             self.changed.emit()
 
     def _on_read(self, base: str, client_id: str, group: list, outcome) -> None:
+        if outcome.error == shops.CANCELLED:
+            waiting = [(client_id, k) for _f, k in group if (client_id, k) in self._pending]
+            self._pending.difference_update(waiting)
+            if waiting:
+                self.changed.emit()
+            return
         for _filters, key in group:
             self._pending.discard((client_id, key))
         client = self._clients.get(client_id)
