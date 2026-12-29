@@ -72,6 +72,29 @@ def tracked_order_keys(session_path) -> set[str]:
         return set()
 
 
+def tracking_by_order(session_path) -> dict[str, list[dict]]:
+    """Order key -> its parcels as {"courier", "tracking"}. Empty when there is
+    no file or it can't be read.
+    """
+    path = Path(session_path) / FILE_NAME
+    found: dict[str, list[dict]] = {}
+    try:
+        if not path.exists():
+            return {}
+        delimiter, _method = detect_csv_delimiter(str(path))
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f, delimiter=delimiter):
+                key, tracking = order_key(row.get("order_number") or ""), _text(row.get("tracking"))
+                if key and tracking:
+                    found.setdefault(key, []).append(
+                        {"courier": _text(row.get("courier")), "tracking": tracking}
+                    )
+    except Exception:
+        logger.warning("Could not read %s", path, exc_info=True)
+        return {}
+    return found
+
+
 def upsert_shipments(session_path, rows) -> int:
     """Merge rows into <session>/shipments.csv keyed by (order_number, tracking); return how many rows were given.
 

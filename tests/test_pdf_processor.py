@@ -20,8 +20,8 @@ def _make_courier_pdf(path, width_pt=288, height_pt=432, name="Acme Warehouse Co
 
 class TestExtractPostoneNumber:
     def test_number_split_from_its_letter_by_a_line_break(self):
-        # Rotated label text (InPost) extracts as "P\n8732810087".
-        assert pdf_processor.extract_postone_number("uwagi P\n8732810087\n#1") == "P8732810087"
+        # Rotated label text (InPost) extracts as "P\n0000000003".
+        assert pdf_processor.extract_postone_number("uwagi P\n0000000003\n#1") == "P0000000003"
 
     def test_unbroken_number_wins_over_a_split_one(self):
         text = "R\n1111111111 then P2222222222"
@@ -569,15 +569,15 @@ def _barcode_only_pdf(path, value):
 
 class TestBarcodeFallback:
     def test_match_barcodes_exact_postone(self):
-        m = {**_mapping({}), "by_postone": {"P3362241198": {"ref": "#119770", "name": ""}}}
-        assert pdf_processor.match_barcodes(["P3362241198"], m)["ref"] == "#119770"
+        m = {**_mapping({}), "by_postone": {"P0000000002": {"ref": "#119770", "name": ""}}}
+        assert pdf_processor.match_barcodes(["P0000000002"], m)["ref"] == "#119770"
 
     def test_match_barcodes_tracking_as_token_inside_value(self):
-        r = pdf_processor.match_barcodes(["40858732093-14008"], _mapping({"40858732093": "#121000"}))
+        r = pdf_processor.match_barcodes(["40000000001-14008"], _mapping({"40000000001": "#121000"}))
         assert (r["ref"], r["method"], r["verified"]) == ("#121000", "barcode", False)
 
     def test_match_barcodes_tracking_inside_longer_digits_does_not_match(self):
-        assert pdf_processor.match_barcodes(["408587320939"], _mapping({"40858732093": "#1"})) is None
+        assert pdf_processor.match_barcodes(["400000000019"], _mapping({"40000000001": "#1"})) is None
 
     def test_match_barcodes_ambiguous_or_none(self):
         m = _mapping({"AB12345678": "#1", "CD87654321": "#2"})
@@ -586,9 +586,9 @@ class TestBarcodeFallback:
 
     def _run_packeta(self, tmp_path):
         pdf = tmp_path / "packeta.pdf"
-        _barcode_only_pdf(pdf, "40858732093-14008")
+        _barcode_only_pdf(pdf, "40000000001-14008")
         csv_path = tmp_path / "m.csv"
-        csv_path.write_text("PostOne,Tracking,Reference,C3,C4,C5,Product\nP3286312240,40858732093,#121000,,,,X\n")
+        csv_path.write_text("PostOne,Tracking,Reference,C3,C4,C5,Product\nP0000000001,40000000001,#121000,,,,X\n")
         out = tmp_path / "out"
         out.mkdir()
         return pdf_processor.process_reference_labels(str(pdf), str(csv_path), str(out))
@@ -606,7 +606,7 @@ class TestBarcodeFallback:
 class TestCustomsPages:
     """Spec 4.3: a CN23 customs declaration repeats the REF of its parcel's label, so it is not a duplicate."""
 
-    _CSV = "PostOne,Tracking,Reference,C3,C4,C5,Product\nP3286312240,AB12345678,#7,,,,X\n"
+    _CSV = "PostOne,Tracking,Reference,C3,C4,C5,Product\nP0000000001,AB12345678,#7,,,,X\n"
 
     def _run(self, tmp_path, page_texts):
         pdf_path = tmp_path / "pages.pdf"
@@ -623,11 +623,11 @@ class TestCustomsPages:
         return pdf_processor.process_reference_labels(str(pdf_path), str(csv_path), str(out))
 
     def test_a_customs_page_with_the_same_ref_is_not_a_duplicate(self, tmp_path):
-        r = self._run(tmp_path, ["P3286312240 Acme", "Customs Declaration - CN23\nAB12345678"])
+        r = self._run(tmp_path, ["P0000000001 Acme", "Customs Declaration - CN23\nAB12345678"])
         assert (r["duplicate_refs"], r["matched"]) == ([], 2)
 
     def test_two_label_pages_with_the_same_ref_are_still_a_duplicate(self, tmp_path):
-        r = self._run(tmp_path, ["P3286312240 Acme", "P3286312240 Acme"])
+        r = self._run(tmp_path, ["P0000000001 Acme", "P0000000001 Acme"])
         assert r["duplicate_refs"] == ["#7"]
 
     def test_is_customs_page_needs_the_heading_and_no_postone(self):

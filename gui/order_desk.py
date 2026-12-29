@@ -1,0 +1,330 @@
+"""Ties the open session to the order panel beside the shop page.
+
+It reads the session's ticks, tracking numbers and orders file, opens the client
+sites window at an order, and walks the list Results showed when it was opened.
+"""
+
+import logging
+from datetime import UTC, datetime
+
+from PySide6.QtCore import QObject, QTimer
+from PySide6.QtGui import QCursor
+from PySide6.QtWidgets import QMenu
+
+from gui.components.error_banner import show_error
+from shared import i18n
+from shared.file_lock import FileLockError
+from shared.i18n import _, _n
+from shopify_tool import order_panel, shops
+from shopify_tool.shipments import order_key, tracking_by_order
+
+logger = logging.getLogger(__name__)
+
+_WRITE_ERRORS = (OSError, ValueError, FileLockError)
+
+
+class OrderDesk(QObject):
+    def __init__(self, mw) -> None:
+        super().__init__(mw)
+        self.mw = mw
+        self.panel = None
+        self._session = None
+        self._walk: list[str] = []
+        self._index = 0
+        self._note = ""
+        self._picked: dict[str, str] = {}  # source file -> shop, if it couldn't be saved
+
+    # --- the marks Results shows -----------------------------------------
+
+    def _session_open(self) -> str | None:
+        """The session that orders may be opened and ticked in: not a test."""
+        if self.mw.in_test or not self.mw.current_client_id:
+            return None
+        return getattr(self.mw, "session_path", None) or None
+
+    def stamp(self, orders: list) -> None:
+        """Write `_open`, `_checked` and `_tracking` onto each Results entry."""
+        session = self._session_open()
+        saved = order_panel.read_checked(session) if session else {}
+        parcels = tracking_by_order(session) if session else {}
+        language = i18n.language()
+        for entry in orders:
+            number = str(entry.get("Order_Number", ""))
+            entry["_open"] = bool(session)
+            entry["_checked"] = order_panel.is_checked(saved, number, entry.get("lines"))
+            entry["_tracking"] = [
+                {**p, "url": order_panel.tracking_url(p["courier"], p["tracking"], language)}
+                for p in parcels.get(order_key(number), [])
+            ]
+
+    # --- opening ---------------------------------------------------------
+
+    def open(self, number: str, walk: list, tracking: str = "") -> None:
+        """Show `number` beside its shop page, or `tracking`'s courier page."""
+        # Not inside the web channel's own call: a menu or window opens here.
+        QTimer.singleShot(0, self, lambda: self._open(str(number), [str(n) for n in walk], tracking))
+
+    def _open(self, number: str, walk: list[str], tracking: str) -> None:
+        session = self._session_open()
+        if session is None:
+            return
+        if session != self._session:
+            self._picked = {}
+        self._session = session
+        self._walk = walk if number in walk else [number]
+        self._index = self._walk.index(number)
+        self.mw.results_bridge.restamp()  # another PC may have ticked or added tracking
+        if tracking:
+            self._show(ask=False, page=False)
+            self.open_courier(tracking)
+        else:
+            self._show(ask=True)
+
+    def _current(self) -> str:
+        return self._walk[self._index]
+
+    def _order(self, number: str) -> dict | None:
+        return next(
+            (o for o in self.mw.results_bridge.orders if str(o.get("Order_Number")) == number),
+            None,
+        )
+
+    def _still_open(self) -> bool:
+        return bool(self._walk) and self._session == self._session_open()
+
+    def _config(self) -> dict:
+        # Read again: another PC may have saved a shop since this one loaded it.
+        client = self.mw.current_client_id
+        return (
+            self.mw.profile_manager.load_client_config(client)
+            or self.mw.active_profile_config
+            or {}
+        )
+
+    def _refs(self, number: str) -> dict:
+        config = self.mw.active_profile_config or {}
+        return order_panel.read_order_refs(self._session, config).get(order_key(number), {})
+
+    def _shop(self, shop_list: list, source: str, ask: bool) -> dict | None:
+        """The shop an order of `source` file is from. Ids can exist in several
+        shops, so with more than one the answer is asked, never guessed."""
+        if len(shop_list) == 1:
+            return shop_list[0]
+        by_address = {s["address"]: s for s in shop_list}
+        saved = order_panel.read_shop_choices(self._session).get(source)
+        found = by_address.get(saved) or by_address.get(self._picked.get(source))
+        if found is not None or not ask or not shop_list:
+            return found
+        picked = self.choose_shop(shop_list)
+        if picked is not None and self._still_open():
+            self._remember(source, picked["address"])
+        return picked
+
+    def choose_shop(self, shop_list: list) -> dict | None:
+        menu = QMenu(self.mw)
+        menu.addSection(_("Which shop is this order from?"))
+        actions = {menu.addAction(s["name"].replace("&", "&&")): s for s in shop_list}
+        chosen = menu.exec(QCursor.pos())
+        menu.deleteLater()
+        return actions.get(chosen)
+
+    def _remember(self, source: str, address: str) -> None:
+        self._picked[source] = address
+        try:
+            order_panel.save_shop_choice(self._session, source, address)
+        except _WRITE_ERRORS:
+            logger.exception("Saving the shop of an order file in %s", self._session)
+
+    # --- the window ------------------------------------------------------
+
+    def _window(self):
+        window = self.mw.ui_manager._show_client_sites(self.mw.current_client_id)
+        if window is None:
+            return None
+        if window.order_panel is None:
+            from gui.order_panel import OrderPanel
+
+            panel = OrderPanel(window)
+            panel.previousRequested.connect(lambda: self.step(-1))
+            panel.nextRequested.connect(lambda: self.step(1))
+            panel.checkedNextRequested.connect(self.checked_next)
+            panel.untickRequested.connect(self.untick)
+            panel.courierRequested.connect(self.open_courier)
+            panel.shopRequested.connect(self.change_shop)
+            window.set_side_panel(panel)
+        self.panel = window.order_panel
+        self.panel.show()
+        return window
+
+    def _show(self, ask: bool, page: bool = True) -> None:
+        """Draw the current order; with `page`, also open it in its shop."""
+        number = self._current()
+        shop_list = shops.saved_shops(self._config())
+        ref = self._refs(number)
+        shop = self._shop(shop_list, ref.get("source", ""), ask)
+        if not self._still_open():  # the menu lets anything happen meanwhile
+            return
+        window = self._window()
+        if window is None:
+            return
+        url, exact = order_panel.order_url(shop, number, ref) if shop else ("", False)
+        if not shop_list:
+            self._note = _("No shop is set up for this client. Add it in ⋯ → Shops….")
+        elif shop is None:
+            self._note = _("Choose the shop to open this order.")
+        elif not exact:
+            self._note = _("The orders file has no Id for this order: this is the shop's search.")
+        else:
+            self._note = ""
+        self._draw(shop, len(shop_list) > 1)
+        if page and url:
+            window.open_url("shopify" if shop["type"] == "shopify" else "woo", url)
+
+    def _draw(self, shop: dict | None, several: bool) -> None:
+        number = self._current()
+        order = self._order(number) or {}
+        lines = order.get("lines", [])
+        meta = [str(order.get(k) or "").strip() for k in ("Customer", "Destination_Country")]
+        meta.append(_age(order.get("Created_At")))
+        self._shop_shown, self._several = shop, several
+        self.panel.show_order(
+            {
+                "number": number,
+                "ready": order.get("Order_Fulfillment_Status") == "Fulfillable",
+                "meta": " · ".join(m for m in meta if m),
+                "shop": (shop["name"] if shop else _("Choose the shop…")) if several else "",
+                "several_shops": several,
+                "note": self._note if order else _("This order is no longer in the session."),
+                "lines": [
+                    (str(line.get("SKU") or ""), str(line.get("Product_Name") or ""), _qty(line.get("Quantity")))
+                    for line in lines
+                ],
+                "units": order.get("Units", 0),
+                "tracking": order.get("_tracking", []),
+                "checked": order.get("_checked", False),
+                "position": self._index + 1,
+                "total": len(self._walk),
+                "checked_count": sum(
+                    1 for o in self.mw.results_bridge.orders
+                    if o.get("_checked") and str(o.get("Order_Number")) in set(self._walk)
+                ),
+            }
+        )
+        self.panel.check_button.setEnabled(bool(order))
+
+    def _redraw(self) -> None:
+        self._draw(self._shop_shown, self._several)
+
+    # --- what the panel asks for -----------------------------------------
+
+    def step(self, by: int) -> None:
+        if not self._still_open():
+            return
+        i = self._index + by
+        while 0 <= i < len(self._walk):
+            if self._order(self._walk[i]) is not None:
+                self._index = i
+                self.mw.results_bridge.restamp()
+                self._show(ask=True)
+                return
+            i += by
+
+    def _tick(self, on: bool) -> bool:
+        number = self._current()
+        order = self._order(number)
+        if order is None:
+            return False
+        try:
+            order_panel.set_checked(self._session, number, order.get("lines"), on)
+        except _WRITE_ERRORS:
+            logger.exception("Saving the tick of %s in %s", number, self._session)
+            show_error(
+                self.panel,
+                _("The tick wasn't saved"),
+                _("Check the server connection and try again."),
+            )
+            return False
+        self.mw.results_bridge.restamp()
+        return True
+
+    def checked_next(self) -> None:
+        """Tick, then open the next order without a tick. On the last one, stay."""
+        if not self._still_open() or not self._tick(True):
+            return
+        for i in range(self._index + 1, len(self._walk)):
+            order = self._order(self._walk[i])
+            if order is not None and not order.get("_checked"):
+                self._index = i
+                self._show(ask=True)
+                return
+        self._redraw()
+
+    def untick(self) -> None:
+        if self._still_open() and self._tick(False):
+            self._redraw()
+
+    def open_courier(self, tracking: str) -> None:
+        if not self._still_open():
+            return
+        parcels = (self._order(self._current()) or {}).get("_tracking", [])
+        parcel = next((p for p in parcels if p["tracking"] == tracking and p["url"]), None)
+        if parcel is None:
+            return
+        window = self._window()
+        if window is not None:
+            window.open_url(order_panel.courier_site(parcel["courier"]), parcel["url"])
+
+    def change_shop(self) -> None:
+        if not self._still_open():
+            return
+        shop_list = shops.saved_shops(self._config())
+        source = self._refs(self._current()).get("source", "")
+        picked = self.choose_shop(shop_list)
+        if picked is None or not self._still_open():
+            return
+        self._remember(source, picked["address"])
+        self._show(ask=False)
+
+    # --- keeping up with the app -----------------------------------------
+
+    def orders_changed(self) -> None:
+        """The session's orders changed: redraw the panel, leave the page."""
+        if self.panel is not None and self._still_open():
+            self._redraw()
+        elif self._walk and not self._still_open():
+            self.forget()
+
+    def window_closed(self) -> None:
+        """The panel goes with the window that held it."""
+        self.panel = None
+
+    def hide_panel(self) -> None:
+        if self.panel is not None:
+            self.panel.hide()
+
+    def forget(self) -> None:
+        """Another session, client or a test: the panel's order is gone."""
+        self.hide_panel()
+        self.panel = None
+        self._walk = []
+        self._session = None
+        self._picked = {}
+
+
+def _qty(value) -> str:
+    try:
+        number = float(value)
+        return str(int(number)) if number.is_integer() else str(number)
+    except (TypeError, ValueError):
+        return "?"
+
+
+def _age(created: str | None) -> str:
+    try:
+        then = datetime.fromisoformat(str(created))
+        if then.tzinfo is None:
+            then = then.replace(tzinfo=UTC)
+    except ValueError:
+        return ""
+    days = max(0, (datetime.now(UTC) - then).days)
+    return _n("{n} day old", "{n} days old", days)

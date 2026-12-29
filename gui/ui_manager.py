@@ -523,6 +523,7 @@ class UIManager:
         rest of the app carries on.
         """
         if self.mw.current_client_id:
+            self.mw.order_desk.hide_panel()
             self._show_client_sites(self.mw.current_client_id)
 
     def _show_client_sites(self, client_id: str):
@@ -558,6 +559,7 @@ class UIManager:
         window, self._site_browser = self._site_browser, None
         if window is None:
             return
+        self.mw.order_desk.window_closed()
         try:
             window.release()
             window.close()
@@ -798,6 +800,14 @@ class UIManager:
         bridge = mount_results_page(view)
         self.mw.results_bridge = bridge
         bridge.selectionChanged.connect(self.mw.selection_helper.set_selected_orders)
+        desk = self.mw.order_desk
+        bridge.set_marker(desk.stamp)
+        bridge.openShopRequested.connect(desk.open)
+        bridge.openTrackingRequested.connect(lambda n, t, walk: desk.open(n, walk, t))
+        # Tracking added on Setup or Tools, or a tick from another PC.
+        self.mw.main_tabs.currentChanged.connect(
+            lambda i: bridge.restamp() if self.mw.main_tabs.widget(i) is tab else None
+        )
         bridge.exportRequested.connect(self.mw.generate_reports_button_tab2.click)
         # Looked up when asked: the handler is built after this page.
         bridge.exportCloseRequested.connect(lambda: self.mw.actions_handler.close_export())

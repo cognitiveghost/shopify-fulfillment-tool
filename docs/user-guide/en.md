@@ -129,6 +129,17 @@ Click ⋯, then **Client sites…**. The window shows Shopify, PostOne and DPD f
 3. If a site refuses to sign in here, click **Open in normal browser**.
 4. To remove this client's sign-ins from this PC, click **Sign out**.
 
+#### Open an order in the shop
+
+This needs the shop to be set up in ⋯ → **Shops…**.
+
+1. On **Results**, click the order, then click **Open in shop** (or right-click the row). The shop opens on that order, with our items and tracking numbers in a panel beside it.
+2. If the client has several shops, choose the one the order is from. The app asks once for each orders file.
+3. Compare, then click **Checked, next**. Results shows a tick by each checked order, and **Filters → Not checked** leaves the rest. If the order's items change later, the tick goes away.
+4. Click a tracking number to open the courier's page. PostOne numbers that start with R have no page.
+
+The order's own page opens when the orders file has the shop's **Id** column (**Order ID** for WooCommerce). Without it, the app opens the shop's search.
+
 #### Waiting in shops: orders not shipped yet
 
 Today can show how many orders wait in each client's Shopify or WooCommerce shop. It reads the shop's own admin pages; it changes nothing there.
