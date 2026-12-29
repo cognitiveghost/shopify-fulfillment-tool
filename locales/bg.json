@@ -802,6 +802,7 @@
   "Product “{sku}”": "Артикул “{sku}”",
   "Products": "Артикули",
   "Profile": "Профил",
+  "Proton Pass passkeys don't work here. Use your password, a Windows passkey or a security key.": "Ключовете за достъп от Proton Pass не работят тук. Влезте с парола, с ключ за достъп на Windows или с хардуерен ключ.",
   "Quantity": "Количество",
   "REF {refs} is on more than one page": "REF {refs} е на повече от една страница",
   "REF {refs} is too long for a barcode: only the text is printed.": [
@@ -1013,7 +1014,7 @@
   "Sign out": "Изход",
   "Sign out didn't finish": "Изходът не завърши",
   "Sign out of {client}'s sites?": "Изход от сайтовете на {client}?",
-  "Sign-ins are saved on this PC only. Passkeys don't work here.": "Входовете се пазят само на този компютър. Ключовете за достъп (passkey) не работят тук.",
+  "Sign-ins are saved on this PC only. Proton Pass passkeys don't work here.": "Входовете се пазят само на този компютър. Ключовете за достъп (passkey) от Proton Pass не работят тук.",
   "Signed out.": "Излязохте.",
   "Site addresses — {client}": "Адреси на сайтовете — {client}",
   "Skipped {count} already in the table.": "Пропуснати са {count}, които вече са в таблицата.",

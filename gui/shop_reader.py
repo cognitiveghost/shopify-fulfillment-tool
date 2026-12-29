@@ -12,7 +12,11 @@ from datetime import datetime
 
 import shiboken6
 from PySide6.QtCore import QObject, QTimer, QUrl
-from PySide6.QtWebEngineCore import QWebEngineLoadingInfo, QWebEnginePage
+from PySide6.QtWebEngineCore import (
+    QWebEngineLoadingInfo,
+    QWebEnginePage,
+    QWebEngineScript,
+)
 
 from gui import site_browser
 from shopify_tool import shops
@@ -34,6 +38,18 @@ JSON.stringify({
     return { cls: li.className, label: label.trim(), count: count ? count.textContent : "" };
   }),
 })
+"""
+# A sign-in page may ask for a passkey by itself, and Windows would draw its box
+# for a page nobody can see. The request is refused before it reaches Windows.
+_NO_PASSKEYS = """
+if (navigator.credentials) {
+  for (const name of ["get", "create"]) {
+    const real = navigator.credentials[name].bind(navigator.credentials);
+    navigator.credentials[name] = (options) => options && options.publicKey
+      ? Promise.reject(new DOMException("No passkeys here", "NotAllowedError"))
+      : real(options);
+  }
+}
 """
 _TEXT = "document.body ? document.body.innerText : ''"
 
@@ -124,6 +140,12 @@ class ShopReader(QObject):
         else:
             job.urls = list(shops.orders_urls(job.shop))
         self._page = site_browser.SitePage(profile, self, lambda _text: None)
+        script = QWebEngineScript()
+        script.setSourceCode(_NO_PASSKEYS)
+        script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        script.setRunsOnSubFrames(True)
+        self._page.scripts().insert(script)
         self._page.loadFinished.connect(lambda ok, j=job: self._on_loaded(j, ok))
         self._page.loadingChanged.connect(lambda info, j=job: self._on_loading(j, info))
         self._timeout.start()

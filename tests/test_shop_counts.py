@@ -306,8 +306,9 @@ def test_a_page_that_never_finishes_loading(qtbot, pm, monkeypatch, ends_on, rea
     assert done[0].error == reason
 
 
-def test_a_passkey_request_is_refused_in_words(qtbot, pm):
+def test_a_passkey_request_is_refused_in_words(qtbot, pm, monkeypatch):
     """A real request from a real page: it must end, once, and say why."""
+    monkeypatch.setattr(site_browser.sys, "platform", "linux")
     said = []
     page = site_browser.SitePage(site_browser.profile_for("passkey-test"), None, said.append)
     page.setHtml(
@@ -325,3 +326,82 @@ def test_a_passkey_request_is_refused_in_words(qtbot, pm):
     qtbot.waitUntil(ended, timeout=20000)
     assert said == ["Passkeys don't work in this window. Sign in with your password."]
     shiboken6.delete(page)
+
+
+def _passkey_request(state):
+    class Signal:
+        def connect(self, slot):
+            self.slot = slot
+
+    class Request:
+        stateChanged = Signal()
+        cancelled = 0
+
+        def state(self):
+            return state
+
+        def cancel(self):
+            self.cancelled += 1
+
+    return Request()
+
+
+def test_on_windows_a_passkey_request_is_left_to_windows(qtbot, pm, monkeypatch):
+    states = site_browser.QWebEngineWebAuthUxRequest.WebAuthUxState
+    said = []
+    page = site_browser.SitePage(site_browser.profile_for("passkey-test"), None, said.append)
+    monkeypatch.setattr(site_browser.sys, "platform", "win32")
+    request = _passkey_request(states.Discovery)
+    page._decline_passkey(request)
+    assert not request.cancelled and said[0].startswith("Proton Pass passkeys")
+    request.stateChanged.slot(states.CollectPin)  # a screen this app hasn't got
+    assert request.cancelled == 1
+    shiboken6.delete(page)
+
+
+def test_a_hidden_read_never_asks_for_a_passkey(qtbot, pm, monkeypatch):
+    ask = (
+        "<script>navigator.credentials.get({publicKey:{challenge:new Uint8Array(32)}})"
+        ".then(()=>document.title='ok',e=>document.title=e.message)</script>"
+    )
+    seen = []
+
+    def load(reader, job):
+        reader._page.titleChanged.connect(seen.append)
+        reader._page.setHtml(ask, QUrl("https://accounts.shop.invalid/"))
+
+    monkeypatch.setattr(shop_reader.ShopReader, "_load", load)
+    reader = shop_reader.ShopReader(timeout_ms=5000)
+    shop = shops.saved_shops({"shops": [SHOPIFY]})[0]
+    reader.read(client_sites.profile_key("M", pm.load_client_config("M")), shop, FILTERS, lambda _o: None)
+    qtbot.waitUntil(lambda: "No passkeys here" in seen, timeout=10000)
+    reader.cancel()
+
+
+def test_shopifys_missing_page_goes_to_the_front_page_once(qtbot, pm, monkeypatch):
+    info_type = site_browser.QWebEngineLoadingInfo
+
+    class Info:
+        def status(self):
+            return info_type.LoadStatus.LoadFailedStatus
+
+        def url(self):
+            return QUrl("https://accounts.shopify.com/lookup?rid=1")
+
+        def errorDomain(self):
+            return info_type.ErrorDomain.HttpStatusCodeDomain
+
+        def errorCode(self):
+            return 404
+
+    loaded = []
+    monkeypatch.setattr(site_browser.QWebEngineView, "load", lambda _v, url: loaded.append(url.toString()))
+    window = site_browser.SiteBrowserWindow(None, pm, "M")
+    loaded.clear()
+    view = window.current_view()
+    window._on_loading(view, Info())
+    window._on_loading(view, Info())
+    qtbot.wait(50)
+    assert loaded == ["https://admin.shopify.com/"]
+    window.release()
+    window.close()

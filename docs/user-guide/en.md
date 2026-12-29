@@ -134,7 +134,7 @@ Today can show how many orders wait in each client's Shopify or WooCommerce shop
 1. Choose the client, click ⋯, then **Shops…**.
 2. Enter the shop's name, type and address. For Shopify it looks like admin.shopify.com/store/name.
 3. Add one count or more. For Shopify choose what is shipped, paid and how old. For WooCommerce tick the order statuses.
-4. Click **Test read**. If it says a sign-in is needed, click **Open and sign in**, sign in with your password (passkeys don't work in the app), and test again. For WooCommerce, the first good test read lists the shop's own statuses.
+4. Click **Test read**. If it says a sign-in is needed, click **Open and sign in**, sign in with your password (a Proton Pass passkey doesn't work in the app; a password or a Windows passkey may), and test again. For WooCommerce, the first good test read lists the shop's own statuses.
 5. Click **Save**.
 
 The card **Waiting in shops** then sits above the sessions on Today. Every PC sees the numbers, with the time and the PC that read them. **Read now** reads again; Today also reads numbers older than 30 minutes by itself. Only a PC signed in to a shop can read it. When a read fails, the card says **Couldn't read** and why, never a number; the last number read is shown with its time.

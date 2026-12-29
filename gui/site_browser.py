@@ -10,13 +10,16 @@ rest of the app alone.
 
 import logging
 import shutil
+import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import shiboken6
-from PySide6.QtCore import QLockFile, QSettings, QStandardPaths, Qt, QUrl
+from PySide6.QtCore import QLockFile, QSettings, QStandardPaths, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWebEngineCore import (
     QWebEngineDownloadRequest,
+    QWebEngineLoadingInfo,
     QWebEnginePage,
     QWebEngineProfile,
     QWebEngineWebAuthUxRequest,
@@ -53,6 +56,7 @@ _GEOMETRY_KEY = "site_browser/geometry"
 _SITE_BUTTON_PX = 88
 # A site's own message is shown on one status line, never longer than this.
 _SITE_MESSAGE_CHARS = 300
+_SHOPIFY_HOSTS = ("accounts.shopify.com", "admin.shopify.com")
 
 # One profile per client for the life of the app: a second profile over the same
 # folder, while the first is still shutting down, corrupts it.
@@ -180,14 +184,33 @@ class SitePage(QWebEnginePage):
         self.webAuthUxRequested.connect(self._decline_passkey)
 
     def _decline_passkey(self, request) -> None:
-        """This browser has no passkey screen, and no password manager's: left
-        alone, the site's button spins for ever."""
+        """Passkeys from a password manager's extension can't work here. Windows'
+        own passkeys and security keys can: Windows draws that box itself, so on
+        Windows the request is left to it. Anything that would need a screen of
+        ours is cancelled, or the site's button spins for ever."""
+        states = QWebEngineWebAuthUxRequest.WebAuthUxState
         # Cancelling raises the signal again, state Cancelled: without this
         # check the two call each other until the app hangs.
-        if request.state() == QWebEngineWebAuthUxRequest.WebAuthUxState.Cancelled:
+        if request.state() == states.Cancelled:
             return
-        request.cancel()
-        self._say(_("Passkeys don't work in this window. Sign in with your password."))
+        if sys.platform != "win32":
+            request.cancel()
+            self._say(_("Passkeys don't work in this window. Sign in with your password."))
+            return
+        self._say(
+            _(
+                "Proton Pass passkeys don't work here. Use your password, "
+                "a Windows passkey or a security key."
+            )
+        )
+        needs_us = (states.SelectAccount, states.CollectPin, states.RequestFailed)
+
+        def on_state(state) -> None:
+            if state in needs_us:
+                request.cancel()
+
+        request.stateChanged.connect(on_state)
+        on_state(request.state())
 
     def _decline(self, question: str) -> None:
         self._say(
@@ -317,7 +340,7 @@ class SiteBrowserWindow(QWidget):
             self.site_buttons[site] = button
             top.addWidget(button)
         top.addStretch(1)
-        top.addWidget(QLabel(_("Sign-ins are saved on this PC only. Passkeys don't work here."), self))
+        top.addWidget(QLabel(_("Sign-ins are saved on this PC only. Proton Pass passkeys don't work here."), self))
         self.addresses_button = self._button(_("Addresses…"), self.edit_addresses)
         self.sign_out_button = self._button(_("Sign out"), self.sign_out)
         top.addWidget(self.addresses_button)
@@ -374,6 +397,7 @@ class SiteBrowserWindow(QWidget):
         if view is None:
             view = self._make_view(url, url)
         else:
+            view.setProperty("recovered", False)
             view.load(QUrl(url))  # afresh, not wherever it was left
         self.stack.setCurrentWidget(view)
         self.address.setText(view.url().toString() or url)
@@ -424,6 +448,7 @@ class SiteBrowserWindow(QWidget):
         view = QWebEngineView(self)
         self._make_page(view)
         view.urlChanged.connect(lambda to, s=site: self._on_url(s, to))
+        view.page().loadingChanged.connect(lambda info, v=view: self._on_loading(v, info))
         view.loadFinished.connect(lambda ok, s=site: self._on_loaded(s, ok))
         view.renderProcessTerminated.connect(lambda *_a, s=site: self._on_crash(s))
         self._views[site] = view
@@ -435,6 +460,22 @@ class SiteBrowserWindow(QWidget):
         if site == self._site:
             self.address.setText(url.toString())
             self.address.setCursorPosition(0)
+
+    def _on_loading(self, view: QWebEngineView, info) -> None:
+        """Shopify's sign-in can end on "page could not be found", with an
+        address that Reload only asks for again. Go to its front page, once."""
+        if info.status() == QWebEngineLoadingInfo.LoadStatus.LoadStartedStatus:
+            return
+        if urlsplit(info.url().toString()).hostname not in _SHOPIFY_HOSTS:
+            return
+        missing = (
+            info.errorDomain() == QWebEngineLoadingInfo.ErrorDomain.HttpStatusCodeDomain
+            and info.errorCode() == 404
+        ) or "not found" in view.title().lower()
+        if missing and not view.property("recovered"):
+            view.setProperty("recovered", True)
+            front = QUrl(client_sites.DEFAULT_URLS["shopify"])
+            QTimer.singleShot(0, view, lambda: view.load(front))
 
     def _on_loaded(self, site: str, ok: bool) -> None:
         if site != self._site:
