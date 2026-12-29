@@ -274,3 +274,40 @@ def test_the_stamp_changes_when_a_file_does(tmp_path):
     before = session_reports.stamp(str(tmp_path))
     _write_session(tmp_path)
     assert session_reports.stamp(str(tmp_path)) != before
+
+
+def test_export_guards_a_formula_that_starts_with_a_digit_and_keeps_the_change():
+    s, old = _session(), _session(name="2026-11-10_1")
+    d = _details(_order("#1001", skus=(("-2+3+cmd", "x", 1),)), _order("#1002"))
+    assert export_rows(_state([s], {s.path: d}, tab="products"))[1][0] != "-2+3+cmd"
+    details = {s.path: d, old.path: _details(_order("#900"))}
+    assert export_rows(_state([s, old], details, tab="clients"))[1][3] == "+1 (+100%)"
+
+
+def test_totals_wait_while_a_session_is_read_again():
+    s = _session()
+    state = reports_state(
+        q=Query(tab="products"), sessions=[s], clients={}, details={s.path: _details(_order("#1001"))},
+        now=NOW, listing=None, lost=False, pending=frozenset({s.path}),
+    )
+    assert state["table"] is None and state["reading"]
+
+
+def test_lines_without_a_sku_are_kept_apart_by_name(tmp_path):
+    (tmp_path / "analysis").mkdir()
+    (tmp_path / "analysis" / "analysis_data.json").write_text(json.dumps([{"order_number": "#1", "items": [
+        {"sku": "NO_SKU", "product_name": "Gift wrap", "quantity": 5},
+        {"sku": "NO_SKU", "product_name": "Engraving", "quantity": 7},
+    ]}]), encoding="utf-8")
+    order = session_reports.read_details(str(tmp_path)).orders[0]
+    assert order.skus == (("", "Gift wrap", 5), ("", "Engraving", 7))
+
+
+def test_tracking_that_cannot_be_read_is_a_failed_session(tmp_path, monkeypatch):
+    _write_session(tmp_path)
+
+    def locked(_path):
+        raise PermissionError
+
+    monkeypatch.setattr(session_reports, "read_tracked_order_keys", locked)
+    assert session_reports.read_details(str(tmp_path)).failed

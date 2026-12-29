@@ -373,7 +373,8 @@ def _counted(sessions: list, details: dict, now: datetime) -> list:
     """(session, details) of the sessions the totals take in, oldest first."""
     return [
         (s, details[s.path])
-        for s in sorted(sessions, key=lambda s: (s.day, s.name))
+        # Oldest first, so the newest copy of an order wins.
+        for s in sorted(sessions, key=lambda s: (s.day, _session_cell(s.name)["v"]))
         if not details[s.path].failed and _status(s, details[s.path], now) != "abandoned"
     ]
 
@@ -408,7 +409,7 @@ def _clients_view(q: Query, sessions: list, details: dict, now: datetime, spans:
         delta = orders - before
         if before:
             sign = "+" if delta > 0 else "−" if delta < 0 else ""
-            change = _cell(f"{sign}{abs(delta):,} ({sign}{round(abs(delta) / before * 100)}%)", delta)
+            change = _cell(f"{sign}{abs(delta):,} ({sign}{round(abs(delta) / before * 100)}%)", delta, own=True)
         else:
             change = _dash(delta)
         return [
@@ -444,7 +445,7 @@ def _products_view(q: Query, sessions: list, details: dict, now: datetime) -> di
     for s, o in _once(_counted(sessions, details, now)).values():
         orders[s.client_id] = orders.get(s.client_id, 0) + 1
         for sku, name, quantity in o.skus:
-            row = products.setdefault((s.client_id, sku), [s.client, name, 0, 0])
+            row = products.setdefault((s.client_id, sku, "" if sku else name), [s.client, name, 0, 0])
             row[1] = name or row[1]
             row[2] += quantity
             row[3] += 1
@@ -457,10 +458,10 @@ def _products_view(q: Query, sessions: list, details: dict, now: datetime) -> di
         ],
         (3, -1),
     )
-    for (client_id, sku), (client, name, units, count) in products.items():
+    for (client_id, sku, _unnamed), (client, name, units, count) in products.items():
         share = count / orders[client_id]
         view.add([
-            _cell(sku), _cell(name), _cell(client), _cell(f"{units:,}", units, bar=round(units / most * 100)),
+            _cell(sku) if sku else _dash(""), _cell(name), _cell(client), _cell(f"{units:,}", units, bar=round(units / most * 100)),
             _num(count), _cell(f"{round(share * 100)}%", share),
         ])
     out = view.sorted(q.sort)
@@ -647,12 +648,13 @@ def reports_state(
     listing: tuple | None,  # (clients read, clients) while the session lists are read
     lost: bool,
     unreadable_clients: int = 0,
+    pending: frozenset = frozenset(),  # paths being read again
 ) -> dict:
     """The map the page draws."""
     today = now.date()
     now_span, before_span = ranges(q, today)
     wanted = needed(q, sessions, today)
-    read = sum(s.path in details for s in wanted)
+    read = sum(s.path in details and s.path not in pending for s in wanted)
     complete = listing is None and read == len(wanted)
 
     couriers = sorted({o.courier for s in wanted if s.path in details for o in details[s.path].orders if o.courier})
@@ -757,7 +759,7 @@ def export_rows(state: dict, decimal: str = ".") -> list[list]:
                 return plain
             if plain.replace(".", "", 1).isdigit():
                 return plain.replace(".", decimal)
-        return _safe(text)
+        return text if cell.get("own") else _safe(text)  # "+12 (+5%)" is ours
 
     if state["charts"]:
         rows = []
@@ -778,6 +780,6 @@ def export_rows(state: dict, decimal: str = ".") -> list[list]:
 
 def _safe(text: str) -> str:
     """Product and client names are outside text: a spreadsheet must not run one."""
-    if text[:1] in ("=", "@", "\t", "\r") or (text[:1] in ("+", "-") and not text[1:2].isdigit()):
+    if text[:1] in ("=", "@", "+", "-", "\t", "\r"):
         return "'" + text
     return text

@@ -175,7 +175,8 @@ class ReportsPage(QWidget):
         self._read_run = getattr(self, "_read_run", 0) + 1
         self._list_stop = threading.Event()
         self._read_stop = threading.Event()
-        self._reading = False
+        self._pending: set = set()  # paths not yet compared by the running read
+        self._seen: set = set()  # clients met by the running listing
         self._started_at: float | None = None
 
     def _all(self) -> list:
@@ -191,17 +192,29 @@ class ReportsPage(QWidget):
             listing=self._listing,
             lost=self._lost or not self._connected,
             unreadable_clients=sum(s is None for s in self._sessions.values()),
+            pending=frozenset(self._pending),
         )
         self.bridge.set_state(state)
 
     def set_connected(self, connected: bool) -> None:
         was, self._connected = self._connected, connected
+        if was and not connected:
+            self._cancel()  # a read stuck on the share must not report after a reconnect
         if connected and not was:
             self._lost = False
             self._started_at = None
         self._push()
         if connected and not was and is_current_page(self):
             self.refresh()
+
+    def _cancel(self) -> None:
+        """Stop the running reads; whatever they still report is ignored."""
+        self.stop()
+        self._list_run += 1
+        self._read_run += 1
+        self._listing = None
+        self._pending = set()
+        self._started_at = None
 
     def page_shown(self) -> None:
         if self._started_at is None or time.monotonic() - self._started_at >= REFRESH_AFTER_S:
@@ -228,6 +241,10 @@ class ReportsPage(QWidget):
             self._reset(base)
         elif self._listing is not None:
             return
+        self._read_stop.set()
+        self._read_run += 1
+        self._pending = set()
+        self._seen = set()
         self._started_at = time.monotonic()
         self._list_run += 1
         self._list_stop = threading.Event()
@@ -241,6 +258,7 @@ class ReportsPage(QWidget):
     def _on_listed(self, run: int, number: int, total: int, client_id: str, name: str, sessions) -> None:
         if run != self._list_run:
             return
+        self._seen.add(client_id)
         self._names[client_id] = name
         self._sessions[client_id] = None if sessions is None else [
             s for entry in sessions if (s := session_of(client_id, name, entry)) is not None
@@ -258,6 +276,10 @@ class ReportsPage(QWidget):
             self._push()
             self.serverLost.emit()
             return
+        for gone in set(self._sessions) - self._seen:
+            del self._sessions[gone], self._names[gone]
+        if self.query.client and self.query.client not in self._names:
+            self.query = replace(self.query, client="")
         self._checked = set()
         self._read()
 
@@ -269,7 +291,7 @@ class ReportsPage(QWidget):
         wanted = [s.path for s in needed(self.query, self._all(), date.today()) if s.path not in self._checked]
         self._read_stop.set()
         self._read_run += 1
-        self._reading = bool(wanted)
+        self._pending = set(wanted)
         self._push()
         if not wanted:
             return
@@ -284,12 +306,13 @@ class ReportsPage(QWidget):
             return
         self._cache.update(batch)
         self._checked.update(batch)
+        self._pending.difference_update(batch)
         self._push()
 
     def _on_read_done(self, run: int, lost: bool) -> None:
         if run != self._read_run:
             return
-        self._reading = False
+        self._pending = set()
         if lost:
             self._lost = True
             self._started_at = None
@@ -329,7 +352,7 @@ class ReportsPage(QWidget):
             first, last = date.fromisoformat(start), date.fromisoformat(end)
         except ValueError:
             return
-        if first > last or first.year < 2000:
+        if first > last or first.year < 2000 or last.year > date.today().year + 1:
             return
         self.query = replace(self.query, period="own", start=first, end=last)
         self._read()

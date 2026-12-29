@@ -17,7 +17,7 @@ import pandas as pd
 from shopify_tool import session_state
 from shopify_tool.core import build_packing_orders
 from shopify_tool.shipments import FILE_NAME as SHIPMENTS_FILE
-from shopify_tool.shipments import order_key, tracked_order_keys
+from shopify_tool.shipments import order_key, read_tracked_order_keys
 from shopify_tool.stock_ledger import NOT_FULFILLABLE
 
 logger = logging.getLogger(__name__)
@@ -32,7 +32,7 @@ class Order:
     ready: bool
     courier: str
     items: int
-    skus: tuple  # ((sku, product name, quantity), ...), one per distinct SKU
+    skus: tuple  # ((sku or "", product name, quantity), ...), one per product
 
 
 @dataclass(frozen=True)
@@ -77,16 +77,20 @@ def _order(row: dict) -> Order | None:
         quantity = _count(item.get("quantity"))
         units += quantity
         sku = str(item.get("sku") or "").strip()
-        if sku and sku.lower() != "nan":
-            name, so_far = skus.get(sku, (str(item.get("product_name") or "").strip(), 0))
-            skus[sku] = (name, so_far + quantity)
+        if sku.lower() in ("nan", "no_sku"):
+            sku = ""  # the placeholder is not a product: unrelated lines share it
+        name = str(item.get("product_name") or "").strip()
+        key = (sku, "" if sku else name)
+        if any(key):
+            first, so_far = skus.get(key, (name, 0))
+            skus[key] = (first, so_far + quantity)
     return Order(
         number=number,
         key=order_key(number),
         ready=(row.get("order_fulfillment_status") or row.get("status")) != NOT_FULFILLABLE,
         courier=str(row.get("courier") or row.get("shipping_provider") or "").strip(),
         items=units,
-        skus=tuple((sku, name, quantity) for sku, (name, quantity) in skus.items()),
+        skus=tuple((sku, name, quantity) for (sku, _name), (name, quantity) in skus.items()),
     )
 
 
@@ -188,4 +192,11 @@ def read_details(session_path) -> Details:
     except OSError:
         logger.warning("Reports: the packing folder of %s couldn't be read", root, exc_info=True)
         failed = True
-    return Details(orders, frozenset(tracked_order_keys(root)), tuple(lists), unfinished, failed)
+    tracked: set = set()
+    try:
+        tracked = read_tracked_order_keys(root)
+    except Exception:
+        # Not "no tracking": a failed session is read again next time.
+        logger.warning("Reports: the tracking of %s couldn't be read", root, exc_info=True)
+        failed = True
+    return Details(orders, frozenset(tracked), tuple(lists), unfinished, failed)

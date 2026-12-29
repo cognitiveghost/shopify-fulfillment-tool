@@ -2,6 +2,7 @@
 
 import csv
 import json
+import shutil
 
 import pytest
 import shiboken6
@@ -138,3 +139,27 @@ def test_f5_and_close(win, monkeypatch):
     assert seen
     win.close()
     assert win.reports_page._read_stop.is_set()
+
+
+def test_a_read_from_before_a_disconnect_is_ignored(win):
+    page = win.reports_page
+    old = page._read_run
+    page.set_connected(False)
+    page.set_connected(True)
+    seen = []
+    page.serverLost.connect(lambda: seen.append(1))
+    page._on_read_done(old, True)
+    assert not seen and not _state(win)["offline"]
+
+
+def test_a_client_that_is_gone_leaves_the_page(win, tmp_path):
+    shutil.rmtree(tmp_path / "Clients" / "CLIENT_B")
+    win.reports_page.pick("client", "B")
+    win.reports_page.refresh()
+    assert _column(win, 0) == ["Client A"]
+    assert _state(win)["client_label"] == "All clients"
+
+
+def test_a_year_far_ahead_is_refused(win):
+    win.reports_page.pick_dates("2026-01-01", "6026-01-01")
+    assert win.reports_page.query.period == "30"
