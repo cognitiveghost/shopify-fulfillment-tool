@@ -75,6 +75,10 @@ logger = logging.getLogger(__name__)
 _GEOMETRY_KEY = "site_browser/geometry"
 # The site switch turns into a drop-down when it would take more of the bar.
 _SWITCH_SHARE = 0.45
+# The address keeps this much, enough to read the host; below _NARROW_PX the
+# Normal browser button is only its glyph, to leave it that.
+_ADDRESS_PX = 300
+_NARROW_PX = 1100
 # A site's own message is shown on the strip, never longer than this.
 _SITE_MESSAGE_CHARS = 300
 _SHOPIFY_HOSTS = ("accounts.shopify.com", "admin.shopify.com")
@@ -465,8 +469,18 @@ class SiteBrowserWindow(QWidget):
             return
         # Only the shops: a changed address is handled by the Addresses dialog.
         self.config = {**self.config, shops.CONFIG_KEY: fresh.get(shops.CONFIG_KEY)}
+        before = set(self._shops)
         self._list_sites()
-        self._fit_switch()
+        self._fit_bar()
+        gone = before - set(self._shops)  # removed, or given a new address
+        for key in gone & set(self._views):
+            self._destroy_view(self._views.pop(key))
+        # Plain Shopify leaves the switch with the first shop: move off its
+        # empty page, but never off a page someone may be signing in on.
+        if self._site in gone or (
+            self._site == "shopify" and self._shops and self.current_view() is None
+        ):
+            self.show_site(self.switch.entries[0][0])
 
     def _home(self, site: str) -> str | None:
         """Where `site` of the switch starts."""
@@ -500,16 +514,27 @@ class SiteBrowserWindow(QWidget):
         ):
             button.setEnabled(on)
 
-    def _fit_switch(self) -> None:
-        self.switch.fit(int(self.width() * _SWITCH_SHARE))
+    def _fit_bar(self) -> None:
+        width = self.width()
+        self.external_button.setText(
+            "" if width < _NARROW_PX else _("Normal browser")
+        )
+        others = [self.back_button] * 3 + [self.external_button, self.more_button]
+        if not self.panel_button.isHidden():
+            others.append(self.panel_button)
+        taken = sum(w.sizeHint().width() for w in others)
+        taken += 6 * self.bar.spacing() + 24  # the bar's gaps and side margins
+        self.switch.fit(
+            max(120, min(int(width * _SWITCH_SHARE), width - taken - _ADDRESS_PX))
+        )
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        self._fit_switch()
+        self._fit_bar()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        self._fit_switch()  # fonts are only final once shown
+        self._fit_bar()  # fonts are only final once shown
 
     def current_view(self) -> QWebEngineView | None:
         return self._views.get(self._site)
@@ -525,6 +550,7 @@ class SiteBrowserWindow(QWidget):
     def _offer_panel(self) -> None:
         panel = self.order_panel
         self.panel_button.setVisible(panel.folded and not panel.isHidden())
+        self._fit_bar()
 
     def eventFilter(self, watched, event) -> bool:
         if watched is self.order_panel and event.type() in (
@@ -649,7 +675,7 @@ class SiteBrowserWindow(QWidget):
                 else self._site
             )
             url = QUrl(fallback or "")
-        if url.isValid() and not QDesktopServices.openUrl(url):
+        if url.scheme() in ("http", "https") and not QDesktopServices.openUrl(url):
             self.status.setText(_("The normal browser didn't open."))
 
     def _open_popup(self, request) -> None:
@@ -718,7 +744,7 @@ class SiteBrowserWindow(QWidget):
         old = {s: client_sites.site_url(self.config, s) for s in self._views if s in fixed}
         self.config = updated
         self._list_sites()
-        self._fit_switch()
+        self._fit_bar()
         for site, url in old.items():
             if client_sites.site_url(self.config, site) != url:
                 self._destroy_view(self._views.pop(site))

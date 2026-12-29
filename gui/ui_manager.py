@@ -538,7 +538,8 @@ class UIManager:
             toast(self.mw, _("That is off in a test. Close the test first."), role="info")
             return None
         window = self._site_browser
-        if window is None or window.client_id != client_id:
+        fresh = window is None or window.client_id != client_id
+        if fresh:
             self.close_site_browser()
             try:
                 from gui.site_browser import SiteBrowserWindow
@@ -554,11 +555,11 @@ class UIManager:
                 )
                 return None
             self._site_browser = window
-        else:
-            window.refresh_sites()  # another PC may have saved a shop
         window.show()
         window.raise_()
         window.activateWindow()
+        if not fresh:  # after it is up: the share can be slow
+            window.refresh_sites()  # another PC may have saved a shop
         return window
 
     def close_site_browser(self) -> None:

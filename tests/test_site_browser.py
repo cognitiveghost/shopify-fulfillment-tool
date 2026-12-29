@@ -496,6 +496,59 @@ def test_with_shops_the_addresses_leave_the_shopify_one_alone(open_window, pm, m
     assert pm.load_client_config("M")["site_links"] == {"shopify": SHOP, "dpd": POST}
 
 
+def test_the_address_shows_no_user_name_or_lookalike_letters(open_window):
+    window = open_window()
+    window._on_url("shopify", QUrl("https://admin.shopify.com:443@evil.invalid/a"))
+    assert window.address.text() == "https://evil.invalid/a"
+    window._on_url("shopify", QUrl("https://xn--80ak6aa92e.com/"))
+    assert window.address.text() == "https://xn--80ak6aa92e.com/"
+
+
+def test_a_narrow_window_keeps_room_for_the_host(open_window, pm, no_loading):
+    _save_shops(pm, SHOPS)
+    window = open_window()
+    window.resize(900, 600)
+    window.show()
+    QApplication.processEvents()
+    assert window.external_button.text() == ""
+    assert window.address.width() >= 280
+    window.resize(1400, 800)
+    QApplication.processEvents()
+    assert window.external_button.text() == "Normal browser"
+
+
+def test_the_wheel_does_not_change_the_site(open_window):
+    class Wheel:
+        ignored = False
+
+        def ignore(self):
+            self.ignored = True
+
+    event = Wheel()
+    open_window().switch.combo.wheelEvent(event)
+    assert event.ignored
+
+
+def test_a_shop_removed_elsewhere_takes_its_page_along(open_window, pm, no_loading):
+    _save_shops(pm, SHOPS)
+    window = open_window()
+    view = window.current_view()
+    _save_shops(pm, SHOPS[1:])
+    window.refresh_sites()
+    assert not shiboken6.isValid(view)
+    assert window._site == SHOPS[1]["address"]
+
+
+def test_the_first_shop_replaces_an_empty_shopify_page(open_window, pm, monkeypatch, no_loading):
+    monkeypatch.setattr(client_sites, "DEFAULT_URLS", {})
+    window = open_window()
+    assert window.current_view() is None
+    _save_shops(pm, SHOPS[:1])
+    window.refresh_sites()
+    assert window._site == SHOPS[0]["address"]
+    assert window.current_view() is not None
+
+
 # --- the main window -------------------------------------------------------
 
 

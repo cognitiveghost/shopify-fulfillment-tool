@@ -3,9 +3,9 @@
 The site switch, the read-only address, and the message strip under the bar.
 """
 
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, QUrl, Signal
 from PySide6.QtGui import QColor, QFont, QInputMethodEvent, QTextCharFormat
 from PySide6.QtWidgets import (
     QApplication,
@@ -52,6 +52,13 @@ def icon_button(name: str, tip: str, parent=None) -> QPushButton:
     return button
 
 
+class _Combo(QComboBox):
+    """A wheel rolled over the bar must not open one site after another."""
+
+    def wheelEvent(self, event) -> None:
+        event.ignore()
+
+
 class SiteSwitch(QWidget):
     """One entry per site. A row of segments, or a drop-down when they don't fit."""
 
@@ -73,7 +80,7 @@ class SiteSwitch(QWidget):
         self._row.setSpacing(2)
         layout.addWidget(self.segments)
 
-        self.combo = QComboBox(self)
+        self.combo = _Combo(self)
         self.combo.setObjectName("siteCombo")
         self.combo.setAccessibleName(_("Site"))
         self.combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
@@ -155,6 +162,19 @@ class SiteSwitch(QWidget):
         self.updateGeometry()
 
 
+def _shown_url(url: str) -> str:
+    """The address as it may be trusted: no user name in front of the host
+    (it can spell another site), and look-alike letters as xn--."""
+    if "://" not in url:
+        return url
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    bare = parts._replace(netloc=parts.netloc.rpartition("@")[2])
+    return QUrl(urlunsplit(bare)).toString(QUrl.ComponentFormattingOption.EncodeUnicode)
+
+
 class AddressBox(QFrame):
     """Where the page is. Read only and selectable, the host in bold."""
 
@@ -190,7 +210,9 @@ class AddressBox(QFrame):
         return self.edit.text()
 
     def set_url(self, url: str) -> None:
+        url = _shown_url(url)
         self.edit.setText(url)
+        self.edit.setToolTip(url)
         self.edit.setCursorPosition(0)
         self.lock.setVisible(url.startswith("https://"))
         self._bold_host(url)
@@ -202,18 +224,20 @@ class AddressBox(QFrame):
         """QLineEdit has no rich text; an input method's formats are the one
         way in, and it takes them only while writable."""
         try:
-            host = urlsplit(url).netloc
+            host = urlsplit(url).hostname or ""
         except ValueError:
             host = ""
+        # After "://", so a short host can't match inside "https".
+        at = url.lower().find(host, url.find("://") + 3) if host else -1
         formats = []
-        if host:
+        if at >= 0:
             bold = QTextCharFormat()
             bold.setFontWeight(QFont.Weight.Bold)
             bold.setForeground(QColor(current_tokens().text))
             formats.append(
                 QInputMethodEvent.Attribute(
                     QInputMethodEvent.AttributeType.TextFormat,
-                    url.find(host),
+                    at,
                     len(host),
                     bold,
                 )
