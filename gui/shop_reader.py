@@ -7,7 +7,7 @@ no page gets a web channel, and a page's dialogs are answered No.
 import json
 import logging
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 
 import shiboken6
@@ -63,6 +63,7 @@ class _Job:
     urls: list = None
     checks: list = None  # Shopify: URLs still to read to bear out a 0
     confirmed: list = None  # what they answered
+    asked_at: datetime = None
     loaded: bool = False
     status: int = 0  # the HTTP error the server answered with
 
@@ -138,7 +139,8 @@ class ShopReader(QObject):
             self._finish(job, shops.Outcome(error=shops.NO_PAGE))
             return
         if job.shop["type"] == "shopify":
-            job.urls = [shops.count_url(job.shop, job.filters, datetime.now().astimezone())]
+            job.asked_at = datetime.now().astimezone()
+            job.urls = [shops.count_url(job.shop, job.filters, job.asked_at)]
         else:
             job.urls = list(shops.orders_urls(job.shop))
         self._open(job, profile)
@@ -256,6 +258,6 @@ class ShopReader(QObject):
         if outcome.error:
             logger.info("Shop read: %s gave no number (%s)", job.shop["address"], outcome.error)
         try:
-            job.done(outcome)
+            job.done(replace(outcome, asked=job.asked_at))
         finally:
             QTimer.singleShot(0, self, self._next)

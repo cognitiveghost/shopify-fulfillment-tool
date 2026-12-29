@@ -129,17 +129,17 @@ Click ⋯, then **Client sites…**. The window shows Shopify, PostOne and DPD f
 3. If a site refuses to sign in here, click **Open in normal browser**.
 4. To remove this client's sign-ins from this PC, click **Sign out**.
 
-#### Waiting in shops: orders not shipped yet
+#### Shops: order counts on Today
 
-Today can show how many orders wait in each client's Shopify or WooCommerce shop. It reads the shop's own admin pages; it changes nothing there.
+Today can show how many orders each client's Shopify or WooCommerce shop has, such as those still to ship or those fulfilled this week. It reads the shop's own admin pages; it changes nothing there.
 
 1. Choose the client, click ⋯, then **Shops…**.
 2. Enter the shop's name, type and address. For Shopify it looks like admin.shopify.com/store/name.
-3. Add one count or more. For Shopify choose what is shipped, paid and how old. For WooCommerce tick the order statuses.
-4. Click **Test read**. If it says a sign-in is needed, click **Open and sign in**, sign in with your password (a Proton Pass passkey doesn't work in the app; a password or a Windows passkey may), and test again. For WooCommerce, the first good test read lists the shop's own statuses.
+3. Add one count or more and give each a name. For Shopify pick **Fulfilment**, **Payment**, **Ordered** (today, a number of days, this month or any date) and **Orders** (open only, archived or with archived). Choosing **Fulfilled** also takes in archived orders and, if there was no date, the last 7 days; change either if you like. For WooCommerce tick the order statuses.
+4. Click **Test read**: each number appears beside its count. If it says a sign-in is needed, click **Open and sign in**, sign in with your password (a Proton Pass passkey doesn't work in the app; a password or a Windows passkey may), and test again. For WooCommerce, the first good test read lists the shop's own statuses.
 5. Click **Save**.
 
-The card **Waiting in shops** then sits above the sessions on Today. Every PC sees the numbers, with the time and the PC that read them. The app asks a shop only when someone presses **Read now** or **Test read**, one shop at a time; opening Today reads nothing. **Read now** keeps a number younger than 5 minutes instead of asking again. Only a PC signed in to a shop can read it. For Shopify, a 0 from a count with no payment or age filter is checked against other counts first. When a read fails, the card says **Couldn't read** and why, never a number; the last number read is shown with its time.
+The card **Shops** then sits above the sessions on Today. Every PC sees the numbers, with the time and the PC that read them. The app asks a shop only when someone presses **Read now** or **Test read**, one shop at a time; opening Today reads nothing. **Read now** keeps a number younger than 5 minutes instead of asking again. Only a PC signed in to a shop can read it. For Shopify, a 0 from a count with a fulfilment choice but no payment or date filter is checked against other counts first. A **Today only** or **This month** number read on an earlier day or month is not shown. When a read fails, the card says **Couldn't read** and why, never a number; the last number read is shown with its time.
 
 #### Test session: try other stock numbers
 

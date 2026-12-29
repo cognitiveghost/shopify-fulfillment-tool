@@ -1,4 +1,4 @@
-"""The "Waiting in shops" card on Today: what is saved, what to read, what to show.
+"""The "Shops" card on Today: what is saved, what to read, what to show.
 
 Shop setups and saved numbers are read off the GUI thread; the pages are read by
 gui/shop_reader.py on it. A failed read is remembered on this PC only, so a PC
@@ -158,8 +158,15 @@ class ShopCounts(QObject):
         if self.reader is not None:
             self.reader.cancel()
 
-    def _due(self, client_id: str, key: str, now: datetime) -> bool:
+    def _saved(self, client_id: str, key: str, filters: dict, now: datetime) -> dict | None:
+        """The number saved for this question, unless it was for another day or month."""
         entry = self._clients[client_id]["saved"].get(key)
+        if entry and shops.is_current(filters, shops.parse_time(entry["at"]), now):
+            return entry
+        return None
+
+    def _due(self, client_id: str, key: str, filters: dict, now: datetime) -> bool:
+        entry = self._saved(client_id, key, filters, now)
         if entry is None:
             return True
         at = shops.parse_time(entry["at"])
@@ -182,7 +189,7 @@ class ShopCounts(QObject):
                 due = [
                     (filters, key)
                     for filters, key in asked
-                    if (client_id, key) not in self._pending and self._due(client_id, key, now)
+                    if (client_id, key) not in self._pending and self._due(client_id, key, filters, now)
                 ]
                 if not due:
                     continue
@@ -225,7 +232,9 @@ class ShopCounts(QObject):
                 self._failed[(client_id, key)] = (error, now)
                 continue
             self._failed.pop((client_id, key), None)
-            entries[key] = {"value": value, "at": now.isoformat(timespec="seconds"), "pc": platform.node()}
+            # Stamped when asked: a "today" count answered after midnight is yesterday's.
+            at = (outcome.asked or now).isoformat(timespec="seconds")
+            entries[key] = {"value": value, "at": at, "pc": platform.node()}
         if entries:
             client["saved"].update(entries)
             self._save(client["dir"], entries, now)
@@ -261,12 +270,17 @@ class ShopCounts(QObject):
         if not columns:
             return {}
 
-        shown = [
-            client["saved"][key]
+        asked = [
+            (client_id, shops.fingerprint(shop, c["filters"]), c["filters"])
             for client_id, client in self._clients.items()
             for shop in client["shops"]
-            for key in (shops.fingerprint(shop, c["filters"]) for c in shop["counts"])
-            if key in client["saved"] and (client_id, key) not in self._failed
+            for c in shop["counts"]
+        ]
+        shown = [
+            entry
+            for client_id, key, filters in asked
+            if (client_id, key) not in self._failed
+            and (entry := self._saved(client_id, key, filters, now))
         ]
         oldest = min(shown, key=lambda e: shops.parse_time(e["at"]), default=None)
         header = ""
@@ -282,8 +296,8 @@ class ShopCounts(QObject):
             for i, shop in enumerate(client["shops"]):
                 if not shop["counts"]:
                     continue
-                by_name = {c["name"]: shops.fingerprint(shop, c["filters"]) for c in shop["counts"]}
-                cells = [self._cell(client_id, by_name.get(name), now) for name in columns]
+                by_name = {c["name"]: c["filters"] for c in shop["counts"]}
+                cells = [self._cell(client_id, shop, by_name.get(name), now) for name in columns]
                 rows.append({
                     "key": f"{client_id}/{i}",
                     "client": client["name"],
@@ -298,10 +312,11 @@ class ShopCounts(QObject):
             "rows": rows,
         }
 
-    def _cell(self, client_id: str, key: str | None, now: datetime) -> dict:
-        if key is None:
+    def _cell(self, client_id: str, shop: dict, filters: dict | None, now: datetime) -> dict:
+        if filters is None:
             return {"none": True}
-        entry = self._clients[client_id]["saved"].get(key)
+        key = shops.fingerprint(shop, filters)
+        entry = self._saved(client_id, key, filters, now)
         failed = self._failed.get((client_id, key))
         at = shops.parse_time(entry["at"]).astimezone() if entry else None
         # Another PC's read after this one's failure says more than the failure.

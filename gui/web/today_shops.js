@@ -1,4 +1,4 @@
-// The "Waiting in shops" card on Today. Python words everything
+// The "Shops" card on Today. Python words everything
 // (gui/shop_counts.py) and sends it as bridge.state.shops; this only draws it.
 // Loaded before today.js, which calls renderShops and bindShops and owns esc().
 "use strict";
