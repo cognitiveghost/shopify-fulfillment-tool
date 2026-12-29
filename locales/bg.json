@@ -639,6 +639,8 @@
   "No tag categories yet": "Все още няма категории тагове",
   "No tags on these orders": "Няма тагове по тези поръчки",
   "No tags yet.": "Все още няма тагове.",
+  "No tracking: {orders}": "Без тракинг: {orders}",
+  "No tracking: {orders} and {n} more": "Без тракинг: {orders} и още {n}",
   "No valid items in list": "Няма валидни елементи в списъка",
   "No {name} column": "Няма колона {name}",
   "No {scope} entries yet.": "Още няма записи за {scope}.",

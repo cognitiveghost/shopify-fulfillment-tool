@@ -55,6 +55,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.missing { color: var(--text); white-space: normal; overflow-wrap: anywhere; }
 .stands-line { display: flex; align-items: center; gap: 10px; }
 .track {
   flex: none;

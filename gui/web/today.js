@@ -31,11 +31,14 @@ function rowHtml(row, offline) {
     ? `<button class="btn ghost" type="button" data-close="${esc(row.key)}" title="${esc(t("Finish this session without the next step"))}"${off}>${esc(t("Close"))}</button>`
     : "";
   const comment = row.comment ? `<span class="sub" title="${esc(row.comment)}">${esc(row.comment)}</span>` : "";
+  const untracked = row.untracked
+    ? `<span class="sub missing" title="${esc(row.untracked_all)}">${esc(row.untracked)}</span>`
+    : "";
   return `<div class="row grid">
     <span class="client">${esc(row.client)}</span>
     <span class="session">${esc(row.session)}${comment}</span>
     <span>${badge(row)}</span>
-    <span><span class="stands-line">${esc(row.stands)}${bar}</span><span class="sub">${esc(row.when)}</span></span>
+    <span><span class="stands-line">${esc(row.stands)}${bar}</span><span class="sub">${esc(row.when)}</span>${untracked}</span>
     <span class="steps">${step}${close}</span>
   </div>`;
 }

@@ -17,6 +17,7 @@ from shopify_tool.session_lifecycle import (
     packing_completion,
     parse_created_at,
 )
+from shopify_tool.shipments import order_key
 
 # Open sessions untouched for longer than this get one line per client.
 OLDER_AFTER_DAYS = 14
@@ -35,6 +36,9 @@ _ACTIONS = {
     "incomplete": ("open", N_("Open session")),
 }
 
+
+# Order numbers a row names before it says how many more; the tooltip has all.
+UNTRACKED_SHOWN = 3
 
 # The stages a person can finish from the page: packed with no tracking to come,
 # or analysed and never going to Packing Tool.
@@ -125,6 +129,33 @@ def _stands(entry: dict, status: str) -> tuple[str, int | None]:
     return _("{packed} of {total} packing lists packed", packed=packed, total=of), round(packed / of * 100)
 
 
+def untracked_orders(entry: dict) -> list[str]:
+    """Packed orders with no tracking number, when the others have one.
+
+    Empty when none has: a session nobody adds tracking to would list them all.
+    """
+    tracked = entry.get("tracked_orders")
+    progress = entry.get("packing_progress")
+    if not tracked or not isinstance(progress, dict):
+        return []
+    missing = {}
+    for block in progress.values():
+        orders = block.get("completed_orders") if isinstance(block, dict) else None
+        for order in orders if isinstance(orders, list) else []:
+            if isinstance(order, str) and order and order_key(order) not in tracked:
+                missing[order_key(order)] = order
+    return [missing[key] for key in sorted(missing, key=lambda k: (len(k), k))]
+
+
+def _untracked_text(orders: list[str]) -> str:
+    if not orders:
+        return ""
+    shown = ", ".join(orders[:UNTRACKED_SHOWN])
+    if len(orders) <= UNTRACKED_SHOWN:
+        return _("No tracking: {orders}", orders=shown)
+    return _("No tracking: {orders} and {n} more", orders=shown, n=len(orders) - UNTRACKED_SHOWN)
+
+
 def clock_text(moment: datetime, now: datetime) -> str:
     """"today 14:02", "yesterday 16:40", or "12-20 09:00"."""
     days = (now.date() - moment.date()).days
@@ -181,6 +212,7 @@ def _sessions(clients: dict, names: dict, now: datetime) -> tuple[list, list, li
             action, words = _ACTIONS.get(status, ("", ""))
             # A date that can't be read sorts first: it may be the oldest.
             order = (_GROUP[status], active.timestamp() if active else 0.0, client, name)
+            missing = untracked_orders(entry) if status == "packed" else []
             rows.append((order, {
                 "key": row_key(client_id, name),
                 "client": client,
@@ -194,6 +226,8 @@ def _sessions(clients: dict, names: dict, now: datetime) -> tuple[list, list, li
                 "when": clock_text(active, now) if active else "",
                 "action": action,
                 "closable": status in CLOSABLE,
+                "untracked": _untracked_text(missing),
+                "untracked_all": ", ".join(missing),
                 "action_label": _(words) if words else "",
                 "idle": "" if action else _("Nothing, being packed"),
             }))

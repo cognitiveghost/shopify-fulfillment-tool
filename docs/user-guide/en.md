@@ -39,6 +39,7 @@ The app opens on **Today**. It needs no client chosen. It lists the open session
 | Paused, Stale, Incomplete | **Open session** | Opens the session. |
 | Packing | none | Shows how many orders are packed. |
 
+- A Packed row where only some orders have a tracking number names the ones without it, such as **No tracking: #1042**. Point at the line to see all of them.
 - **Close**, on a Packed or Analysed session, finishes it with no next step: for a courier whose tracking the app cannot read, or a session that does not need Packing Tool. **Undo** on the message puts it back, and so does **Status**, **Active** in Browse.
 - A button switches to the session's client for you.
 - **Refresh** (F5) reads the server again. Ctrl+0 comes back to Today.
