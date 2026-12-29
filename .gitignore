@@ -106,3 +106,6 @@ nul
 
 # User guide PDFs are build output (shared/guide/build.py), never committed
 docs/user-guide/*.pdf
+
+# Output of scripts/render_i18n.py
+/docs/design/i18n-renders/
