@@ -222,10 +222,11 @@ def display_status(entry: dict, now: datetime) -> str:
         return stored
 
     if stored == "completed":
-        # A person closed it. If lists are still unpacked, that is a human
-        # judgment someone can still act on.
+        # A person closed it. Packing started and not finished is still someone's
+        # to act on; a session nobody ever packed needed no Packing Tool.
         packed, total = packing_completion(entry)
-        return "incomplete" if total > 0 and packed < total else "closed"
+        started = bool(_progress_blocks(entry))
+        return "incomplete" if started and packed < total else "closed"
 
     if stored != "active":
         return stored

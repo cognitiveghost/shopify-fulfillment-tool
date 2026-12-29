@@ -1,8 +1,15 @@
 """gui/today_state.py: which sessions Today shows, in what order, saying what."""
 
+import pytest
 from test_browse_state import NOW, D, H, session
 
-from gui.today_state import action_for, packed_orders, today_state
+from gui.today_state import (
+    _untracked_text,
+    action_for,
+    packed_orders,
+    today_state,
+    untracked_orders,
+)
 
 
 def make(clients, **overrides):
@@ -123,3 +130,23 @@ def test_tracking_added_today_counts_as_finished_today():
     entry["tracked_at"] = (NOW - H).isoformat()
 
     assert [r["session"] for r in make({"A": [entry]})["finished"]] == ["late"]
+
+
+@pytest.mark.parametrize(
+    ("tracked", "expected"),
+    [
+        (set(), []),  # nothing tracked: nothing to single out
+        ({"1", "2"}, ["#3", "#10", "#11", "#12"]),
+        ({"1", "2", "3", "10", "11", "12"}, []),
+    ],
+)
+def test_untracked_orders_are_those_left_when_others_have_tracking(tracked, expected):
+    entry = {
+        "tracked_orders": tracked,
+        "packing_progress": {"a": {"completed_orders": ["#12", "#1", "#2", "#11", "#10", "#3"]}},
+    }
+    assert untracked_orders(entry) == expected
+
+
+def test_a_long_list_of_untracked_orders_is_cut_short():
+    assert _untracked_text(["#3", "#10", "#11", "#12"]) == "No tracking: #3, #10, #11 and 1 more"

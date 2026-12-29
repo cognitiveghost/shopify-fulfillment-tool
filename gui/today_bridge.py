@@ -23,6 +23,8 @@ class TodayBridge(PageBridge):
     newSessionRequested = Signal()
     shopsReadRequested = Signal()
     shopSignInRequested = Signal(str)
+    closeRequested = Signal(str)
+    undoRequested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -47,6 +49,15 @@ class TodayBridge(PageBridge):
     def act(self, key) -> None:
         if isinstance(key, str) and key:
             self.actionRequested.emit(key)
+
+    @Slot(str)
+    def closeSession(self, key) -> None:
+        if isinstance(key, str) and key:
+            self.closeRequested.emit(key)
+
+    @Slot()
+    def undo(self) -> None:
+        self.undoRequested.emit()
 
     @Slot()
     def newSession(self) -> None:

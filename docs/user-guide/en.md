@@ -39,6 +39,8 @@ The app opens on **Today**. It needs no client chosen. It lists the open session
 | Paused, Stale, Incomplete | **Open session** | Opens the session. |
 | Packing | none | Shows how many orders are packed. |
 
+- A Packed row where only some orders have a tracking number names the ones without it, such as **No tracking: #1042**. Point at the line to see all of them.
+- **Close**, on a Packed or Analysed session, finishes it with no next step: for a courier whose tracking the app cannot read, or a session that does not need Packing Tool. **Undo** on the message puts it back, and so does **Status**, **Active** in Browse.
 - A button switches to the session's client for you.
 - **Refresh** (F5) reads the server again. Ctrl+0 comes back to Today.
 - A session with nothing new for 14 days is not listed. A line says how many there are in **Browse**.
@@ -180,7 +182,7 @@ The **Status** column shows how far a session has come: **Loaded**, **Analysed**
 
 - A session is **Shipped** when every packed order has a tracking number from the reference label tool.
 - Only you close a session: tick it, click **Status** and choose **Closed**.
-- **Paused** (a list was ended with orders unpacked), **Stale** (no packing for 7 days) and **Incomplete** (closed before packing finished) are listed under **Needs attention**.
+- **Paused** (a list was ended with orders unpacked), **Stale** (no packing for 7 days) and **Incomplete** (closed after packing started, before it finished) are listed under **Needs attention**.
 - **Abandoned** and **Archived** sessions are set aside.
 
 ### 9. Tools: reference labels and barcodes

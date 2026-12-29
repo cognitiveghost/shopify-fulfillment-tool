@@ -633,6 +633,7 @@ class UIManager:
         page.openRequested.connect(self.mw.open_from_today)
         page.newSessionRequested.connect(self.mw.new_session_from_today)
         page.shopSignInRequested.connect(self.open_shop_sign_in)
+        page.statusChanged.connect(lambda: self.mw.session_browser.mark_dirty())
         page.serverLost.connect(
             lambda: self.mw.sidebar.set_connection(False, str(self.mw.profile_manager.base_path))
         )

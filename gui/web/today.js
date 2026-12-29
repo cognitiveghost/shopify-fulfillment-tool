@@ -4,6 +4,7 @@
 
 const els = {};
 const TOAST_MS = 4000;
+const UNDO_TOAST_MS = 10000;
 const page = { bridge: null, state: { view: "" }, finishedOpen: false, renders: 0, toastTimer: null };
 
 function esc(value) {
@@ -22,16 +23,23 @@ function rowHtml(row, offline) {
   const bar = row.pct === null || row.pct === undefined
     ? ""
     : `<span class="track"><span class="fill" style="width:${Number(row.pct) || 0}%"></span></span>`;
+  const off = offline ? " disabled" : "";
   const step = row.action
-    ? `<button class="btn secondary" type="button" data-key="${esc(row.key)}"${offline ? " disabled" : ""}>${esc(row.action_label)}</button>`
+    ? `<button class="btn secondary" type="button" data-key="${esc(row.key)}"${off}>${esc(row.action_label)}</button>`
     : `<span class="idle">${esc(row.idle)}</span>`;
+  const close = row.closable
+    ? `<button class="btn ghost" type="button" data-close="${esc(row.key)}" title="${esc(t("Finish this session without the next step"))}"${off}>${esc(t("Close"))}</button>`
+    : "";
   const comment = row.comment ? `<span class="sub" title="${esc(row.comment)}">${esc(row.comment)}</span>` : "";
+  const untracked = row.untracked
+    ? `<span class="sub missing" title="${esc(row.untracked_all)}">${esc(row.untracked)}</span>`
+    : "";
   return `<div class="row grid">
     <span class="client">${esc(row.client)}</span>
     <span class="session">${esc(row.session)}${comment}</span>
     <span>${badge(row)}</span>
-    <span><span class="stands-line">${esc(row.stands)}${bar}</span><span class="sub">${esc(row.when)}</span></span>
-    <span>${step}</span>
+    <span><span class="stands-line">${esc(row.stands)}${bar}</span><span class="sub">${esc(row.when)}</span>${untracked}</span>
+    <span class="steps">${step}${close}</span>
   </div>`;
 }
 
@@ -82,11 +90,12 @@ function render() {
   document.documentElement.dataset.renders = String(page.renders);
 }
 
-function raiseToast(text) {
+function raiseToast(text, undoable) {
   els.toastText.textContent = text;
+  els.toastUndo.hidden = !undoable;
   els.toast.hidden = false;
   if (page.toastTimer !== null) clearTimeout(page.toastTimer);
-  page.toastTimer = setTimeout(() => { els.toast.hidden = true; }, TOAST_MS);
+  page.toastTimer = setTimeout(() => { els.toast.hidden = true; }, undoable ? UNDO_TOAST_MS : TOAST_MS);
 }
 
 function bind() {
@@ -94,14 +103,20 @@ function bind() {
     today: "today", summary: "summary", refresh: "refresh", newSession: "new-session",
     offline: "offline", panel: "panel", list: "list", rows: "rows", notes: "notes",
     finished: "finished", finishedToggle: "finished-toggle", finishedRows: "finished-rows",
-    themeVars: "theme-vars", toast: "toast", toastText: "toast-text",
+    themeVars: "theme-vars", toast: "toast", toastText: "toast-text", toastUndo: "toast-undo",
   };
   for (const name of Object.keys(ids)) els[name] = document.getElementById(ids[name]);
   els.refresh.addEventListener("click", () => page.bridge && page.bridge.refresh());
   els.newSession.addEventListener("click", () => page.bridge && page.bridge.newSession());
   els.rows.addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-key]");
-    if (button && page.bridge) page.bridge.act(button.dataset.key);
+    const button = event.target.closest("button[data-key], button[data-close]");
+    if (!button || !page.bridge) return;
+    if (button.dataset.close) page.bridge.closeSession(button.dataset.close);
+    else page.bridge.act(button.dataset.key);
+  });
+  els.toastUndo.addEventListener("click", () => {
+    els.toast.hidden = true;
+    if (page.bridge) page.bridge.undo();
   });
   bindShops(() => page.bridge);
   els.finishedToggle.addEventListener("click", () => {
@@ -126,7 +141,7 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     bridge.stateChanged.connect(applyState);
     bridge.themeCssChanged.connect(applyTheme);
-    bridge.toastRaised.connect((text) => raiseToast(text));
+    bridge.toastRaised.connect((text, undoable) => raiseToast(text, undoable));
     applyTheme();
     applyState();
     reportPaints(bridge);

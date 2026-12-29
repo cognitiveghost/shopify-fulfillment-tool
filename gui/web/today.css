@@ -9,7 +9,7 @@
   padding: 16px 24px 20px;
   box-sizing: border-box;
 }
-#today > * { flex: none; min-width: 760px; }
+#today > * { flex: none; min-width: 830px; }
 
 .head { display: flex; align-items: center; gap: 10px; }
 .head h1 { margin: 0; font-size: var(--type-heading-size); }
@@ -29,7 +29,7 @@
 
 .grid {
   display: grid;
-  grid-template-columns: minmax(96px, 1fr) minmax(140px, 1.2fr) 112px minmax(200px, 2fr) 190px;
+  grid-template-columns: minmax(96px, 1fr) minmax(140px, 1.2fr) 112px minmax(200px, 2fr) 270px;
   align-items: center;
 }
 .grid > * { min-width: 0; padding: 0 12px; }
@@ -43,6 +43,7 @@
 }
 .row { min-height: 52px; padding: 4px 0; box-sizing: border-box; }
 .row + .row { border-top: 1px solid var(--border-subtle); }
+.steps { display: flex; align-items: center; gap: 6px; }
 .client { font-weight: 700; overflow-wrap: anywhere; }
 .session { font-family: var(--font-family-mono); }
 .sub {
@@ -54,6 +55,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.missing { color: var(--text); white-space: normal; overflow-wrap: anywhere; }
 .stands-line { display: flex; align-items: center; gap: 10px; }
 .track {
   flex: none;

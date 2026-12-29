@@ -1,7 +1,8 @@
 """The Today screen: every client's open sessions and the next step for each.
 
 A widget that hosts one web view. It reads the clients one at a time off the
-GUI thread and only reads: Browse stays the one place that syncs statuses.
+GUI thread. Its one write is a row's Close button (and that Undo); Browse stays
+the one place that syncs statuses.
 
 The reading thread is a plain daemon thread, so closing the app never waits
 for a slow share.
@@ -17,11 +18,14 @@ from PySide6.QtCore import QObject, Signal
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
-from gui.session_browser_widget import _read_tracking
+from gui.components import show_error
+from gui.session_browser_widget import _STATUS_KEYS, _read_tracking
 from gui.shop_counts import ShopCounts
 from gui.today_bridge import mount_today_page
-from gui.today_state import action_for, row_key, today_state
+from gui.today_state import CLOSABLE, action_for, row_key, today_state
 from gui.web_page import is_current_page
+from shared.i18n import _
+from shopify_tool.session_lifecycle import display_status
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +135,7 @@ class TodayPage(QWidget):
     needChanged = Signal(int)
     shopSignInRequested = Signal(str, str)  # client id, the shop's address
     serverLost = Signal()
+    statusChanged = Signal()  # Browse has to read again
 
     # Class variable for testing - set to False to read in line, with no thread.
     USE_ASYNC = True
@@ -150,6 +155,7 @@ class TodayPage(QWidget):
         self._stop = threading.Event()
         self._started_at: float | None = None
         self._reading: tuple[int, int] | None = None
+        self._undo: tuple[str, str, dict] | None = None  # client id, path, fields
         self._reads = _Reads()
         self._reads.listed.connect(self._on_listed)
         self._reads.client.connect(self._on_client)
@@ -168,6 +174,8 @@ class TodayPage(QWidget):
         self.bridge.actionRequested.connect(self._act)
         self.bridge.shopsReadRequested.connect(self._read_shops)
         self.bridge.shopSignInRequested.connect(self._sign_in_shop)
+        self.bridge.closeRequested.connect(self._close_session)
+        self.bridge.undoRequested.connect(self._undo_close)
         self._push()
 
     def has_rows(self) -> bool:
@@ -261,17 +269,102 @@ class TodayPage(QWidget):
         if lost:
             self.serverLost.emit()
 
-    def _act(self, key: str) -> None:
+    def _entry(self, key: str):
+        """(client id, entry) for a row's key, or None when it can't be acted on."""
         if self._lost or not self._connected:
-            return
+            return None
         for client_id, sessions in self._clients.items():
             for entry in sessions or []:
-                if row_key(client_id, entry.get("session_name", "")) != key:
-                    continue
-                action = action_for(entry, datetime.now().astimezone())
-                if action and entry.get("session_path"):
-                    self.openRequested.emit(client_id, entry["session_path"], action)
+                if row_key(client_id, entry.get("session_name", "")) == key:
+                    return (client_id, entry) if entry.get("session_path") else None
+        return None
+
+    def _act(self, key: str) -> None:
+        found = self._entry(key)
+        if found is None:
+            return
+        client_id, entry = found
+        action = action_for(entry, datetime.now().astimezone())
+        if action:
+            self.openRequested.emit(client_id, entry["session_path"], action)
+
+    def _refused_in_test(self) -> bool:
+        if self.session_manager.read_only is not True:
+            return False
+        self.bridge.raise_toast(_("That is off in a test. Close the test first."))
+        return True
+
+    def _close_session(self, key: str) -> None:
+        """Set a row's session to Closed, as Browse's Status menu does."""
+        found = self._entry(key)
+        if found is None or self._refused_in_test():
+            return
+        client_id, entry = found
+        path = entry["session_path"]
+        # A second press that waited behind a slow write: the row is done.
+        if display_status(entry, datetime.now().astimezone()) not in CLOSABLE:
+            return
+        try:
+            # The row is as old as the last read: another PC may have started
+            # packing it, or closed it, since.
+            stored = self.session_manager.get_session_info(path)
+            if not stored:
+                raise OSError(f"session_info.json couldn't be read: {path}")
+            current = {**stored, "session_path": path}
+            _read_tracking([current])
+            if display_status(current, datetime.now().astimezone()) not in CLOSABLE:
+                self.bridge.raise_toast(
+                    _("{session} changed on another PC, so it was not closed.", session=entry["session_name"])
+                )
+                self._read_again()
                 return
+            self.session_manager.update_session_status(path, "completed", manual=True)
+        except Exception:
+            logger.exception("Today: couldn't close %s", path)
+            show_error(self, _("The status wasn't updated"), _("Details are in Logs."))
+            return
+        self._undo = (client_id, path, {k: stored.get(k) for k in _STATUS_KEYS})
+        self._set_fields(
+            client_id,
+            path,
+            {"status": "completed", "status_manually_set": True, "status_updated_at": datetime.now().astimezone().isoformat()},
+        )
+        self.bridge.raise_toast(
+            _("Set {what} to {status}", what=entry["session_name"], status=_("Closed")), True
+        )
+
+    def _undo_close(self) -> None:
+        if self._undo is None or self._refused_in_test():
+            return
+        (client_id, path, fields), self._undo = self._undo, None
+        try:
+            self.session_manager.restore_session_fields(path, fields)
+        except Exception:
+            logger.exception("Today: couldn't restore %s", path)
+            show_error(self, _("The change wasn't undone"), _("Details are in Logs."))
+            return
+        self._set_fields(client_id, path, fields)
+
+    def _set_fields(self, client_id: str, path: str, fields: dict) -> None:
+        """Show a status just written, without waiting for the next read."""
+        for entry in self._clients.get(client_id) or []:
+            if entry.get("session_path") == path:
+                for name, value in fields.items():
+                    if value is None:
+                        entry.pop(name, None)
+                    else:
+                        entry[name] = value
+        self._push()
+        self.statusChanged.emit()
+        # A read already under way may hold what was there before the write.
+        # _reading, not the thread: a finished thread's signals may still be queued.
+        if self._reading is not None:
+            self._read_again()
+
+    def _read_again(self) -> None:
+        self._stop.set()
+        self._thread = None
+        self.refresh()
 
     def _read_shops(self) -> None:
         if not self._lost and self._connected:
