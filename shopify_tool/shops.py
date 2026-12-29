@@ -48,6 +48,7 @@ WOO_STATUSES = (
 
 # Why a read gave no number.
 SIGN_IN, NO_PAGE, NO_COUNT, BUSY = "sign_in", "no_page", "no_count", "busy"
+UNSURE = "unsure"  # a 0 that a second read didn't bear out
 CANCELLED = "cancelled"  # nobody is told about this one
 
 _HANDLE = re.compile(r"[a-z0-9][a-z0-9-]*")
@@ -162,16 +163,44 @@ def with_shops(config: dict, shops: list[dict]) -> dict:
 
 
 def count_url(shop: dict, filters: dict, now: datetime) -> str:
-    """Shopify's order count, as the signed-in admin serves it."""
-    query = {
-        "status": "open",
-        "fulfillment_status": filters["fulfillment"],
-        "financial_status": filters["payment"],
-    }
+    """Shopify's order count, as the signed-in admin serves it.
+
+    A filter set to "any" is left out, not sent: with financial_status=any the
+    admin answers 0 (seen on a real shop, 2026-12-29). `fulfillment` None
+    counts every open order.
+    """
+    query = {"status": "open"}
+    if filters["fulfillment"]:
+        query["fulfillment_status"] = filters["fulfillment"]
+    if filters["payment"] != "any":
+        query["financial_status"] = filters["payment"]
     if filters["days"]:
         since = now.astimezone(UTC) - timedelta(days=filters["days"])
         query["created_at_min"] = f"{since:%Y-%m-%dT%H:%M:%SZ}"
     return f"{shop['address']}/orders/count.json?{urlencode(query)}"
+
+
+def zero_checks(filters: dict) -> list[dict]:
+    """The plainer counts that must bear out a 0 (see zero_agrees).
+
+    Shopify answers 0, not an error, to a filter it doesn't understand, so a 0
+    on its own proves nothing.
+    """
+    state = filters["fulfillment"]
+    plain = {"fulfillment": state, "payment": "any", "days": 0}
+    # Narrowed by payment or age: nothing may wait without the narrowing either.
+    if filters != plain:
+        return [plain]
+    # "unfulfilled" is "unshipped" and "partial" together.
+    if state == "unfulfilled":
+        return [{**plain, "fulfillment": None}, {**plain, "fulfillment": "shipped"}]
+    other = "unshipped" if state == "partial" else "partial"
+    return [{**plain, "fulfillment": "unfulfilled"}, {**plain, "fulfillment": other}]
+
+
+def zero_agrees(counts: list[int]) -> bool:
+    """One plainer count must be 0 too; of two, both must be the same."""
+    return counts == [0] if len(counts) == 1 else counts[0] == counts[1]
 
 
 def orders_urls(shop: dict) -> tuple[str, str]:
@@ -187,6 +216,7 @@ class Outcome:
     error: str | None = None
     count: int | None = None  # Shopify
     statuses: dict | None = None  # WooCommerce: slug -> (label, orders)
+    complete: bool = True  # the links account for every order under "All"
 
 
 def is_sign_in_url(url: str) -> bool:
@@ -239,12 +269,12 @@ def read_woocommerce(shop: dict, url: str, page: dict) -> Outcome | None:
     if not orders:
         return None
     statuses: dict = {}
-    seen_all = False
+    every = None  # the number beside "All"
     for view in page.get("views") or []:
         cls = str(view.get("cls") or "").split()
         digits = re.sub(r"\D", "", str(view.get("count") or ""))
-        if "all" in cls:
-            seen_all = True
+        if "all" in cls and digits:
+            every = int(digits)
         slug = next((c for c in cls if c.startswith("wc-")), None)
         if slug:
             if not digits:
@@ -252,12 +282,19 @@ def read_woocommerce(shop: dict, url: str, page: dict) -> Outcome | None:
             statuses[slug] = (str(view.get("label") or slug).strip(), int(digits))
     # Without "All" this is not the whole row of links, and a status missing
     # from it could not be told from an empty one.
-    return Outcome(statuses=statuses) if seen_all else None
+    if every is None:
+        return None
+    covered = sum(n for _label, n in statuses.values()) >= every
+    return Outcome(statuses=statuses, complete=covered)
 
 
-def woo_total(statuses: dict, filters: dict) -> int:
-    """WooCommerce leaves a status with no orders out of the links."""
-    return sum(statuses.get(slug, ("", 0))[1] for slug in filters["statuses"])
+def woo_total(found: Outcome, filters: dict) -> int | None:
+    """WooCommerce leaves a status with no orders out of the links, so a missing
+    one is 0, but only when the links listed account for every order. None when
+    they don't."""
+    if not found.complete and any(s not in found.statuses for s in filters["statuses"]):
+        return None
+    return sum(found.statuses.get(slug, ("", 0))[1] for slug in filters["statuses"])
 
 
 def fingerprint(shop: dict, filters: dict) -> str:

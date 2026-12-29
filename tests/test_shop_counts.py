@@ -405,3 +405,32 @@ def test_shopifys_missing_page_goes_to_the_front_page_once(qtbot, pm, monkeypatc
     assert loaded == ["https://admin.shopify.com/"]
     window.release()
     window.close()
+
+
+@pytest.mark.parametrize(
+    ("filters", "answers", "error"),
+    [
+        ({"payment": "paid"}, [0, 0], None),  # nothing waits at all
+        ({"payment": "paid"}, [0, 300], shops.UNSURE),
+        ({"days": 0}, [0, 40, 40], None),  # every open order is shipped
+        ({"days": 0}, [0, 340, 40], shops.UNSURE),
+        ({"days": 0}, [300], None),  # not a 0: nothing to check
+    ],
+)
+def test_a_zero_is_shown_only_when_it_is_borne_out(qtbot, pm, monkeypatch, filters, answers, error):
+    asked, left = [], list(answers)
+
+    def load(reader, job):
+        asked.append(job.urls[0])
+        reader._page.setHtml(json.dumps({"count": left.pop(0)}), QUrl(job.urls[0]))
+
+    monkeypatch.setattr(shop_reader.ShopReader, "_load", load)
+    reader = shop_reader.ShopReader(timeout_ms=5000)
+    shop = shops.saved_shops({"shops": [SHOPIFY]})[0]
+    done = []
+    key = client_sites.profile_key("M", pm.load_client_config("M"))
+    reader.read(key, shop, {**FILTERS, **filters}, done.append)
+    qtbot.waitUntil(lambda: bool(done), timeout=15000)
+    assert len(asked) == len(answers) and len(done) == 1
+    assert done[0].error == error
+    assert done[0].count == (None if error else answers[0])

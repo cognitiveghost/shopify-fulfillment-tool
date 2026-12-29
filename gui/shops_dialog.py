@@ -305,10 +305,11 @@ class ShopForm(QWidget):
             for row in self.rows:
                 row.show_statuses(self.statuses, row.ticked())
             values = [
-                (c["name"] or _("(no name)"), shops.woo_total(found, c["filters"]))
+                (c["name"] or _("(no name)"), shops.woo_total(outcome, c["filters"]))
                 for c in shop["counts"]
                 if c["filters"]["statuses"]
             ]
+            values = [(name, "?" if n is None else n) for name, n in values]
             if not values:
                 values = [(label, n) for label, n in found.values()]
         self.result.setText(

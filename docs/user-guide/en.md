@@ -139,7 +139,7 @@ Today can show how many orders wait in each client's Shopify or WooCommerce shop
 4. Click **Test read**. If it says a sign-in is needed, click **Open and sign in**, sign in with your password (a Proton Pass passkey doesn't work in the app; a password or a Windows passkey may), and test again. For WooCommerce, the first good test read lists the shop's own statuses.
 5. Click **Save**.
 
-The card **Waiting in shops** then sits above the sessions on Today. Every PC sees the numbers, with the time and the PC that read them. **Read now** reads again; Today also reads numbers older than 30 minutes by itself. Only a PC signed in to a shop can read it. When a read fails, the card says **Couldn't read** and why, never a number; the last number read is shown with its time.
+The card **Waiting in shops** then sits above the sessions on Today. Every PC sees the numbers, with the time and the PC that read them. **Read now** reads again; Today also reads numbers older than 30 minutes by itself. Only a PC signed in to a shop can read it. For Shopify, a 0 is checked against a plainer count; with a payment or age filter, a 0 while other orders still wait shows as **Couldn't read**. When a read fails, the card says **Couldn't read** and why, never a number; the last number read is shown with its time.
 
 #### Test session: try other stock numbers
 

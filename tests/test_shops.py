@@ -60,9 +60,12 @@ def test_the_count_address_carries_every_filter():
     url = shops.count_url({"address": SHOPIFY}, FILTERS, NOW)
     assert url == (
         f"{SHOPIFY}/orders/count.json?status=open&fulfillment_status=unfulfilled"
-        "&financial_status=any&created_at_min=2026-11-29T12%3A00%3A00Z"
+        "&created_at_min=2026-11-29T12%3A00%3A00Z"
     )
-    assert "created_at_min" not in shops.count_url({"address": SHOPIFY}, {**FILTERS, "days": 0}, NOW)
+    plain = shops.count_url({"address": SHOPIFY}, {**FILTERS, "days": 0}, NOW)
+    assert plain.endswith("?status=open&fulfillment_status=unfulfilled")
+    paid = shops.count_url({"address": SHOPIFY}, {**FILTERS, "payment": "paid", "days": 0}, NOW)
+    assert paid.endswith("&financial_status=paid")
 
 
 def test_only_the_count_asked_for_is_a_number():
@@ -88,12 +91,13 @@ def _view(cls, count, label="x"):
 
 
 def test_woocommerce_status_links():
-    page = {"views": [_view("all", "(1,250)"), _view("wc-processing", "(1 204)", "Processing"),
+    page = {"views": [_view("all", "(1,245)"), _view("wc-processing", "(1 204)", "Processing"),
                       _view("wc-completed", "(41)", "Shipped")]}
-    found = shops.read_woocommerce(WOO, ORDERS, page).statuses
+    whole = shops.read_woocommerce(WOO, ORDERS, page)
+    found = whole.statuses
     assert found == {"wc-processing": ("Processing", 1204), "wc-completed": ("Shipped", 41)}
     # A status with no orders is left out of the links by WooCommerce.
-    assert shops.woo_total(found, {"statuses": ["wc-processing", "wc-on-hold"]}) == 1204
+    assert shops.woo_total(whole, {"statuses": ["wc-processing", "wc-on-hold"]}) == 1204
 
 
 def test_woocommerce_pages_that_give_no_number():
@@ -171,3 +175,21 @@ def test_the_web_engine_is_kept_off_the_network(monkeypatch):
     assert "--disable-features=Foo,MediaRouter,DialMediaRouteProvider" in flags
     assert "--no-sandbox" in flags
     assert sum(f.startswith("--disable-features") for f in flags) == 1
+
+
+def test_a_status_missing_from_part_of_the_links_is_not_a_zero():
+    page = {"views": [_view("all", "(12)"), _view("wc-completed", "(3)")]}
+    found = shops.read_woocommerce(WOO, ORDERS, page)
+    assert shops.woo_total(found, {"statuses": ["wc-processing"]}) is None
+    assert shops.woo_total(found, {"statuses": ["wc-completed"]}) == 3
+
+
+def test_what_bears_out_a_zero():
+    narrowed = shops.zero_checks({**FILTERS, "payment": "paid"})
+    assert narrowed == [{"fulfillment": "unfulfilled", "payment": "any", "days": 0}]
+    plain = {"fulfillment": "unfulfilled", "payment": "any", "days": 0}
+    assert [f["fulfillment"] for f in shops.zero_checks(plain)] == [None, "shipped"]
+    assert [f["fulfillment"] for f in shops.zero_checks({**plain, "fulfillment": "partial"})] == [
+        "unfulfilled", "unshipped"]
+    assert shops.zero_agrees([0]) and shops.zero_agrees([7, 7])
+    assert not shops.zero_agrees([4]) and not shops.zero_agrees([7, 5])

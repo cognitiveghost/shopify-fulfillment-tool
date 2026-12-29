@@ -1148,6 +1148,7 @@
   "The session wasn't opened: you picked another client.": "Сесията не е отворена: избрахте друг клиент.",
   "The sets weren't exported": "Комплектите не бяха експортирани",
   "The sets weren't imported": "Комплектите не бяха импортирани",
+  "The shop said 0, but a second check didn't agree.": "Магазинът отговори 0, но втората проверка не го потвърди.",
   "The shops weren't saved": "Магазините не са запазени",
   "The site asked “{question}” and got No. Use Open in normal browser to answer it.": "Сайтът попита „{question}“ и получи отговор „Не“. За да отговорите, използвайте „Отвори в обикновения браузър“.",
   "The status wasn't updated": "Статусът не беше обновен",

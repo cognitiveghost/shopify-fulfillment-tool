@@ -61,6 +61,8 @@ class _Job:
     filters: dict | None  # Shopify: the one count asked
     done: object  # called with a shops.Outcome
     urls: list = None
+    checks: list = None  # Shopify: URLs still to read to bear out a 0
+    confirmed: list = None  # what they answered
     loaded: bool = False
     status: int = 0  # the HTTP error the server answered with
 
@@ -139,6 +141,11 @@ class ShopReader(QObject):
             job.urls = [shops.count_url(job.shop, job.filters, datetime.now().astimezone())]
         else:
             job.urls = list(shops.orders_urls(job.shop))
+        self._open(job, profile)
+
+    def _open(self, job: _Job, profile) -> None:
+        """A fresh page for job.urls[0]: nothing of the page before can answer."""
+        job.loaded, job.status = False, 0
         self._page = site_browser.SitePage(profile, self, lambda _text: None)
         script = QWebEngineScript()
         script.setSourceCode(_NO_PASSKEYS)
@@ -146,7 +153,10 @@ class ShopReader(QObject):
         script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
         script.setRunsOnSubFrames(True)
         self._page.scripts().insert(script)
-        self._page.loadFinished.connect(lambda ok, j=job: self._on_loaded(j, ok))
+        page = self._page
+        self._page.loadFinished.connect(
+            lambda ok, j=job, p=page: p is self._page and self._on_loaded(j, ok)
+        )
         self._page.loadingChanged.connect(lambda info, j=job: self._on_loading(j, info))
         self._timeout.start()
         self._load(job)
@@ -172,7 +182,7 @@ class ShopReader(QObject):
         self._page.runJavaScript(script, 0, lambda result, j=job: self._on_text(j, result))
 
     def _on_text(self, job: _Job, result) -> None:
-        if job is not self._job:
+        if job is not self._job or self._page is None:
             return
         url = self._page.url().toString()
         if job.shop["type"] == "shopify":
@@ -184,10 +194,35 @@ class ShopReader(QObject):
                 page = {}
             outcome = shops.read_woocommerce(job.shop, url, page)
         if outcome is not None:
-            self._finish(job, outcome)
+            if job.shop["type"] == "shopify" and not outcome.error:
+                logger.info("Shop read: %s answered %s", job.urls[0], outcome.count)
+                self._on_count(job, outcome)
+            else:
+                self._finish(job, outcome)
         elif len(job.urls) > 1:
             # A shop on WooCommerce's older order screen refuses the new one.
             QTimer.singleShot(self._settle_ms, self, lambda j=job: self._fall_back(j))
+
+    def _on_count(self, job: _Job, outcome: shops.Outcome) -> None:
+        if job.checks is None:
+            if outcome.count:
+                self._finish(job, outcome)
+                return
+            now = datetime.now().astimezone()
+            job.checks = [shops.count_url(job.shop, f, now) for f in shops.zero_checks(job.filters)]
+            job.confirmed = []
+        else:
+            job.confirmed.append(outcome.count)
+        if job.checks:
+            job.urls = [job.checks.pop(0)]
+            old = self._page
+            old.deleteLater()  # this runs inside the old page's own callback
+            self._timeout.start()
+            self._open(job, old.profile())
+        elif shops.zero_agrees(job.confirmed):
+            self._finish(job, shops.Outcome(count=0))
+        else:
+            self._finish(job, shops.Outcome(error=shops.UNSURE))
 
     def _fall_back(self, job: _Job) -> None:
         if job is self._job and len(job.urls) > 1:

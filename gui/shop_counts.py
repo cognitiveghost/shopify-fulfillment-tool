@@ -25,6 +25,7 @@ REASONS = {
     shops.NO_PAGE: N_("The page didn't load."),
     shops.NO_COUNT: N_("The page didn't show a number."),
     shops.BUSY: N_("Another Fulfilment window on this PC has the sign-in."),
+    shops.UNSURE: N_("The shop said 0, but a second check didn't agree."),
 }
 
 
@@ -199,15 +200,14 @@ class ShopCounts(QObject):
         now = datetime.now().astimezone()
         entries = {}
         for filters, key in group:
-            if outcome.error:
-                self._failed[(client_id, key)] = (outcome.error, now)
+            error, value = outcome.error, outcome.count
+            if not error and outcome.statuses is not None:
+                value = shops.woo_total(outcome, filters)
+                error = shops.UNSURE if value is None else None
+            if error:
+                self._failed[(client_id, key)] = (error, now)
                 continue
             self._failed.pop((client_id, key), None)
-            value = (
-                outcome.count
-                if outcome.statuses is None
-                else shops.woo_total(outcome.statuses, filters)
-            )
             entries[key] = {"value": value, "at": now.isoformat(timespec="seconds"), "pc": platform.node()}
         if entries:
             client["saved"].update(entries)
