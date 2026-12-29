@@ -18,6 +18,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from .shipped_lines import shipped_mask
+
 ERROR = "error"
 WARNING = "warning"
 
@@ -155,8 +157,11 @@ def check_orders(
     if order is not None and sku_cols:
         sku = df[sku_cols[0]]
         lines = pd.DataFrame({"order": filled, "sku": sku})
-        keyed = filled.notna() & ~_blank(sku)
-        again = lines.duplicated(keep="first") & keyed
+        # A shipped line is left out of the run, so it repeats nothing.
+        keyed = filled.notna() & ~_blank(sku) & ~shipped_mask(df)
+        lines = lines[keyed]
+        again = pd.Series(False, index=df.index)
+        again.loc[lines.index] = lines.duplicated(keep="first")
         if again.any():
             findings.append(Finding(WARNING, DUPLICATE_LINES, int(again.sum()), _rows(again)))
 

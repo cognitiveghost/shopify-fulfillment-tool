@@ -5,7 +5,7 @@ import pytest
 
 from gui.orders_view import classify_columns, order_payload
 from gui.results_bridge import checks_view
-from shopify_tool import core
+from shopify_tool import core, preflight
 from shopify_tool.shipped_lines import split_shipped
 
 STATUS = "Lineitem fulfillment status"
@@ -173,3 +173,50 @@ def test_the_excel_report_has_its_own_sheet(tmp_path):
     assert ok, path
     sheet = openpyxl.load_workbook(path)["Already shipped"]
     assert [row[0] for row in sheet.iter_rows(values_only=True)] == ["Order", "#1", "#2"]
+
+
+def test_a_line_added_by_a_rule_is_not_marked_partly_sent():
+    rule = {
+        "name": "gift", "enabled": True, "level": "article",
+        "conditions": [{"field": "SKU", "operator": "equals", "value": "TEE"}],
+        "actions": [{"type": "ADD_PRODUCT", "sku": "CAP", "quantity": 1}],
+    }
+    df = run(orders(("#1", "TEE", 1, "partial")), rules=[rule]).final_df
+    assert dict(zip(df["SKU"], df["Part_Shipped"].astype(bool))) == {"TEE": True, "CAP": False}
+
+
+def test_shipped_lines_above_the_first_number_are_named():
+    frame = orders(("#1", "TEE", 1, "fulfilled"), ("#1", "CAP", 1, "pending"), ("#2", "MUG", 1, "pending"))
+    frame.loc[[0, 1], "Name"] = None
+    result = run(frame)
+    assert result.stats["self_check"]["shipped"]["orders"][0]["order"] == "(no order number)"
+    orphan = result.final_df[result.final_df["SKU"] == "CAP"].iloc[0]
+    assert orphan["Shipping_Method"] == "Speedy"
+
+
+def test_a_shipped_line_is_not_a_repeated_line_for_the_file_check():
+    frame = orders(("#1", "TEE", 1, "fulfilled"), ("#1", "TEE", 1, "pending"))
+    headers = list(frame.columns)
+    codes = [f.code for f in preflight.check_orders(frame, headers, MAPPINGS)]
+    assert preflight.DUPLICATE_LINES not in codes
+
+
+def test_a_rerun_from_stock_memory_does_not_give_shipped_units_back(tmp_path):
+    session = tmp_path / "session"
+    (session / "analysis").mkdir(parents=True)
+    config = {"column_mappings": {"orders": MAPPINGS, "stock": {}}}
+    core.write_memory_baseline(session, {"TEE": 10, "CAP": 10}, {})
+    baseline = core.baseline_stock_df(core.read_memory_baseline(session))
+    pending = orders(("#1", "TEE", 2, "pending"), ("#1", "CAP", 1, "pending"))
+    run(pending, stock=baseline).final_df.to_pickle(session / "analysis" / "current_state.pkl")
+
+    shipped = orders(("#1", "TEE", 2, "fulfilled"), ("#1", "CAP", 1, "pending"))
+    stock = core._draw_shipped_from_baseline(shipped, config, session)
+    result = run(shipped, stock=stock)
+    left = core.build_inventory_snapshot(result.final_df, stock)
+    assert left == {"TEE": 8, "CAP": 9}
+
+    # Saved, the run after that takes nothing more off.
+    core.write_memory_baseline(session, config["_memory_baseline_new"]["skus"], {})
+    result.final_df.to_pickle(session / "analysis" / "current_state.pkl")
+    assert core._draw_shipped_from_baseline(shipped, dict(config), session) is None

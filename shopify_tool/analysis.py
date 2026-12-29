@@ -8,7 +8,12 @@ import pandas as pd
 
 from shared.i18n import _
 from shopify_tool.csv_utils import normalize_sku, order_number_sort_key, order_text
-from shopify_tool.shipped_lines import PART_SHIPPED, SHIPPED_BEFORE, split_shipped
+from shopify_tool.shipped_lines import (
+    NO_ORDER_NUMBER,
+    PART_SHIPPED,
+    SHIPPED_BEFORE,
+    split_shipped,
+)
 from shopify_tool.stock_ledger import (
     FULFILLABLE,
     NOT_FULFILLABLE,
@@ -19,8 +24,6 @@ from shopify_tool.stock_ledger import (
     unlisted_skus,
     with_stock_left,
 )
-
-NO_ORDER_NUMBER = "(no order number)"
 
 logger = logging.getLogger(__name__)
 

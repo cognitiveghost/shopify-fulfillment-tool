@@ -1346,6 +1346,10 @@ class RuleEngine:
                     if "Is_Set_Component" in new_row:
                         new_row["Is_Set_Component"] = False
 
+                    # A new line is not one the export says went in part.
+                    if "Part_Shipped" in new_row:
+                        new_row["Part_Shipped"] = False
+
                     # Позначити як додано правилом
                     if "Internal_Tags" in new_row:
                         from shopify_tool.tag_manager import add_tag
