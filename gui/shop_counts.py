@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import platform
+import re
 import threading
 from datetime import datetime
 
@@ -332,7 +333,8 @@ class ShopCounts(QObject):
 
 def _title(client: str, shop: str) -> str:
     """The shop's name, with the client's before it when it doesn't say it."""
-    return shop if client.casefold() in shop.casefold() else f"{client} · {shop}"
+    said = re.search(rf"(?<!\w){re.escape(client.casefold())}(?!\w)", shop.casefold())
+    return shop if said else f"{client} · {shop}"
 
 
 def admin_address(shop: dict) -> str:

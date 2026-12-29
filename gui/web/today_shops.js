@@ -11,22 +11,25 @@ function shopCount(count) {
   return `<div class="shop-count"><span>${esc(count.name)}</span>${figure}</div>`;
 }
 
-// One line per reason, however many counts share it, then what each last read.
+// One reason shared by every failed count is said once, then what each last
+// read. Reasons that differ each go with their count.
 function shopFailures(row, offline) {
   const failed = row.counts.filter((count) => count.error);
   if (!failed.length) return "";
-  const why = [...new Set(failed.map((count) => count.error))]
-    .map((error) => `<span class="shop-why">${esc(error)}</span>`)
-    .join(" ");
   const named = row.counts.length > 1;
-  const last = failed
-    .filter((count) => named || count.last)
-    .map((count) => `<span class="shop-last">${esc(named ? `${count.name}. ${count.last}` : count.last)}</span>`)
+  const reasons = new Set(failed.map((count) => count.error));
+  const why = reasons.size === 1 ? `<span class="shop-why">${esc(failed[0].error)}</span>` : "";
+  const lines = failed
+    .map((count) => {
+      const last = named ? [count.name, count.last].filter(Boolean).join(". ") : count.last;
+      const own = why ? "" : `<span class="shop-why">${esc(count.error)}</span>`;
+      return (last ? `<span class="shop-last">${esc(last)}</span>` : "") + own;
+    })
     .join("");
   const signIn = row.sign_in
     ? `<button class="btn secondary compact" type="button" data-shop="${esc(row.key)}"${offline ? " disabled" : ""}>${esc(t("Sign in"))}</button>`
     : "";
-  return `<div class="shop-failed"><div>${why}${last}</div>${signIn}</div>`;
+  return `<div class="shop-failed"><div>${why}${lines}</div>${signIn}</div>`;
 }
 
 function renderShops(shops, offline) {

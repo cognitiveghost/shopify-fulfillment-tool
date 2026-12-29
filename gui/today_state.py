@@ -123,11 +123,11 @@ def _stands(entry: dict, status: str) -> tuple[str, int | None]:
     orders = packed_orders(entry)
     if orders and orders[1]:
         packed, of = orders
-        return _("{packed} of {total} orders packed", packed=packed, total=of), round(packed / of * 100)
+        return _("{packed} of {total} orders packed", packed=packed, total=of), packed * 100 // of
     packed, of = packing_completion(entry)
     if not of:
         return "", None
-    return _("{packed} of {total} packing lists packed", packed=packed, total=of), round(packed / of * 100)
+    return _("{packed} of {total} packing lists packed", packed=packed, total=of), packed * 100 // of
 
 
 def untracked_orders(entry: dict) -> list[str]:

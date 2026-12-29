@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication
 from test_results_bridge import _eval, _until_js
 
 from gui import shop_reader, site_browser
-from gui.shop_counts import ShopCounts
+from gui.shop_counts import ShopCounts, _title
 from gui.shops_dialog import ShopsWindow
 from gui.today_page import TodayPage
 from shopify_tool import client_sites, shops
@@ -623,3 +623,12 @@ def test_renaming_a_shop_keeps_a_count_this_version_cannot_read():
     config = {"shops": [{**SHOPIFY, "counts": [*SHOPIFY["counts"], newer]}]}
     saved = shops.with_shops(config, [{**SHOPIFY, "name": "Renamed"}])
     assert saved["shops"][0]["counts"][-1] == newer and len(saved["shops"]) == 1
+
+
+@pytest.mark.parametrize(("client", "shop", "title"), [
+    ("Alma Derm", "Alma Derm", "Alma Derm"),
+    ("Lida Green", "lida green BG", "lida green BG"),
+    ("M", "Main store", "M · Main store"),
+])
+def test_a_shop_title_says_the_client_unless_its_name_does(client, shop, title):
+    assert _title(client, shop) == title

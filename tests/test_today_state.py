@@ -167,3 +167,11 @@ def test_the_header_and_the_read_time_are_said_apart():
     state = make({"A": [session()]})
 
     assert (state["summary"], state["read_note"]) == ("1 open session, 1 need you", "updated 14:00")
+
+
+def test_only_a_finished_session_reads_100_percent():
+    entry = session(lists=1, done=0)
+    entry["statistics"]["packing_list_orders"] = {"list0": 400}
+    entry["packing_progress"] = {"list0": {"status": "in_progress", "completed_orders": [str(i) for i in range(399)]}}
+
+    assert make({"A": [entry]})["rows"][0]["pct"] == 99

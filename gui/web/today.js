@@ -37,7 +37,7 @@ function rowHtml(row, offline) {
   return `<div class="row">
     <span class="client">${esc(row.client)}${comment}</span>
     <span><span class="session">${esc(row.session)}</span><span class="sub">${esc(row.when)}</span></span>
-    <span>${esc(row.stands)}${bar}${untracked}</span>
+    <span><span class="stands">${esc(row.stands)}</span>${bar}${untracked}</span>
     <span class="steps">${close}${step}</span>
   </div>`;
 }
@@ -87,6 +87,7 @@ function render() {
   els.notes.innerHTML = (s.unreadable || []).map((line) => `<span>${esc(line)}</span>`).join("");
   els.older.innerHTML = older.map((line) => `<span>${esc(line)}</span>`).join("");
   els.finishedToggle.hidden = !finished.length;
+  els.finishedToggle.parentElement.hidden = !(finished.length || older.length);
   els.finishedCount.textContent = finished.length;
   els.finishedToggle.setAttribute("aria-expanded", String(page.finishedOpen));
   els.finishedRows.hidden = !(page.finishedOpen && finished.length);

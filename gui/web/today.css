@@ -88,11 +88,11 @@
   vertical-align: middle;
   width: 64px;
   height: 4px;
-  margin-left: 10px;
   overflow: hidden;
   border-radius: 2px;
   background: var(--border);
 }
+.stands { margin-right: 10px; }
 .fill { display: block; height: 100%; background: var(--text); }
 
 .badge-dot {
