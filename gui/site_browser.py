@@ -315,6 +315,7 @@ class SiteBrowserWindow(QWidget):
         self._popups: list[QDialog] = []
         self._site = client_sites.SITES[0][0]
         self._released = False
+        self.order_panel: QWidget | None = None  # gui/order_desk.py adds it
 
         self.setWindowTitle(_("Client sites — {client}", client=self.client_name))
         self.setMinimumSize(900, 600)
@@ -368,7 +369,10 @@ class SiteBrowserWindow(QWidget):
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.setWordWrap(True)
         self.stack.addWidget(self.empty_label)
-        layout.addWidget(self.stack, 1)
+        self.body = QHBoxLayout()
+        self.body.setSpacing(0)
+        self.body.addWidget(self.stack, 1)
+        layout.addLayout(self.body, 1)
 
         self.status = QLabel(self)
         self.status.setWordWrap(True)
@@ -385,22 +389,33 @@ class SiteBrowserWindow(QWidget):
     def current_view(self) -> QWebEngineView | None:
         return self._views.get(self._site)
 
+    def set_side_panel(self, panel: QWidget) -> None:
+        """The order panel, on the right of the page."""
+        self.order_panel = panel
+        self.body.addWidget(panel)
+
     def show_address(self, url: str) -> None:
         """A shop's admin page, to sign in to it (ADR 0026)."""
-        if not client_sites.is_valid_url(url):
+        if client_sites.is_valid_url(url):
+            self.open_url(url, url)
+
+    def open_url(self, key: str, url: str) -> None:
+        """`url` in the view called `key`: a site's own, or one kept for it."""
+        if self._released or not client_sites.is_valid_url(url):
             return
-        self._site = url
-        for button in self.site_buttons.values():
-            set_button_role(button, "secondary")
+        self._site = key
+        for name, button in self.site_buttons.items():
+            set_button_role(button, "primary" if name == key else "secondary")
         self.status.clear()
-        view = self._views.get(url)
+        view = self._views.get(key)
         if view is None:
-            view = self._make_view(url, url)
+            view = self._make_view(key, url)
         else:
             view.setProperty("recovered", False)
             view.load(QUrl(url))  # afresh, not wherever it was left
         self.stack.setCurrentWidget(view)
-        self.address.setText(view.url().toString() or url)
+        self.address.setText(url)
+        self.address.setCursorPosition(0)
         for button in (
             self.back_button,
             self.forward_button,
@@ -466,8 +481,11 @@ class SiteBrowserWindow(QWidget):
         address that Reload only asks for again. Go to its front page, once."""
         if info.status() == QWebEngineLoadingInfo.LoadStatus.LoadStartedStatus:
             return
-        if urlsplit(info.url().toString()).hostname not in _SHOPIFY_HOSTS:
+        address = urlsplit(info.url().toString())
+        if address.hostname not in _SHOPIFY_HOSTS:
             return
+        if "/orders" in address.path:
+            return  # an order that isn't there: say so, don't jump elsewhere
         missing = (
             info.errorDomain() == QWebEngineLoadingInfo.ErrorDomain.HttpStatusCodeDomain
             and info.errorCode() == 404
@@ -579,8 +597,10 @@ class SiteBrowserWindow(QWidget):
     def _show_again(self) -> None:
         if self._site in dict(client_sites.SITES):
             self.show_site(self._site)
-        else:
+        elif client_sites.is_valid_url(self._site):
             self.show_address(self._site)
+        else:  # an order's own view, gone with the sign-ins
+            self.show_site(client_sites.SITES[0][0])
 
     def sign_out(self) -> None:
         confirmed = ConfirmDialog.ask(
