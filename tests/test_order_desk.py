@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 from test_results_bridge import _eval, _until_js
 
 from gui import order_desk, site_browser
+from gui import order_panel as panel_widget
 from shopify_tool import client_sites, order_panel
 from shopify_tool.shipments import upsert_shipments
 
@@ -37,6 +38,7 @@ def env(qapp, qtbot, monkeypatch, tmp_path):
     from gui.main_window_pyside import MainWindow
 
     loaded = []
+    monkeypatch.setattr(panel_widget, "_ARM_S", 0)
     monkeypatch.setattr(client_sites, "DEFAULT_URLS", {"shopify": "https://shop.invalid/"})
     monkeypatch.setattr(site_browser, "storage_root", lambda: tmp_path / "local")
     real_open = site_browser.SiteBrowserWindow.open_url
@@ -221,3 +223,43 @@ def test_results_shows_the_button_the_parcel_and_the_tick(env, qtbot):
     _eval(qtbot, view, "document.querySelector('#row-menu .menu-item').click(); true")
     qtbot.waitUntil(lambda: len(asked) == 2)
     assert asked[1][0] == "#3"
+
+
+def test_a_second_quick_click_ticks_nothing(env, monkeypatch):
+    window, session, _loaded = env
+    panel = _open(window)
+    panel._shown_at = 0
+    monkeypatch.setattr(panel_widget, "_ARM_S", 60)
+    panel.check_button.click()
+    panel.check_button.click()
+    assert list(order_panel.read_checked(session)) == ["1"]
+
+
+def test_ticks_and_settings_that_cant_be_read_are_not_taken_for_none(env, monkeypatch):
+    window, session, _loaded = env
+    panel = _open(window)
+    panel.check_button.click()
+    (session / order_panel.CHECKED_FILE).write_text("{broken")
+    said = []
+    monkeypatch.setattr(order_desk, "show_error", lambda *a: said.append(a[2]))
+    monkeypatch.setattr(window.profile_manager, "load_client_config", lambda _c: None)
+    panel.previous_button.click()
+    assert panel.number_label.text() == "#1"
+    assert panel.check_button.text() == "Checked. Untick"  # as last read
+    assert "Couldn't read" in panel.note_label.text()
+    panel.check_button.click()
+    assert said == ["checked_orders.json in the session folder is damaged."]
+    window.order_desk._configs.clear()
+    _open(window)
+    assert "settings" in panel.note_label.text()
+
+
+def test_an_orders_file_that_cant_be_read_asks_nothing(env, monkeypatch):
+    window, session, loaded = env
+    window.profile_manager.modify_client_config("DESK", lambda c: {**c, "shops": SHOPS})
+    (session / "input" / "orders_export.csv").unlink()
+    monkeypatch.setattr(window.order_desk, "choose_shop", lambda shops: pytest.fail("asked"))
+    panel = _open(window)
+    assert "orders file" in panel.note_label.text()
+    assert loaded == []
+    assert not (session / order_panel.SHOPS_FILE).exists()

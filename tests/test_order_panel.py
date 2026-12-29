@@ -43,11 +43,16 @@ def test_a_woocommerce_export_numbered_by_its_order_id(tmp_path):
 
 @pytest.mark.parametrize("text", ["", "Other,Id\n1,2\n"])
 def test_a_file_without_order_numbers_gives_nothing(tmp_path, text):
-    assert order_panel.read_order_refs(_session(tmp_path, text), CONFIG) == {}
+    assert order_panel.read_order_refs(_session(tmp_path, text), CONFIG) is None
 
 
 def test_no_session_files_give_nothing(tmp_path):
-    assert order_panel.read_order_refs(tmp_path, CONFIG) == {}
+    assert order_panel.read_order_refs(tmp_path, CONFIG) is None
+
+
+def test_a_single_file_is_its_own_source(tmp_path):
+    session = _session(tmp_path, "Name,Id\n#1,5\n", "orders_export_2.csv")
+    assert order_panel.read_order_refs(session, CONFIG)["1"]["source"] == "orders_export_2.csv"
 
 
 @pytest.mark.parametrize(
@@ -94,7 +99,8 @@ def test_a_tick_holds_until_the_order_changes(tmp_path):
 def test_a_file_that_cant_be_read_is_not_written_over(tmp_path, content):
     path = tmp_path / order_panel.CHECKED_FILE
     path.write_text(content)
-    assert order_panel.read_checked(tmp_path) == {}
+    with pytest.raises(ValueError):
+        order_panel.read_checked(tmp_path)
     with pytest.raises(ValueError):
         order_panel.set_checked(tmp_path, "1", [], True)
     assert path.read_text() == content

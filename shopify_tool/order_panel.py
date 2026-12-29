@@ -36,12 +36,13 @@ logger = logging.getLogger(__name__)
 # --- the orders file -----------------------------------------------------
 
 
-def read_order_refs(session_path, config: dict | None) -> dict[str, dict]:
+def read_order_refs(session_path, config: dict | None) -> dict[str, dict] | None:
     """{order key: {"shopify": id, "woocommerce": id, "source": file name}}.
 
     From the session's orders file. An id that isn't all digits (Excel turns a
     long one into 6.0041E+12) is left out, so the order is searched for instead.
-    Empty when the file is gone or can't be read.
+    "source" is the merged file's own name, else the stored input's.
+    None when the file is gone or can't be read.
     """
     mappings = (config or {}).get("column_mappings", {}).get("orders", {})
     number_names = {csv for csv, name in mappings.items() if name == "Order_Number"} or {"Name"}
@@ -49,7 +50,7 @@ def read_order_refs(session_path, config: dict | None) -> dict[str, dict]:
     try:
         path = session_input_path(session_path, "orders")
         if path is None:
-            return {}
+            return None
         frame = pd.read_csv(
             path,
             sep=resolve_delimiter(str(path), setting, "orders"),
@@ -59,12 +60,12 @@ def read_order_refs(session_path, config: dict | None) -> dict[str, dict]:
         )
     except Exception:
         logger.warning("Could not read the orders file of %s", session_path, exc_info=True)
-        return {}
+        return None
 
     by_lower = {str(c).strip().lower(): c for c in frame.columns}
     number_column = next((c for c in frame.columns if c in number_names), None)
     if number_column is None:
-        return {}
+        return None
     ids = {kind: by_lower.get(name) for kind, name in ID_COLUMNS.items()}
     source = by_lower.get(SOURCE_COLUMN)
 
@@ -82,8 +83,9 @@ def read_order_refs(session_path, config: dict | None) -> dict[str, dict]:
             value = order_text(row[column]) if column else ""
             if not ref[kind] and value.isascii() and value.isdigit():
                 ref[kind] = value
-        if source and not ref["source"]:
-            ref["source"] = str(row[source]).strip()
+        if not ref["source"]:
+            # One file, no column: its stored name, so a later file asks again.
+            ref["source"] = (str(row[source]).strip() if source else "") or path.name
     return refs
 
 
@@ -188,8 +190,11 @@ def fingerprint(lines) -> str:
 
 
 def read_checked(session_path) -> dict:
-    """{order key: {"at", "pc", "lines"}}; {} when there is none or it is unreadable."""
-    return _read_quietly(Path(session_path) / CHECKED_FILE)
+    """{order key: {"at", "pc", "lines"}}; {} when there is none.
+
+    Raises OSError or ValueError, so "unreadable" is never taken for "none".
+    """
+    return _read(Path(session_path) / CHECKED_FILE)
 
 
 def is_checked(saved: dict, number: str, lines) -> bool:
@@ -198,8 +203,8 @@ def is_checked(saved: dict, number: str, lines) -> bool:
     return isinstance(entry, dict) and entry.get("lines") == fingerprint(lines)
 
 
-def set_checked(session_path, number: str, lines, on: bool) -> None:
-    """Tick or untick one order. Raises OSError, ValueError or FileLockError."""
+def set_checked(session_path, number: str, lines, on: bool) -> dict:
+    """Tick or untick one order; return the ticks as written. Raises OSError, ValueError or FileLockError."""
     with _editing(Path(session_path) / CHECKED_FILE) as data:
         if on:
             data[order_key(number)] = {
@@ -209,6 +214,7 @@ def set_checked(session_path, number: str, lines, on: bool) -> None:
             }
         else:
             data.pop(order_key(number), None)
+    return data
 
 
 def read_shop_choices(session_path) -> dict:

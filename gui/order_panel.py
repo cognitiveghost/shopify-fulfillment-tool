@@ -4,6 +4,8 @@ App UI, not part of the page: it only draws what it is given and says what was
 pressed (gui/order_desk.py answers). Nothing here reads a site.
 """
 
+import time
+
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
@@ -25,6 +27,8 @@ from shared.theme import StatusChip, current_tokens, font_css, on_theme_changed
 PANEL_PX = 340
 _RAIL_PX = 32
 _STEP_PX = 40
+# A click this soon after another order appears was meant for the one before.
+_ARM_S = 0.4
 
 
 def _label(text: str, parent=None, name: str = "") -> QLabel:
@@ -71,6 +75,7 @@ class OrderPanel(QFrame):
         self.setObjectName("orderPanel")
         self._data: dict = {}
         self._folded = False
+        self._shown_at = 0.0
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(1, 0, 0, 0)
@@ -184,6 +189,9 @@ class OrderPanel(QFrame):
         self._copy("\n".join(f"{sku}\t{qty}" for sku, _name, qty in self._data.get("lines", [])))
 
     def _on_check(self) -> None:
+        # Clicks queue while a slow share is read: never tick an order unseen.
+        if time.monotonic() - self._shown_at < _ARM_S:
+            return
         if self._data.get("checked"):
             self.untickRequested.emit()
         else:
@@ -191,6 +199,9 @@ class OrderPanel(QFrame):
 
     def show_order(self, data: dict) -> None:
         """`data` is gui/order_desk.py's payload of one order."""
+        before = (self._data.get("number"), self._data.get("checked"))
+        if before != (data.get("number"), data.get("checked")):
+            self._shown_at = time.monotonic()
         self._data = data
         tokens = current_tokens()
         self.number_label.setText(str(data["number"]))

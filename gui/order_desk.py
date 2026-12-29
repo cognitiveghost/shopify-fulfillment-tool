@@ -4,8 +4,10 @@ It reads the session's ticks, tracking numbers and orders file, opens the client
 sites window at an order, and walks the list Results showed when it was opened.
 """
 
+import csv
 import logging
 from datetime import UTC, datetime
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer
 from PySide6.QtGui import QCursor
@@ -15,8 +17,9 @@ from gui.components.error_banner import show_error
 from shared import i18n
 from shared.file_lock import FileLockError
 from shared.i18n import _, _n
-from shopify_tool import order_panel, shops
-from shopify_tool.shipments import order_key, tracking_by_order
+from shopify_tool import order_panel, shipments, shops
+from shopify_tool.session_manager import session_input_path
+from shopify_tool.shipments import order_key
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +36,12 @@ class OrderDesk(QObject):
         self._index = 0
         self._note = ""
         self._picked: dict[str, str] = {}  # source file -> shop, if it couldn't be saved
+        # What was last read, for when the share drops or a file is busy.
+        self._ticks: dict[str, dict] = {}  # session -> ticks
+        self._parcels: dict[str, tuple] = {}  # session -> (file stamp, parcels)
+        self._refs_read: tuple = (None, None)  # (file stamp, refs)
+        self._configs: dict[str, dict] = {}  # client -> config
+        self._stale = False
 
     # --- the marks Results shows -----------------------------------------
 
@@ -45,8 +54,7 @@ class OrderDesk(QObject):
     def stamp(self, orders: list) -> None:
         """Write `_open`, `_checked` and `_tracking` onto each Results entry."""
         session = self._session_open()
-        saved = order_panel.read_checked(session) if session else {}
-        parcels = tracking_by_order(session) if session else {}
+        saved, parcels = self._read_marks(session) if session else ({}, {})
         language = i18n.language()
         for entry in orders:
             number = str(entry.get("Order_Number", ""))
@@ -56,6 +64,23 @@ class OrderDesk(QObject):
                 {**p, "url": order_panel.tracking_url(p["courier"], p["tracking"], language)}
                 for p in parcels.get(order_key(number), [])
             ]
+
+    def _read_marks(self, session: str) -> tuple[dict, dict]:
+        """The ticks and parcels, or what was read before when they can't be."""
+        self._stale = False
+        try:
+            self._ticks[session] = order_panel.read_checked(session)
+        except (OSError, ValueError):
+            logger.warning("Could not read the ticks of %s", session, exc_info=True)
+            self._stale = True
+        try:
+            stamp = _file_stamp(Path(session) / shipments.FILE_NAME)
+            if stamp is None or self._parcels.get(session, (None,))[0] != stamp:
+                self._parcels[session] = (stamp, shipments.tracking_by_order(session))
+        except (OSError, ValueError, csv.Error):
+            logger.warning("Could not read the parcels of %s", session, exc_info=True)
+            self._stale = True
+        return self._ticks.get(session, {}), self._parcels.get(session, (None, {}))[1]
 
     # --- opening ---------------------------------------------------------
 
@@ -92,18 +117,28 @@ class OrderDesk(QObject):
     def _still_open(self) -> bool:
         return bool(self._walk) and self._session == self._session_open()
 
-    def _config(self) -> dict:
-        # Read again: another PC may have saved a shop since this one loaded it.
+    def _config(self) -> dict | None:
+        """The client's config, read again (another PC may have saved a shop),
+        else the last one read; None when it never could be."""
         client = self.mw.current_client_id
-        return (
-            self.mw.profile_manager.load_client_config(client)
-            or self.mw.active_profile_config
-            or {}
-        )
+        config = self.mw.profile_manager.load_client_config(client)
+        if config:
+            self._configs[client] = config
+        return self._configs.get(client)
 
-    def _refs(self, number: str) -> dict:
+    def _refs(self, number: str) -> dict | None:
+        """`number`'s ids and source file; None when the orders file can't be read."""
         config = self.mw.active_profile_config or {}
-        return order_panel.read_order_refs(self._session, config).get(order_key(number), {})
+        try:
+            path = session_input_path(self._session, "orders")
+            stamp = _file_stamp(path) if path else None
+        except OSError:
+            stamp = None
+        if stamp is None or self._refs_read[0] != stamp:
+            refs = order_panel.read_order_refs(self._session, config)
+            self._refs_read = (stamp if refs is not None else None, refs)
+        refs = self._refs_read[1]
+        return None if refs is None else refs.get(order_key(number), {})
 
     def _shop(self, shop_list: list, source: str, ask: bool) -> dict | None:
         """The shop an order of `source` file is from. Ids can exist in several
@@ -111,12 +146,12 @@ class OrderDesk(QObject):
         if len(shop_list) == 1:
             return shop_list[0]
         by_address = {s["address"]: s for s in shop_list}
-        saved = order_panel.read_shop_choices(self._session).get(source)
+        saved = order_panel.read_shop_choices(self._session).get(source) if source else None
         found = by_address.get(saved) or by_address.get(self._picked.get(source))
         if found is not None or not ask or not shop_list:
             return found
         picked = self.choose_shop(shop_list)
-        if picked is not None and self._still_open():
+        if picked is not None and source and self._still_open():
             self._remember(source, picked["address"])
         return picked
 
@@ -159,24 +194,32 @@ class OrderDesk(QObject):
     def _show(self, ask: bool, page: bool = True) -> None:
         """Draw the current order; with `page`, also open it in its shop."""
         number = self._current()
-        shop_list = shops.saved_shops(self._config())
+        config = self._config()
+        shop_list = shops.saved_shops(config)
         ref = self._refs(number)
-        shop = self._shop(shop_list, ref.get("source", ""), ask)
+        # With the file unread its shop is unknown: don't ask, don't guess.
+        shop = None if ref is None and len(shop_list) > 1 else self._shop(
+            shop_list, (ref or {}).get("source", ""), ask
+        )
         if not self._still_open():  # the menu lets anything happen meanwhile
             return
         window = self._window()
         if window is None:
             return
         url, exact = order_panel.order_url(shop, number, ref) if shop else ("", False)
-        if not shop_list:
+        if config is None:
+            self._note = _("Couldn't read the client's settings. Check the server connection.")
+        elif not shop_list:
             self._note = _("No shop is set up for this client. Add it in ⋯ → Shops….")
+        elif ref is None:
+            self._note = _("Couldn't read the session's orders file.")
         elif shop is None:
             self._note = _("Choose the shop to open this order.")
         elif not exact:
             self._note = _("The orders file has no Id for this order: this is the shop's search.")
         else:
             self._note = ""
-        self._draw(shop, len(shop_list) > 1)
+        self._draw(shop, len(shop_list) > 1 and ref is not None)
         if page and url:
             window.open_url("shopify" if shop["type"] == "shopify" else "woo", url)
 
@@ -194,7 +237,7 @@ class OrderDesk(QObject):
                 "meta": " · ".join(m for m in meta if m),
                 "shop": (shop["name"] if shop else _("Choose the shop…")) if several else "",
                 "several_shops": several,
-                "note": self._note if order else _("This order is no longer in the session."),
+                "note": self._note_for(order),
                 "lines": [
                     (str(line.get("SKU") or ""), str(line.get("Product_Name") or ""), _qty(line.get("Quantity")))
                     for line in lines
@@ -211,6 +254,12 @@ class OrderDesk(QObject):
             }
         )
         self.panel.check_button.setEnabled(bool(order))
+
+    def _note_for(self, order: dict) -> str:
+        if not order:
+            return _("This order is no longer in the session.")
+        stale = _("Couldn't read the ticks or tracking just now.") if self._stale else ""
+        return " ".join(n for n in (self._note, stale) if n)
 
     def _redraw(self) -> None:
         self._draw(self._shop_shown, self._several)
@@ -235,13 +284,17 @@ class OrderDesk(QObject):
         if order is None:
             return False
         try:
-            order_panel.set_checked(self._session, number, order.get("lines"), on)
-        except _WRITE_ERRORS:
+            self._ticks[self._session] = order_panel.set_checked(
+                self._session, number, order.get("lines"), on
+            )
+        except _WRITE_ERRORS as e:
             logger.exception("Saving the tick of %s in %s", number, self._session)
             show_error(
                 self.panel,
                 _("The tick wasn't saved"),
-                _("Check the server connection and try again."),
+                _("{file} in the session folder is damaged.", file=order_panel.CHECKED_FILE)
+                if isinstance(e, ValueError)
+                else _("Check the server connection and try again."),
             )
             return False
         self.mw.results_bridge.restamp()
@@ -278,9 +331,9 @@ class OrderDesk(QObject):
         if not self._still_open():
             return
         shop_list = shops.saved_shops(self._config())
-        source = self._refs(self._current()).get("source", "")
+        source = (self._refs(self._current()) or {}).get("source", "")
         picked = self.choose_shop(shop_list)
-        if picked is None or not self._still_open():
+        if picked is None or not source or not self._still_open():
             return
         self._remember(source, picked["address"])
         self._show(ask=False)
@@ -309,6 +362,15 @@ class OrderDesk(QObject):
         self._walk = []
         self._session = None
         self._picked = {}
+
+
+def _file_stamp(path: Path) -> tuple | None:
+    """(path, mtime, size), or None when there is no file."""
+    try:
+        st = path.stat()
+    except FileNotFoundError:
+        return None
+    return (str(path), st.st_mtime_ns, st.st_size)
 
 
 def _qty(value) -> str:
