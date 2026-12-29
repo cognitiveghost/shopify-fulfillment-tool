@@ -342,3 +342,25 @@ def test_close_is_off_in_a_test_and_for_a_session_not_analysed(win):
     win.today_page.session_manager.read_only = False
 
     assert _info(win, "A")["status"] == "active"
+
+
+def test_a_second_press_on_close_keeps_the_undo(win):
+    row = _analyse(win, "A")
+    said = []
+    win.today_page.bridge.toastRaised.connect(lambda text, undoable: said.append(undoable))
+
+    win.today_page.bridge.closeSession(row["key"])
+    win.today_page.bridge.closeSession(row["key"])
+
+    assert said == [True]
+
+
+def test_an_unreadable_session_is_not_blamed_on_another_pc(win, monkeypatch):
+    row = _analyse(win, "A")
+    errors = []
+    monkeypatch.setattr("gui.today_page.show_error", lambda _host, title, _text: errors.append(title))
+    monkeypatch.setattr(win.today_page.session_manager, "get_session_info", lambda _path: None)
+
+    win.today_page.bridge.closeSession(row["key"])
+
+    assert errors == ["The status wasn't updated"]

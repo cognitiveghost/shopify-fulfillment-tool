@@ -290,11 +290,18 @@ class TodayPage(QWidget):
             return
         client_id, entry = found
         path = entry["session_path"]
+        # A second press that waited behind a slow write: the row is done.
+        if display_status(entry, datetime.now().astimezone()) not in CLOSABLE:
+            return
         try:
             # The row is as old as the last read: another PC may have started
             # packing it, or closed it, since.
-            stored = self.session_manager.get_session_info(path) or {}
-            if display_status(stored, datetime.now().astimezone()) not in CLOSABLE:
+            stored = self.session_manager.get_session_info(path)
+            if not stored:
+                raise OSError(f"session_info.json couldn't be read: {path}")
+            current = {**stored, "session_path": path}
+            _read_tracking([current])
+            if display_status(current, datetime.now().astimezone()) not in CLOSABLE:
                 self.bridge.raise_toast(
                     _("{session} changed on another PC, so it was not closed.", session=entry["session_name"])
                 )
@@ -339,7 +346,8 @@ class TodayPage(QWidget):
         self._push()
         self.statusChanged.emit()
         # A read already under way may hold what was there before the write.
-        if self._thread is not None and self._thread.is_alive():
+        # _reading, not the thread: a finished thread's signals may still be queued.
+        if self._reading is not None:
             self._read_again()
 
     def _read_again(self) -> None:
