@@ -16,3 +16,7 @@ A stored stage was rejected: two apps on several PCs would have to keep it true,
 would not.
 
 Cost: a session a person marked Completed before `status_manually_set` existed reads as open again.
+
+**Amended 2026-12-29:** a closed session is Incomplete only when packing was started and not finished. One that
+never reached Packing Tool shows Closed. Today's rows offer Close on Packed and Analysed sessions. Older installs
+still show a closed, never-packed session as Incomplete.

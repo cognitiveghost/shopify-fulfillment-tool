@@ -291,3 +291,54 @@ def test_a_share_that_drops_while_listing_clients_keeps_the_rows(win, monkeypatc
 
     state = win.today_page.bridge.state
     assert state["offline"] and len(state["rows"]) == 2
+
+
+def _analyse(win, client):
+    win.today_page.session_manager.update_session_info(win.paths[client], {"analysis_completed": True})
+    win.today_page.refresh()
+    return next(r for r in _rows(win) if r["key"].startswith(client + "/"))
+
+
+def _info(win, client):
+    return win.today_page.session_manager.get_session_info(win.paths[client])
+
+
+def test_close_takes_the_row_off_and_undo_puts_it_back(win, qtbot):
+    row = _analyse(win, "A")
+    before = _info(win, "A")
+    view = win.today_page.view
+    _until_js(qtbot, view, "document.querySelector('button[data-close]') !== null")
+
+    _eval(qtbot, view, "document.querySelector('button[data-close]').click()")
+    qtbot.waitUntil(lambda: row["key"] not in [r["key"] for r in _rows(win)])
+
+    assert _info(win, "A")["status"] == "completed"
+    assert _info(win, "A")["status_manually_set"] is True
+    assert [f["label"] for f in win.today_page.bridge.state["finished"]] == ["Closed"]
+
+    _until_js(qtbot, view, "!document.getElementById('toast-undo').hidden")
+    _eval(qtbot, view, "document.getElementById('toast-undo').click()")
+    qtbot.waitUntil(lambda: row["key"] in [r["key"] for r in _rows(win)])
+
+    assert _info(win, "A")["status"] == before["status"]
+    assert "status_manually_set" not in _info(win, "A")
+
+
+def test_close_refuses_a_session_another_pc_changed(win):
+    row = _analyse(win, "A")
+    win.today_page.session_manager.update_session_status(win.paths["A"], "abandoned", manual=True)
+
+    win.today_page.bridge.closeSession(row["key"])
+
+    assert _info(win, "A")["status"] == "abandoned"
+
+
+def test_close_is_off_in_a_test_and_for_a_session_not_analysed(win):
+    assert [r["closable"] for r in _rows(win)] == [False, False]
+    row = _analyse(win, "A")
+    win.today_page.session_manager.read_only = True
+
+    win.today_page.bridge.closeSession(row["key"])
+    win.today_page.session_manager.read_only = False
+
+    assert _info(win, "A")["status"] == "active"

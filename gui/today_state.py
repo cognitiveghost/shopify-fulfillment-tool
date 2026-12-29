@@ -36,6 +36,11 @@ _ACTIONS = {
 }
 
 
+# The stages a person can finish from the page: packed with no tracking to come,
+# or analysed and never going to Packing Tool.
+CLOSABLE = ("packed", "analysed")
+
+
 def row_key(client_id: str, session_name: str) -> str:
     """How the page names a row. Two clients can hold the same session name."""
     return f"{client_id}/{session_name}"
@@ -188,6 +193,7 @@ def _sessions(clients: dict, names: dict, now: datetime) -> tuple[list, list, li
                 "pct": pct,
                 "when": clock_text(active, now) if active else "",
                 "action": action,
+                "closable": status in CLOSABLE,
                 "action_label": _(words) if words else "",
                 "idle": "" if action else _("Nothing, being packed"),
             }))
