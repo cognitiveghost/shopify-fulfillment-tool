@@ -1,41 +1,50 @@
-// The "Shops" card on Today. Python words everything
+// The "Shops" side card on Today. Python words everything
 // (gui/shop_counts.py) and sends it as bridge.state.shops; this only draws it.
 // Loaded before today.js, which calls renderShops and bindShops and owns esc().
 "use strict";
 
-function shopCell(cell) {
-  if (cell.none) return '<td class="muted">–</td>';
-  if (cell.reading) return `<td class="muted">${esc(cell.reading)}</td>`;
-  if (cell.error) {
-    const last = cell.last ? ` ${esc(cell.last)}` : "";
-    return `<td><span class="badge danger">${esc(t("Couldn't read"))}</span><span class="shops-why">${esc(cell.error)}${last}</span></td>`;
-  }
-  const when = cell.when ? `<span class="shops-why">${esc(cell.when)}</span>` : "";
-  return `<td><span class="shops-n">${esc(cell.value)}</span>${when}</td>`;
+function shopCount(count) {
+  if (count.error) return "";
+  const figure = count.reading
+    ? `<span class="muted">${esc(count.reading)}</span>`
+    : `<span><span class="shops-n">${esc(count.value)}</span>${count.when ? `<span class="shop-when">${esc(count.when)}</span>` : ""}</span>`;
+  return `<div class="shop-count"><span>${esc(count.name)}</span>${figure}</div>`;
+}
+
+// One line per reason, however many counts share it, then what each last read.
+function shopFailures(row, offline) {
+  const failed = row.counts.filter((count) => count.error);
+  if (!failed.length) return "";
+  const why = [...new Set(failed.map((count) => count.error))]
+    .map((error) => `<span class="shop-why">${esc(error)}</span>`)
+    .join(" ");
+  const named = row.counts.length > 1;
+  const last = failed
+    .filter((count) => named || count.last)
+    .map((count) => `<span class="shop-last">${esc(named ? `${count.name}. ${count.last}` : count.last)}</span>`)
+    .join("");
+  const signIn = row.sign_in
+    ? `<button class="btn secondary compact" type="button" data-shop="${esc(row.key)}"${offline ? " disabled" : ""}>${esc(t("Sign in"))}</button>`
+    : "";
+  return `<div class="shop-failed"><div>${why}${last}</div>${signIn}</div>`;
 }
 
 function renderShops(shops, offline) {
   const card = document.getElementById("shops");
   const rows = (shops && shops.rows) || [];
   card.hidden = !rows.length;
+  card.parentElement.classList.toggle("with-shops", rows.length > 0);
   if (!rows.length) return;
   document.getElementById("shops-header").textContent = shops.header || "";
+  document.getElementById("shops-header").hidden = !shops.header;
   const read = document.getElementById("shops-read");
   read.disabled = Boolean(offline || shops.busy);
-  const head = shops.columns.map((name) => `<th>${esc(name)}</th>`).join("");
-  let client = null;
-  const body = rows
-    .map((row) => {
-      const first = row.client !== client;
-      client = row.client;
-      const signIn = row.sign_in
-        ? `<button class="btn secondary" type="button" data-shop="${esc(row.key)}"${offline ? " disabled" : ""}>${esc(t("Open and sign in"))}</button>`
-        : "";
-      return `<tr><td class="client">${first ? esc(row.client) : ""}</td><td>${esc(row.shop)}</td>${row.cells.map(shopCell).join("")}<td class="shops-step">${signIn}</td></tr>`;
-    })
+  const list = document.getElementById("shops-table");
+  const scroll = list.scrollTop;
+  list.innerHTML = rows
+    .map((row) => `<div class="shop"><div class="shop-name">${esc(row.title)}</div>${row.counts.map(shopCount).join("")}${shopFailures(row, offline)}</div>`)
     .join("");
-  document.getElementById("shops-table").innerHTML =
-    `<thead><tr><th>${esc(t("Client"))}</th><th>${esc(t("Shop"))}</th>${head}<th></th></tr></thead><tbody>${body}</tbody>`;
+  list.scrollTop = scroll;
 }
 
 function bindShops(bridge) {

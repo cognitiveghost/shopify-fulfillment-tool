@@ -262,12 +262,8 @@ class ShopCounts(QObject):
         return None
 
     def view(self, now: datetime) -> dict:
-        """The card's map for the page; {} when no client has a shop."""
-        columns: list[str] = []
-        for client in self._clients.values():
-            for shop in client["shops"]:
-                columns += [c["name"] for c in shop["counts"] if c["name"] not in columns]
-        if not columns:
+        """The card's map for the page; {} when no shop has a count."""
+        if not any(s["counts"] for c in self._clients.values() for s in c["shops"]):
             return {}
 
         asked = [
@@ -296,25 +292,23 @@ class ShopCounts(QObject):
             for i, shop in enumerate(client["shops"]):
                 if not shop["counts"]:
                     continue
-                by_name = {c["name"]: c["filters"] for c in shop["counts"]}
-                cells = [self._cell(client_id, shop, by_name.get(name), now) for name in columns]
+                counts = [
+                    {"name": c["name"], **self._cell(client_id, shop, c["filters"], now)}
+                    for c in shop["counts"]
+                ]
                 rows.append({
                     "key": f"{client_id}/{i}",
-                    "client": client["name"],
-                    "shop": shop["name"],
-                    "cells": cells,
-                    "sign_in": any(c.get("sign_in") for c in cells),
+                    "title": _title(client["name"], shop["name"]),
+                    "counts": counts,
+                    "sign_in": any(c.get("sign_in") for c in counts),
                 })
         return {
             "header": header,
             "busy": bool(self._pending),
-            "columns": columns,
             "rows": rows,
         }
 
-    def _cell(self, client_id: str, shop: dict, filters: dict | None, now: datetime) -> dict:
-        if filters is None:
-            return {"none": True}
+    def _cell(self, client_id: str, shop: dict, filters: dict, now: datetime) -> dict:
         key = shops.fingerprint(shop, filters)
         entry = self._saved(client_id, key, filters, now)
         failed = self._failed.get((client_id, key))
@@ -334,6 +328,11 @@ class ShopCounts(QObject):
         # A number that isn't fresh says its own time.
         old = now - at >= shops.STALE_AFTER
         return {"value": entry["value"], "when": clock_text(at, now) if old else ""}
+
+
+def _title(client: str, shop: str) -> str:
+    """The shop's name, with the client's before it when it doesn't say it."""
+    return shop if client.casefold() in shop.casefold() else f"{client} · {shop}"
 
 
 def admin_address(shop: dict) -> str:

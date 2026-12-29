@@ -89,15 +89,20 @@ def _read(qtbot, counts):
 
 
 def _cells(view):
-    return {row["shop"]: row["cells"] for row in view["rows"]}
+    """Each shop's counts, without their names."""
+    return {
+        row["title"].split(" · ")[-1]: [{k: v for k, v in c.items() if k != "name"} for c in row["counts"]]
+        for row in view["rows"]
+    }
 
 
 def test_read_now_reads_and_saves_for_every_pc(qtbot, pm):
     view = _read(qtbot, _counts(pm))
-    assert view["columns"] == ["To ship", "Part"]
+    assert [[c["name"] for c in row["counts"]] for row in view["rows"]] == [["To ship", "Part"], ["To ship"]]
+    assert [row["title"] for row in view["rows"]] == ["M Cosmetics · Main store", "M Cosmetics · herbs.invalid"]
     cells = _cells(view)
     assert [c["value"] for c in cells["Main store"]] == [14, 2]
-    assert cells["herbs.invalid"] == [{"value": 9, "when": ""}, {"none": True}]
+    assert cells["herbs.invalid"] == [{"value": 9, "when": ""}]
     assert view["header"].startswith("read today")
     assert sorted(v["value"] for v in shops.load_counts(_client_dir(pm), datetime.now().astimezone()).values()) == [2, 9, 14]
 
@@ -548,9 +553,9 @@ def test_yesterdays_today_only_number_is_not_todays(qtbot, pm, fake_web):
     counts = _counts(pm)
     counts.reload()
     view = counts.view(datetime.now().astimezone())
-    assert view["rows"][0]["cells"][0] == {"reading": "Not read yet"}
+    assert view["rows"][0]["counts"][0]["reading"] == "Not read yet"
     assert view["header"] == ""
-    assert _read(qtbot, counts)["rows"][0]["cells"][0]["value"] == 14
+    assert _read(qtbot, counts)["rows"][0]["counts"][0]["value"] == 14
 
 
 def _page(qtbot, window):
@@ -610,7 +615,7 @@ def test_a_read_that_ends_after_midnight_is_still_yesterdays(qtbot, pm):
     asked = datetime.now().astimezone() - timedelta(days=1)
     counts._on_read(counts._base, "M", [(shop["counts"][0]["filters"], key)],
                     shops.Outcome(count=41, asked=asked))
-    assert counts.view(datetime.now().astimezone())["rows"][0]["cells"][0] == {"reading": "Not read yet"}
+    assert counts.view(datetime.now().astimezone())["rows"][0]["counts"][0]["reading"] == "Not read yet"
 
 
 def test_renaming_a_shop_keeps_a_count_this_version_cannot_read():
