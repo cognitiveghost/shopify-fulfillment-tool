@@ -1,4 +1,4 @@
-/* The "Waiting in shops" card. Layout only: every colour is a theme token. */
+/* The "Shops" card. Layout only: every colour is a theme token. */
 
 .shops { overflow: hidden; }
 .shops-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
