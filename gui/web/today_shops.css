@@ -1,0 +1,23 @@
+/* The "Waiting in shops" card. Layout only: every colour is a theme token. */
+
+.shops { overflow: hidden; }
+.shops-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; }
+.shops-bar h2 { margin: 0; font-size: var(--type-body-size); font-weight: 700; }
+/* About six rows, then it scrolls, so the sessions stay in sight. */
+.shops-scroll { max-height: 240px; overflow: auto; }
+.shops table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.shops th {
+  position: sticky;
+  top: 0;
+  padding: 6px 12px;
+  background: var(--surface-raised);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--type-caption-size);
+  color: var(--text-secondary);
+  text-align: left;
+}
+.shops td { padding: 6px 12px; border-top: 1px solid var(--border-subtle); vertical-align: top; overflow-wrap: anywhere; }
+.shops .muted { color: var(--text-secondary); }
+.shops-n { font-size: var(--type-heading-size); font-weight: 700; }
+.shops-why { display: block; font-size: var(--type-caption-size); color: var(--text-secondary); }
+.shops-step { text-align: right; white-space: nowrap; }

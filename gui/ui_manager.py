@@ -149,6 +149,7 @@ class UIManager:
         self.mw = main_window
         self.log = logging.getLogger(__name__)
         self._site_browser = None
+        self._shops_window = None
 
     def create_widgets(self):
         """Creates and lays out all widgets with new tab-based structure and sidebar.
@@ -333,6 +334,7 @@ class UIManager:
         )
 
         if not connected:
+            self.close_shops()
             self.close_site_browser()
             self.mw.command_bar.set_state(BarState.NO_CLIENT)
 
@@ -452,6 +454,7 @@ class UIManager:
         self._client_sites_item = menu.add_item(
             _("Client sites…"), self._open_client_sites
         )
+        self._shops_item = menu.add_item(_("Shops…"), self._open_shops)
         self._refresh_overflow()
 
         menu.add_section(_("THIS PC"))
@@ -462,9 +465,56 @@ class UIManager:
 
     def _refresh_overflow(self) -> None:
         self._open_folder_item.setEnabled(bool(getattr(self.mw, "session_path", None)))
-        self._client_sites_item.setEnabled(
-            bool(self.mw.current_client_id) and self.mw.is_connected()
-        )
+        for item in (self._client_sites_item, self._shops_item):
+            item.setEnabled(bool(self.mw.current_client_id) and self.mw.is_connected())
+
+    def _open_shops(self):
+        """The current client's shop setup (ADR 0026). Imported here, like
+        Client sites: a browser failure must not take the app with it."""
+        if self.mw.in_test:
+            toast(self.mw, _("That is off in a test. Close the test first."), role="info")
+            return
+        client_id = self.mw.current_client_id
+        if not client_id:
+            return
+        window = self._shops_window
+        if window is None or window.client_id != client_id:
+            self.close_shops()
+            try:
+                from gui.shops_dialog import ShopsWindow
+
+                page = self.mw.today_page
+                window = ShopsWindow(
+                    self.mw, self.mw.profile_manager, client_id, page.shop_counts.get_reader()
+                )
+            except Exception:
+                self.log.exception("Shops failed to open")
+                show_error(
+                    self.mw,
+                    _("Shops didn't open"),
+                    _("Restart the app. Everything else keeps working."),
+                )
+                return
+            window.saved.connect(page.shop_counts.reload)
+            window.signInRequested.connect(self.open_shop_sign_in)
+            self._shops_window = window
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def close_shops(self) -> None:
+        window, self._shops_window = self._shops_window, None
+        if window is None:
+            return
+        window.release()
+        window.close()
+        window.deleteLater()
+
+    def open_shop_sign_in(self, client_id: str, address: str) -> None:
+        """Client sites of `client_id`, at one shop's address."""
+        window = self._show_client_sites(client_id)
+        if window is not None:
+            window.show_address(address)
 
     def _open_client_sites(self):
         """The client's Shopify, PostOne and DPD in their own window.
@@ -472,12 +522,14 @@ class UIManager:
         Everything about it is imported here: if the browser part fails, the
         rest of the app carries on.
         """
+        if self.mw.current_client_id:
+            self._show_client_sites(self.mw.current_client_id)
+
+    def _show_client_sites(self, client_id: str):
+        """The window for `client_id`, shown, or None when it can't open."""
         if self.mw.in_test:
             toast(self.mw, _("That is off in a test. Close the test first."), role="info")
-            return
-        client_id = self.mw.current_client_id
-        if not client_id:
-            return
+            return None
         window = self._site_browser
         if window is None or window.client_id != client_id:
             self.close_site_browser()
@@ -493,11 +545,12 @@ class UIManager:
                     getattr(e, "what_to_do", None)
                     or _("Restart the app. Everything else keeps working."),
                 )
-                return
+                return None
             self._site_browser = window
         window.show()
         window.raise_()
         window.activateWindow()
+        return window
 
     def close_site_browser(self) -> None:
         """Destroy the window and its pages: on a client change, so one
@@ -514,6 +567,7 @@ class UIManager:
 
     def shutdown_site_browser(self) -> None:
         """Quit: pages first, then the profiles, which saves the sign-ins."""
+        self.close_shops()
         self.close_site_browser()
         module = sys.modules.get("gui.site_browser")
         if module is None:
@@ -578,6 +632,7 @@ class UIManager:
         )
         page.openRequested.connect(self.mw.open_from_today)
         page.newSessionRequested.connect(self.mw.new_session_from_today)
+        page.shopSignInRequested.connect(self.open_shop_sign_in)
         page.statusChanged.connect(lambda: self.mw.session_browser.mark_dirty())
         page.serverLost.connect(
             lambda: self.mw.sidebar.set_connection(False, str(self.mw.profile_manager.base_path))
