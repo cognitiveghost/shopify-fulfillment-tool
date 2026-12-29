@@ -25,7 +25,8 @@ FINISHED_DAYS = 2
 
 # What needs a person first, then what is being packed. Its keys are the open
 # stages; "shipped" and "closed" are finished, anything else is set aside.
-_GROUP = {"paused": 0, "stale": 0, "incomplete": 0, "packed": 1, "analysed": 2, "loaded": 3, "packing": 4}
+# The order is the page's order: each stage gets its own heading.
+_ORDER = ("paused", "stale", "incomplete", "packed", "analysed", "loaded", "packing")
 # stage -> (what the button does, its words). Packing has no next step.
 _ACTIONS = {
     "loaded": ("run", N_("Run analysis")),
@@ -122,11 +123,11 @@ def _stands(entry: dict, status: str) -> tuple[str, int | None]:
     orders = packed_orders(entry)
     if orders and orders[1]:
         packed, of = orders
-        return _("{packed} of {total} orders packed", packed=packed, total=of), round(packed / of * 100)
+        return _("{packed} of {total} orders packed", packed=packed, total=of), packed * 100 // of
     packed, of = packing_completion(entry)
     if not of:
         return "", None
-    return _("{packed} of {total} packing lists packed", packed=packed, total=of), round(packed / of * 100)
+    return _("{packed} of {total} packing lists packed", packed=packed, total=of), packed * 100 // of
 
 
 def untracked_orders(entry: dict) -> list[str]:
@@ -201,7 +202,7 @@ def _sessions(clients: dict, names: dict, now: datetime) -> tuple[list, list, li
                         "orders": _orders_text(total) if total else "",
                     }))
                 continue
-            if status not in _GROUP:
+            if status not in _ORDER:
                 continue
             active = last_activity(entry)
             if active is not None and now - active > timedelta(days=OLDER_AFTER_DAYS):
@@ -211,12 +212,13 @@ def _sessions(clients: dict, names: dict, now: datetime) -> tuple[list, list, li
             comment = entry.get("comments")
             action, words = _ACTIONS.get(status, ("", ""))
             # A date that can't be read sorts first: it may be the oldest.
-            order = (_GROUP[status], active.timestamp() if active else 0.0, client, name)
+            order = (_ORDER.index(status), active.timestamp() if active else 0.0, client, name)
             missing = untracked_orders(entry) if status == "packed" else []
             rows.append((order, {
                 "key": row_key(client_id, name),
                 "client": client,
                 "session": name,
+                "stage": status,
                 "comment": comment.strip() if isinstance(comment, str) else "",
                 "label": _label(status),
                 "tone": _TONES.get(status, "neutral"),
@@ -229,7 +231,6 @@ def _sessions(clients: dict, names: dict, now: datetime) -> tuple[list, list, li
                 "untracked": _untracked_text(missing),
                 "untracked_all": ", ".join(missing),
                 "action_label": _(words) if words else "",
-                "idle": "" if action else _("Nothing, being packed"),
             }))
         if old:
             older.append((client, _(
@@ -279,20 +280,21 @@ def today_state(
     else:
         view = "nothing"
 
-    notes = []
+    summary = ""
     if view == "list":
-        open_text = _n("{n} open session", "{n} open sessions", len(rows))
-        notes.append(
-            _("{sessions}, {n} need you", sessions=open_text, n=need) if need else open_text
-        )
+        summary = _n("{n} open session", "{n} open sessions", len(rows))
+        if need:
+            summary = _("{sessions}, {n} need you", sessions=summary, n=need)
+    read_note = ""
     if reading is not None and view == "list":
-        notes.append(_("Reading {done} of {total} clients…", done=reading[0], total=reading[1]))
+        read_note = _("Reading {done} of {total} clients…", done=reading[0], total=reading[1])
     elif updated is not None and view in ("list", "nothing"):
-        notes.append(_("updated {time}", time=f"{updated:%H:%M}"))
+        read_note = _("updated {time}", time=f"{updated:%H:%M}")
 
     return {
         "view": view,
-        "summary": " · ".join(notes),
+        "summary": summary,
+        "read_note": read_note,
         "need": need,
         "offline": lost,
         "offline_note": (

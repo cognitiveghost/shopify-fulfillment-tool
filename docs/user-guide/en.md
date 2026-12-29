@@ -27,7 +27,7 @@ Packing Tool packs the packing lists that Fulfilment made. The steps are:
 
 #### Today: every client's open sessions
 
-The app opens on **Today**. It needs no client chosen. It lists the open sessions of all clients, the ones that need you first.
+The app opens on **Today**. It needs no client chosen. It lists the open sessions of all clients in one list, grouped by stage, the ones that need you first. If any client has a shop set up, the **Shops** card stands beside the list, or below it in a narrow window.
 
 ![The Today page listing open sessions with their stage and next step](img/en/today.png)
 
@@ -39,12 +39,13 @@ The app opens on **Today**. It needs no client chosen. It lists the open session
 | Paused, Stale, Incomplete | **Open session** | Opens the session. |
 | Packing | none | Shows how many orders are packed. |
 
+
 - A Packed row where only some orders have a tracking number names the ones without it, such as **No tracking: #1042**. Point at the line to see all of them.
 - **Close**, on a Packed or Analysed session, finishes it with no next step: for a courier whose tracking the app cannot read, or a session that does not need Packing Tool. **Undo** on the message puts it back, and so does **Status**, **Active** in Browse.
 - A button switches to the session's client for you.
 - **Refresh** (F5) reads the server again. Ctrl+0 comes back to Today.
 - A session with nothing new for 14 days is not listed. A line says how many there are in **Browse**.
-- **Finished in the last 2 days** opens a list of shipped and closed sessions.
+- **Finished in the last 2 days**, at the bottom of the list, opens the shipped and closed sessions.
 - **CLIENT_… could not be read** means that client's folder didn't answer. The other clients are still shown.
 - If the server can't be reached, the last rows stay and their buttons are off.
 
@@ -139,7 +140,7 @@ Today can show how many orders each client's Shopify or WooCommerce shop has, su
 4. Click **Test read**: each number appears beside its count. If it says a sign-in is needed, click **Open and sign in**, sign in with your password (a Proton Pass passkey doesn't work in the app; a password or a Windows passkey may), and test again. For WooCommerce, the first good test read lists the shop's own statuses.
 5. Click **Save**.
 
-The card **Shops** then sits above the sessions on Today. Every PC sees the numbers, with the time and the PC that read them. The app asks a shop only when someone presses **Read now** or **Test read**, one shop at a time; opening Today reads nothing. **Read now** keeps a number younger than 5 minutes instead of asking again. Only a PC signed in to a shop can read it. For Shopify, a 0 from a count with a fulfilment choice but no payment or date filter is checked against other counts first. A **Today only** or **This month** number read on an earlier day or month is not shown. When a read fails, the card says **Couldn't read** and why, never a number; the last number read is shown with its time.
+The card **Shops** then stands beside the sessions on Today. Every PC sees the numbers, with the time and the PC that read them. The app asks a shop only when someone presses **Read now** or **Test read**, one shop at a time; opening Today reads nothing. **Read now** keeps a number younger than 5 minutes instead of asking again. Only a PC signed in to a shop can read it. For Shopify, a 0 from a count with a fulfilment choice but no payment or date filter is checked against other counts first. A **Today only** or **This month** number read on an earlier day or month is not shown. When a read fails, the card says why in red, never a number; the last number read is shown with its time. If a sign-in is needed, click **Sign in** there.
 
 #### Test session: try other stock numbers
 

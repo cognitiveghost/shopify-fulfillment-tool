@@ -39,7 +39,6 @@ def test_what_needs_a_person_comes_first_then_packing_oldest_first():
         "paused", "packed", "analysed-old", "analysed-new", "loaded", "packing",
     ]
     assert [r["action"] for r in state["rows"]] == ["open", "tracking", "export", "export", "run", ""]
-    assert state["rows"][-1]["idle"] == "Nothing, being packed"
     assert state["summary"].startswith("6 open sessions, 5 need you")
 
 
@@ -150,3 +149,29 @@ def test_untracked_orders_are_those_left_when_others_have_tracking(tracked, expe
 
 def test_a_long_list_of_untracked_orders_is_cut_short():
     assert _untracked_text(["#3", "#10", "#11", "#12"]) == "No tracking: #3, #10, #11 and 1 more"
+
+
+def test_paused_stale_and_incomplete_rows_stay_together_by_stage():
+    state = make({"A": [
+        session("stale", age=12 * D, idle=10 * D, last_updated=(NOW - 10 * D).isoformat(), lists=2, done=1),
+        session("paused-new", lists=2, paused=True, idle=H),
+        session("paused-old", lists=2, paused=True, idle=5 * H),
+    ]})
+
+    stages = [r["stage"] for r in state["rows"]]
+    assert stages == sorted(stages, key=("paused", "stale", "incomplete").index)
+    assert [r["session"] for r in state["rows"] if r["stage"] == "paused"] == ["paused-old", "paused-new"]
+
+
+def test_the_header_and_the_read_time_are_said_apart():
+    state = make({"A": [session()]})
+
+    assert (state["summary"], state["read_note"]) == ("1 open session, 1 need you", "updated 14:00")
+
+
+def test_only_a_finished_session_reads_100_percent():
+    entry = session(lists=1, done=0)
+    entry["statistics"]["packing_list_orders"] = {"list0": 400}
+    entry["packing_progress"] = {"list0": {"status": "in_progress", "completed_orders": [str(i) for i in range(399)]}}
+
+    assert make({"A": [entry]})["rows"][0]["pct"] == 99

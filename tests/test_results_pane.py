@@ -535,6 +535,8 @@ def test_an_order_short_of_two_skus_has_a_line_for_each(qtbot, doc):
     )
     bridge.set_orders(frame)
     _select(qtbot, view, "#10445")
+    # The pane can show the order before the new notes reach the page.
+    _until_js(qtbot, view, "document.querySelector('.verdict-title').textContent.includes('TS-9002-C')")
     assert _text(qtbot, view, ".verdict-title") == "Short 2 of TS-4409-B\nShort 2 of TS-9002-C"
     assert _text(qtbot, view, '#pane .line[data-index="1"] .line-stock') == "0 in stock"
     assert _text(qtbot, view, '#pane .line[data-index="2"] .line-stock') == "covered"

@@ -20,13 +20,13 @@ function badge(row) {
 }
 
 function rowHtml(row, offline) {
-  const bar = row.pct === null || row.pct === undefined
+  const bar = row.pct === null || row.pct === undefined || row.pct >= 100
     ? ""
     : `<span class="track"><span class="fill" style="width:${Number(row.pct) || 0}%"></span></span>`;
   const off = offline ? " disabled" : "";
   const step = row.action
     ? `<button class="btn secondary" type="button" data-key="${esc(row.key)}"${off}>${esc(row.action_label)}</button>`
-    : `<span class="idle">${esc(row.idle)}</span>`;
+    : "";
   const close = row.closable
     ? `<button class="btn ghost" type="button" data-close="${esc(row.key)}" title="${esc(t("Finish this session without the next step"))}"${off}>${esc(t("Close"))}</button>`
     : "";
@@ -34,13 +34,24 @@ function rowHtml(row, offline) {
   const untracked = row.untracked
     ? `<span class="sub missing" title="${esc(row.untracked_all)}">${esc(row.untracked)}</span>`
     : "";
-  return `<div class="row grid">
-    <span class="client">${esc(row.client)}</span>
-    <span class="session">${esc(row.session)}${comment}</span>
-    <span>${badge(row)}</span>
-    <span><span class="stands-line">${esc(row.stands)}${bar}</span><span class="sub">${esc(row.when)}</span>${untracked}</span>
-    <span class="steps">${step}${close}</span>
+  return `<div class="row">
+    <span class="client">${esc(row.client)}${comment}</span>
+    <span><span class="session">${esc(row.session)}</span><span class="sub">${esc(row.when)}</span></span>
+    <span><span class="stands">${esc(row.stands)}</span>${bar}${untracked}</span>
+    <span class="steps">${close}${step}</span>
   </div>`;
+}
+
+// Rows arrive in stage order: a heading opens each stage, with its count.
+function groupsHtml(rows, offline) {
+  return rows
+    .map((row, i) => {
+      const head = i && rows[i - 1].stage === row.stage
+        ? ""
+        : `<div class="gh" role="heading" aria-level="2">${badge(row)}<span class="count">${rows.filter((r) => r.stage === row.stage).length}</span></div>`;
+      return head + rowHtml(row, offline);
+    })
+    .join("");
 }
 
 const PANELS = {
@@ -56,6 +67,7 @@ function render() {
   els.today.dataset.view = view;
   const focused = document.activeElement && document.activeElement.dataset.key;
   els.summary.textContent = s.summary || "";
+  els.readNote.textContent = s.read_note || "";
   renderShops(s.shops, s.offline);
   // The panel says it itself when there is nothing else on the page.
   els.offline.hidden = !(s.offline && view === "list");
@@ -68,18 +80,20 @@ function render() {
     els.panel.innerHTML = `<div class="state"><p class="state-title">${title}</p><p class="state-text">${text}</p></div>`;
   }
   const rows = s.rows || [];
-  els.list.hidden = view !== "list" || !rows.length;
-  els.rows.innerHTML = rows.map((row) => rowHtml(row, s.offline)).join("");
-  els.notes.innerHTML =
-    (s.unreadable || []).map((line) => `<span class="unreadable">${esc(line)}</span>`).join("") +
-    (s.older || []).map((line) => `<span>${esc(line)}</span>`).join("");
   const finished = s.finished || [];
-  els.finished.hidden = !finished.length;
+  const older = s.older || [];
+  els.list.hidden = view !== "list" || !(rows.length || finished.length || older.length);
+  els.rows.innerHTML = groupsHtml(rows, s.offline);
+  els.notes.innerHTML = (s.unreadable || []).map((line) => `<span>${esc(line)}</span>`).join("");
+  els.older.innerHTML = older.map((line) => `<span>${esc(line)}</span>`).join("");
+  els.finishedToggle.hidden = !finished.length;
+  els.finishedToggle.parentElement.hidden = !(finished.length || older.length);
+  els.finishedCount.textContent = finished.length;
   els.finishedToggle.setAttribute("aria-expanded", String(page.finishedOpen));
-  els.finishedRows.hidden = !page.finishedOpen;
+  els.finishedRows.hidden = !(page.finishedOpen && finished.length);
   els.finishedRows.innerHTML = finished
     .map(
-      (row) => `<div class="done-row grid"><span>${esc(row.client)}</span><span class="session">${esc(row.session)}</span><span>${badge(row)}</span><span>${esc(row.orders)}</span><span></span></div>`,
+      (row) => `<div class="done-row"><span class="client">${esc(row.client)}</span><span class="session">${esc(row.session)}</span><span class="outcome">${badge(row)}${esc(row.orders)}</span><span></span></div>`,
     )
     .join("");
   if (focused) {
@@ -102,7 +116,8 @@ function bind() {
   const ids = {
     today: "today", summary: "summary", refresh: "refresh", newSession: "new-session",
     offline: "offline", panel: "panel", list: "list", rows: "rows", notes: "notes",
-    finished: "finished", finishedToggle: "finished-toggle", finishedRows: "finished-rows",
+    readNote: "read-note", older: "older", finishedCount: "finished-count",
+    finishedToggle: "finished-toggle", finishedRows: "finished-rows",
     themeVars: "theme-vars", toast: "toast", toastText: "toast-text", toastUndo: "toast-undo",
   };
   for (const name of Object.keys(ids)) els[name] = document.getElementById(ids[name]);
