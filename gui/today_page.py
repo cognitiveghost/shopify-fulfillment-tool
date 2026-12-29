@@ -18,6 +18,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from gui.session_browser_widget import _read_tracking
+from gui.shop_counts import ShopCounts
 from gui.today_bridge import mount_today_page
 from gui.today_state import action_for, row_key, today_state
 from gui.web_page import is_current_page
@@ -128,6 +129,7 @@ class TodayPage(QWidget):
     openRequested = Signal(str, str, str)  # client id, session path, action
     newSessionRequested = Signal()
     needChanged = Signal(int)
+    shopSignInRequested = Signal(str, str)  # client id, the shop's address
     serverLost = Signal()
 
     # Class variable for testing - set to False to read in line, with no thread.
@@ -152,6 +154,9 @@ class TodayPage(QWidget):
         self._reads.listed.connect(self._on_listed)
         self._reads.client.connect(self._on_client)
         self._reads.done.connect(self._on_done)
+        self.shop_counts = ShopCounts(profile_manager, self)
+        self.shop_counts.USE_ASYNC = self.USE_ASYNC
+        self.shop_counts.changed.connect(self._push)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -161,6 +166,8 @@ class TodayPage(QWidget):
         self.bridge.refreshRequested.connect(self.refresh)
         self.bridge.newSessionRequested.connect(self.newSessionRequested)
         self.bridge.actionRequested.connect(self._act)
+        self.bridge.shopsReadRequested.connect(self._read_shops)
+        self.bridge.shopSignInRequested.connect(self._sign_in_shop)
         self._push()
 
     def has_rows(self) -> bool:
@@ -175,6 +182,7 @@ class TodayPage(QWidget):
             updated=self._updated,
             lost=self._lost or not self._connected,
         )
+        state["shops"] = self.shop_counts.view(datetime.now().astimezone())
         self.bridge.set_state(state)
         self.needChanged.emit(state["need"])
 
@@ -183,6 +191,8 @@ class TodayPage(QWidget):
         if connected and not was:
             self._lost = False
             self._started_at = None
+        if not connected:
+            self.shop_counts.stop()
         self._push()
         if connected and not was and is_current_page(self):
             self.refresh()
@@ -200,6 +210,7 @@ class TodayPage(QWidget):
         """Read every client again. One run at a time; the old rows stay meanwhile."""
         if not self._connected:
             return
+        self.shop_counts.reload()
         base = str(self.profile_manager.base_path)
         if base == self._base and self._thread is not None and self._thread.is_alive():
             return
@@ -262,9 +273,19 @@ class TodayPage(QWidget):
                     self.openRequested.emit(client_id, entry["session_path"], action)
                 return
 
+    def _read_shops(self) -> None:
+        if not self._lost and self._connected:
+            self.shop_counts.read()
+
+    def _sign_in_shop(self, key: str) -> None:
+        found = self.shop_counts.address_of(key)
+        if found and not self._lost and self._connected:
+            self.shopSignInRequested.emit(*found)
+
     def stop(self) -> None:
         """The app is closing: tell a running read to stop, and don't wait."""
         self._stop.set()
+        self.shop_counts.stop()
 
     def closeEvent(self, event):
         self.stop()

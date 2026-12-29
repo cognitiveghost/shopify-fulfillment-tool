@@ -1,0 +1,231 @@
+"""Reading shop pages, the card on Today and the Shops window, on fake pages.
+
+setHtml stands in for the network: the page keeps the address it was asked for,
+so the same checks run as on a real one. Every address is on a reserved domain.
+"""
+
+import json
+from datetime import datetime, timedelta
+
+import pytest
+from PySide6.QtCore import QUrl
+from PySide6.QtWidgets import QApplication
+from test_results_bridge import _until_js
+
+from gui import shop_reader, site_browser
+from gui.shop_counts import ShopCounts
+from gui.shops_dialog import ShopsWindow
+from gui.today_page import TodayPage
+from shopify_tool import client_sites, shops
+from shopify_tool.session_manager import SessionManager
+
+FILTERS = {"fulfillment": "unfulfilled", "payment": "any", "days": 30}
+SHOPIFY = {"name": "Main store", "type": "shopify", "address": "https://admin.shopify.com/store/demo",
+           "counts": [{"name": "To ship", "filters": FILTERS},
+                      {"name": "Part", "filters": {**FILTERS, "fulfillment": "partial"}}]}
+WOO = {"name": "herbs.invalid", "type": "woocommerce", "address": "https://herbs.invalid",
+       "counts": [{"name": "To ship", "filters": {"statuses": ["wc-processing"]}}]}
+ORDERS = """<ul class="subsubsub">
+<li class="all"><a href="#">All <span class="count">(12)</span></a></li>
+<li class="wc-processing"><a href="#">Processing <span class="count">(9)</span></a></li>
+<li class="wc-completed"><a href="#">Shipped <span class="count">(3)</span></a></li></ul>"""
+LOGIN = '<form id="loginform"></form>'
+
+
+@pytest.fixture(autouse=True)
+def fake_web(qapp, monkeypatch, tmp_path):
+    """What each shop answers: "orders", "login" or "other"."""
+    answers = {"shopify": "orders", "woocommerce": "orders"}
+    loads = []
+
+    def load(reader, job):
+        url = job.urls[0]
+        loads.append(url)
+        kind = job.shop["type"]
+        if answers[kind] == "login":
+            url = url if kind == "woocommerce" else "https://accounts.shopify.com/lookup"
+            html = LOGIN
+        elif answers[kind] == "other":
+            html = "<p>Something else</p>"
+        elif kind == "shopify":
+            html = json.dumps({"count": 2 if "partial" in url else 14})
+        else:
+            html = ORDERS
+        reader._page.setHtml(html, QUrl(url))
+
+    monkeypatch.setattr(shop_reader.ShopReader, "_load", load)
+    monkeypatch.setattr(shop_reader, "TIMEOUT_MS", 3000)
+    monkeypatch.setattr(site_browser, "storage_root", lambda: tmp_path / "local")
+    monkeypatch.setattr(ShopCounts, "USE_ASYNC", False)
+    monkeypatch.setattr(TodayPage, "USE_ASYNC", False)
+    answers["loads"] = loads
+    yield answers
+    QApplication.processEvents()
+    site_browser.close_profiles()
+
+
+@pytest.fixture
+def pm(profile_manager):
+    profile_manager.create_client_profile("M", "M Cosmetics")
+    profile_manager.modify_client_config("M", lambda c: shops.with_shops(c, [SHOPIFY, WOO]))
+    return profile_manager
+
+
+def _client_dir(pm):
+    return pm.clients_dir / "CLIENT_M"
+
+
+def _counts(pm):
+    counts = ShopCounts(pm)
+    counts.reader = shop_reader.ShopReader(timeout_ms=2000, settle_ms=20)
+    return counts
+
+
+def _read(qtbot, counts):
+    counts.reload()
+    qtbot.waitUntil(lambda: not counts.view(datetime.now().astimezone())["busy"], timeout=20000)
+    return counts.view(datetime.now().astimezone())
+
+
+def _cells(view):
+    return {row["shop"]: row["cells"] for row in view["rows"]}
+
+
+def test_stale_counts_are_read_and_saved_for_every_pc(qtbot, pm):
+    view = _read(qtbot, _counts(pm))
+    assert view["columns"] == ["To ship", "Part"]
+    cells = _cells(view)
+    assert [c["value"] for c in cells["Main store"]] == [14, 2]
+    assert cells["herbs.invalid"] == [{"value": 9, "when": ""}, {"none": True}]
+    assert view["header"].startswith("read today")
+    assert sorted(v["value"] for v in shops.load_counts(_client_dir(pm)).values()) == [2, 9, 14]
+
+
+def test_fresh_numbers_are_not_read_again(qtbot, pm, fake_web):
+    _read(qtbot, _counts(pm))
+    fake_web["loads"].clear()
+    second = _counts(pm)
+    assert _cells(_read(qtbot, second))["herbs.invalid"][0]["value"] == 9
+    assert not fake_web["loads"]
+    second.read()  # "Read now"
+    qtbot.waitUntil(lambda: len(fake_web["loads"]) == 3, timeout=20000)
+
+
+def test_a_failed_read_shows_no_number_and_writes_nothing(qtbot, pm, fake_web):
+    hours_ago = datetime.now().astimezone() - timedelta(hours=2)
+    key = shops.fingerprint(shops.saved_shops({"shops": [WOO]})[0], WOO["counts"][0]["filters"])
+    shops.save_counts(_client_dir(pm), {key: {"value": 4, "at": hours_ago.isoformat(), "pc": "PC-2"}}, hours_ago)
+    before = (_client_dir(pm) / shops.COUNTS_FILE).read_text(encoding="utf-8")
+    fake_web.update(shopify="other", woocommerce="login")
+
+    view = _read(qtbot, _counts(pm))
+    herbs, main = _cells(view)["herbs.invalid"][0], _cells(view)["Main store"][0]
+    assert herbs["error"] == "Sign in needed."
+    assert herbs["last"].startswith("Last read: 4,")
+    assert "value" not in herbs and "value" not in main
+    assert main["error"] == "The page didn't show a number."
+    assert [r["sign_in"] for r in view["rows"]] == [False, True]
+    assert (_client_dir(pm) / shops.COUNTS_FILE).read_text(encoding="utf-8") == before
+
+
+def test_a_woocommerce_shop_tries_the_older_order_screen(qtbot, pm, fake_web):
+    fake_web["woocommerce"] = "other"
+    _read(qtbot, _counts(pm))
+    woo = [u for u in fake_web["loads"] if "herbs" in u]
+    assert [u.rsplit("/", 1)[1].split(".")[0] for u in woo] == ["admin", "edit"]
+
+
+def test_signing_out_destroys_the_reading_page_before_its_profile(qtbot, pm):
+    reader = shop_reader.ShopReader()
+    key = client_sites.profile_key("M", pm.load_client_config("M"))
+    done = []
+    reader.read(key, shops.saved_shops({"shops": [WOO]})[0], None, done.append)
+    qtbot.waitUntil(lambda: reader._page is not None, timeout=5000)
+    site_browser.forget_sign_ins(key)
+    assert reader._page is None and not reader.busy() and not done
+
+
+def test_the_card_is_on_today_and_opens_the_sign_in(qtbot, pm, fake_web):
+    fake_web["woocommerce"] = "login"
+    page = TodayPage(pm, SessionManager(pm))
+    qtbot.addWidget(page)
+    page.resize(1100, 800)
+    page.show()
+    asked = []
+    page.shopSignInRequested.connect(lambda *a: asked.append(a))
+    page.refresh()
+    _until_js(qtbot, page.view, "!!document.querySelector('#shops-table button[data-shop]')")
+    _until_js(qtbot, page.view, "document.querySelector('#shops-table').textContent.includes('14')")
+    _until_js(qtbot, page.view, "document.querySelector('#shops-table button').click() === undefined")
+    qtbot.waitUntil(lambda: bool(asked), timeout=5000)
+    assert asked[0] == ("M", "https://herbs.invalid/wp-admin/admin.php?page=wc-orders")
+    page.stop()
+
+
+def test_no_shops_no_card(qtbot, profile_manager):
+    profile_manager.create_client_profile("Z", "Z")
+    counts = _counts(profile_manager)
+    counts.reload()
+    assert counts.view(datetime.now().astimezone()) == {}
+
+
+def _window(qtbot, pm):
+    reader = shop_reader.ShopReader(timeout_ms=2000, settle_ms=20)
+    window = ShopsWindow(None, pm, "M", reader)
+    qtbot.addWidget(window)
+    return window
+
+
+def test_test_read_shows_the_numbers_and_the_shops_statuses(qtbot, pm):
+    window = _window(qtbot, pm)
+    main, herbs = window.forms()
+    main.test_read()
+    qtbot.waitUntil(lambda: main.result.text() == "Read: To ship 14, Part 2", timeout=10000)
+    herbs.test_read()
+    qtbot.waitUntil(lambda: herbs.result.text() == "Read: To ship 9", timeout=10000)
+    assert herbs.statuses == {"wc-processing": "Processing", "wc-completed": "Shipped"}
+    assert herbs.rows[0].ticked() == {"wc-processing"}
+
+
+def test_test_read_offers_the_sign_in(qtbot, pm, fake_web):
+    fake_web["shopify"] = "login"
+    window = _window(qtbot, pm)
+    main = window.forms()[0]
+    main.test_read()
+    qtbot.waitUntil(lambda: not main.sign_in_button.isHidden(), timeout=10000)
+    assert main.result.text() == "Couldn't read. Sign in needed."
+    asked = []
+    window.signInRequested.connect(lambda *a: asked.append(a))
+    main.sign_in_button.click()
+    assert asked == [("M", "https://admin.shopify.com/store/demo")]
+
+
+def test_saving_writes_the_setup(qtbot, pm):
+    window = _window(qtbot, pm)
+    window.add_shop({"type": "shopify"})
+    new = window.forms()[2]
+    new.name.setText("Second")
+    new.address.setText("second.myshopify.com")
+    window.save()  # its one count has no name yet
+    assert window.error_label.text() == "Give every count a name."
+    new.rows[0].name.setText("Waiting")
+    saved = []
+    window.saved.connect(lambda: saved.append(1))
+    window.save()
+    stored = shops.saved_shops(pm.load_client_config("M"))
+    assert saved and [s["name"] for s in stored] == ["Main store", "herbs.invalid", "Second"]
+    assert stored[2]["address"] == "https://admin.shopify.com/store/second"
+
+
+def test_what_stops_a_save(qtbot, pm):
+    window = _window(qtbot, pm)
+    main, herbs = window.forms()
+    herbs.name.setText("main store")
+    window.save()
+    assert window.error_label.text() == "Two shops have the same name."
+    main.address.setText("nonsense.example")
+    window.save()
+    assert "admin.shopify.com" in window.error_label.text()
+    main.kind.setCurrentIndex(1)  # the counts keep their names, not their filters
+    assert [r.name.text() for r in main.rows] == ["To ship", "Part"]
+    assert main.problem() == "Tick at least one status in every count."

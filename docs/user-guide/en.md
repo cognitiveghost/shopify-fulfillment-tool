@@ -120,12 +120,24 @@ To add a product to an order:
 
 #### Compare with the client's sites
 
-Click ⋯, then **Client sites…**. The window shows Shopify, PostOne and DPD for the chosen client, next to the app. The app does not read these pages.
+Click ⋯, then **Client sites…**. The window shows Shopify, PostOne and DPD for the chosen client, next to the app. This window only shows the sites; the app reads shop pages only for the counts below.
 
 1. The first time, click **Addresses…** and enter the client's site addresses. Every PC sees them.
 2. Sign in on the site. Each client has its own sign-ins, saved on this PC only.
 3. If a site refuses to sign in here, click **Open in normal browser**.
 4. To remove this client's sign-ins from this PC, click **Sign out**.
+
+#### Waiting in shops: orders not shipped yet
+
+Today can show how many orders wait in each client's Shopify or WooCommerce shop. It reads the shop's own admin pages; it changes nothing there.
+
+1. Choose the client, click ⋯, then **Shops…**.
+2. Enter the shop's name, type and address. For Shopify it looks like admin.shopify.com/store/name.
+3. Add one count or more. For Shopify choose what is shipped, paid and how old. For WooCommerce tick the order statuses.
+4. Click **Test read**. If it says a sign-in is needed, click **Open and sign in**, sign in, and test again. For WooCommerce, the first good test read lists the shop's own statuses.
+5. Click **Save**.
+
+The card **Waiting in shops** then sits above the sessions on Today. Every PC sees the numbers, with the time and the PC that read them. **Read now** reads again; Today also reads numbers older than 30 minutes by itself. Only a PC signed in to a shop can read it. When a read fails, the card says **Couldn't read** and why, never a number; the last number read is shown with its time.
 
 #### Test session: try other stock numbers
 

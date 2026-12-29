@@ -48,6 +48,7 @@ function render() {
   els.today.dataset.view = view;
   const focused = document.activeElement && document.activeElement.dataset.key;
   els.summary.textContent = s.summary || "";
+  renderShops(s.shops, s.offline);
   // The panel says it itself when there is nothing else on the page.
   els.offline.hidden = !(s.offline && view === "list");
   els.offline.textContent = s.offline_note || "";
@@ -102,6 +103,7 @@ function bind() {
     const button = event.target.closest("button[data-key]");
     if (button && page.bridge) page.bridge.act(button.dataset.key);
   });
+  bindShops(() => page.bridge);
   els.finishedToggle.addEventListener("click", () => {
     page.finishedOpen = !page.finishedOpen;
     render();

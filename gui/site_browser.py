@@ -1,7 +1,7 @@
 """The client's own sites in a window of the app, to compare with an export.
 
-View only: the app never reads a page, and no page gets a web channel, so a
-site cannot reach the app. Each client has its own browser profile, stored on
+This window only shows: it reads nothing from a page (gui/shop_reader.py does,
+ADR 0026), and no page gets a web channel, so a site cannot reach the app. Each client has its own browser profile, stored on
 this PC only; passwords are not stored (QtWebEngine has no password manager).
 
 Imported only when the window is first opened, so a failure here leaves the
@@ -57,6 +57,22 @@ _SITE_MESSAGE_CHARS = 300
 # folder, while the first is still shutting down, corrupts it.
 _profiles: dict[str, QWebEngineProfile] = {}
 _locks: dict[str, QLockFile] = {}
+# Told before a profile is destroyed, so its pages can go first (gui/shop_reader.py).
+_page_owners: list = []
+
+
+def before_profile_goes(release) -> None:
+    """Call `release(key)` before `key`'s profile is destroyed, or release(None)
+    before all of them are."""
+    _page_owners.append(release)
+
+
+def _release_pages(key: str | None) -> None:
+    for release in list(_page_owners):
+        try:
+            release(key)
+        except RuntimeError:  # its owner is already gone
+            _page_owners.remove(release)
 
 
 class ProfileInUseError(RuntimeError):
@@ -130,6 +146,7 @@ def forget_sign_ins(key: str) -> None:
     folder = storage_root() / key
     current = max(_generations(folder), default=1) + 1
     (folder / str(current)).mkdir(parents=True)
+    _release_pages(key)
     profile = _profiles.pop(key, None)
     if profile is not None:
         shiboken6.delete(profile)
@@ -139,6 +156,7 @@ def forget_sign_ins(key: str) -> None:
 def close_profiles() -> None:
     """Destroy every profile, which writes its cookies to disk. Every page
     using one must be gone first."""
+    _release_pages(None)
     while _profiles:
         _key, profile = _profiles.popitem()
         shiboken6.delete(profile)
@@ -332,6 +350,25 @@ class SiteBrowserWindow(QWidget):
     def current_view(self) -> QWebEngineView | None:
         return self._views.get(self._site)
 
+    def show_address(self, url: str) -> None:
+        """A shop's admin page, to sign in to it (ADR 0026)."""
+        if not client_sites.is_valid_url(url):
+            return
+        self._site = url
+        for button in self.site_buttons.values():
+            set_button_role(button, "secondary")
+        self.status.clear()
+        view = self._views.get(url) or self._make_view(url, url)
+        self.stack.setCurrentWidget(view)
+        self.address.setText(view.url().toString() or url)
+        for button in (
+            self.back_button,
+            self.forward_button,
+            self.reload_button,
+            self.external_button,
+        ):
+            button.setEnabled(True)
+
     def show_site(self, site: str) -> None:
         self._site = site
         for key, button in self.site_buttons.items():
@@ -408,7 +445,12 @@ class SiteBrowserWindow(QWidget):
         view = self.current_view()
         url = view.url() if view is not None else QUrl()
         if url.scheme() not in ("http", "https"):
-            url = QUrl(client_sites.site_url(self.config, self._site) or "")
+            fallback = (
+                client_sites.site_url(self.config, self._site)
+                if self._site in dict(client_sites.SITES)
+                else self._site
+            )
+            url = QUrl(fallback or "")
         if url.isValid() and not QDesktopServices.openUrl(url):
             self.status.setText(_("The normal browser didn't open."))
 
@@ -469,12 +511,19 @@ class SiteBrowserWindow(QWidget):
                 _("Check the server connection and try again."),
             )
             return
-        old = {s: client_sites.site_url(self.config, s) for s in self._views}
+        fixed = dict(client_sites.SITES)
+        old = {s: client_sites.site_url(self.config, s) for s in self._views if s in fixed}
         self.config = updated
         for site, url in old.items():
             if client_sites.site_url(self.config, site) != url:
                 self._destroy_view(self._views.pop(site))
-        self.show_site(self._site)
+        self._show_again()
+
+    def _show_again(self) -> None:
+        if self._site in dict(client_sites.SITES):
+            self.show_site(self._site)
+        else:
+            self.show_address(self._site)
 
     def sign_out(self) -> None:
         confirmed = ConfirmDialog.ask(
@@ -499,7 +548,7 @@ class SiteBrowserWindow(QWidget):
             failed = True
         self.profile = profile_for(self._key)
         self.profile.downloadRequested.connect(self._on_download)
-        self.show_site(self._site)
+        self._show_again()
         if failed:
             show_error(
                 self,

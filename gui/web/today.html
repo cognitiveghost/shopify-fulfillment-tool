@@ -8,8 +8,10 @@
 <style id="theme-vars">/* theme-vars */</style>
 <link rel="stylesheet" href="../../shared/web/kit.css">
 <link rel="stylesheet" href="today.css">
+<link rel="stylesheet" href="today_shops.css">
 <script src="qrc:///qtwebchannel/qwebchannel.js"></script>
 <script src="../../shared/web/page.js" defer></script>
+<script src="today_shops.js" defer></script>
 <script src="today.js" defer></script>
 </head>
 <body>
@@ -22,6 +24,15 @@
     <button id="new-session" class="btn primary" type="button" data-i18n>New session</button>
   </header>
   <p id="offline" class="offline" role="alert" hidden></p>
+  <section id="shops" class="card shops" hidden>
+    <div class="shops-bar">
+      <h2 data-i18n>Waiting in shops</h2>
+      <span id="shops-header" class="summary"></span>
+      <span class="spacer"></span>
+      <button id="shops-read" class="btn secondary" type="button" data-i18n>Read now</button>
+    </div>
+    <div class="shops-scroll"><table id="shops-table"></table></div>
+  </section>
   <section id="panel" class="card panel" hidden></section>
   <section id="list" class="card list" hidden>
     <div class="list-head grid">

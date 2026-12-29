@@ -21,6 +21,8 @@ class TodayBridge(PageBridge):
     refreshRequested = Signal()
     actionRequested = Signal(str)
     newSessionRequested = Signal()
+    shopsReadRequested = Signal()
+    shopSignInRequested = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -49,6 +51,15 @@ class TodayBridge(PageBridge):
     @Slot()
     def newSession(self) -> None:
         self.newSessionRequested.emit()
+
+    @Slot()
+    def readShops(self) -> None:
+        self.shopsReadRequested.emit()
+
+    @Slot(str)
+    def signInShop(self, key) -> None:
+        if isinstance(key, str) and key:
+            self.shopSignInRequested.emit(key)
 
 
 def mount_today_page(view: QWebEngineView) -> TodayBridge:

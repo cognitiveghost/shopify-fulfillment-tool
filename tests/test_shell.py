@@ -425,6 +425,7 @@ def test_the_overflow_keeps_only_what_the_sidebar_does_not(main_window):
         "No client",
         "Open session folder",
         "Client sites…",
+        "Shops…",
         "THIS PC",
         "User guide",
         "Server connection…",
