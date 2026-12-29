@@ -103,6 +103,7 @@ def test_every_long_lived_icon_name_resolves():
         "info",
         "wrench",
         "clipboard-list",
+        "chart-column",
     )
     for name in UIManager._TAB_ICONS:
         assert not icon(name).isNull()
