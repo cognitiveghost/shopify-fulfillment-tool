@@ -27,6 +27,7 @@ from gui.file_handler import FileHandler
 from gui.log_buffer import ACTIVITY, EXECUTION
 from gui.log_entry import LogEntry
 from gui.log_handler import QtLogHandler
+from gui.order_desk import OrderDesk
 from gui.order_finder import FindOrderDialog, OrderFinder
 from gui.results_bridge import normalize_column_settings, normalize_views
 from gui.selection_helper import SelectionHelper
@@ -240,6 +241,7 @@ class MainWindow(QMainWindow):
 
         # Initialize selection helper for bulk operations
         self.selection_helper = SelectionHelper(main_window=self)
+        self.order_desk = OrderDesk(self)
 
         # Initialize handlers
         self.ui_manager = UIManager(self)
@@ -1583,6 +1585,7 @@ class MainWindow(QMainWindow):
             self.undo_manager.reset_for_session()
         if hasattr(self, "results_bridge"):
             self.results_bridge.forget_view()
+        self.order_desk.forget()
         if hasattr(self, "actions_handler"):
             self.actions_handler.close_export()
         self._update_all_views()
@@ -1836,6 +1839,10 @@ class MainWindow(QMainWindow):
             )
         except Exception:
             logger.exception("Failed to refresh the results document")
+        try:
+            self.order_desk.orders_changed()
+        except Exception:
+            logger.exception("Failed to refresh the order panel")
         try:
             if hasattr(self, "actions_handler"):
                 self.actions_handler.refresh_export()

@@ -15,6 +15,8 @@ section 4). Add a member there before adding it here. Phase 2 added
 The theme and the toast are PageBridge's (gui/web_page.py), shared with every other page's bridge.
 """
 
+import logging
+
 from PySide6.QtCore import Property, QTimer, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWebEngineWidgets import QWebEngineView
@@ -32,6 +34,8 @@ from shopify_tool import self_check as sc
 from shopify_tool.short_skus import short_skus, unlisted_blockers
 
 # THEME_MARKER and WEB_DIR are re-exported: tests and tools import them here.
+logger = logging.getLogger(__name__)
+
 PAGE = WEB_DIR / "results.html"
 CHANNEL_NAME = "results"
 
@@ -163,6 +167,9 @@ class ResultsBridge(PageBridge):
     productAddRequested = Signal(str, str, int)
     viewSaveRequested = Signal(dict)
     viewDeleteRequested = Signal(str)
+    # Python-facing: the order panel beside the shop page (gui/order_desk.py).
+    openShopRequested = Signal(str, list)
+    openTrackingRequested = Signal(str, str, list)
     # Python-facing (Bundle 14): the selection bar's verbs. Named bulk* so
     # nothing collides with Bundle 13's singular pane signals.
     bulkStatusRequested = Signal(list, bool)
@@ -194,6 +201,28 @@ class ResultsBridge(PageBridge):
         self._export_panel: dict = {}
         self._trial: dict = {}
         self._note = ""
+        self._marker = None
+
+    def set_marker(self, marker) -> None:
+        """`marker(orders)` writes the ticks and tracking onto each entry."""
+        self._marker = marker
+
+    def _mark(self) -> None:
+        if self._marker is None:
+            return
+        try:
+            self._marker(self._orders)
+        except Exception:
+            logger.exception("Reading the ticks and tracking failed")
+
+    def restamp(self) -> None:
+        """Read the marks again; redraw only when they changed."""
+        if self._marker is None:
+            return
+        before = [dict(o) for o in self._orders]
+        self._mark()
+        if self._orders != before:
+            self.ordersChanged.emit()
 
     def attach_note(self, note: str, show) -> None:
         """Add `note` to the next notice raised before control returns to Qt.
@@ -341,6 +370,14 @@ class ResultsBridge(PageBridge):
     @Slot()
     def resetTestStock(self) -> None:
         self.testBackRequested.emit()
+
+    @Slot(str, "QVariantList")
+    def openInShop(self, order_number, walk) -> None:
+        self.openShopRequested.emit(str(order_number), _orders(walk))
+
+    @Slot(str, str, "QVariantList")
+    def openTracking(self, order_number, tracking, walk) -> None:
+        self.openTrackingRequested.emit(str(order_number), str(tracking), _orders(walk))
 
     @Slot()
     def openExport(self) -> None:
@@ -491,6 +528,7 @@ class ResultsBridge(PageBridge):
         before there was one.
         """
         self._orders = order_payload(df)
+        self._mark()
         self._summary = results_summary(df)
         rows = short_skus(df, self._orders)
         self._skus = {} if rows is None else {"rows": rows, "unlisted": unlisted_blockers(df, self._orders)}

@@ -486,7 +486,8 @@ class UIManager:
         if not client_id:
             return
         window = self._shops_window
-        if window is None or window.client_id != client_id:
+        # A closed one is read again: another PC may have saved since.
+        if window is None or window.client_id != client_id or not window.isVisible():
             self.close_shops()
             try:
                 from gui.shops_dialog import ShopsWindow
@@ -504,6 +505,7 @@ class UIManager:
                 )
                 return
             window.saved.connect(page.shop_counts.reload)
+            window.saved.connect(self._relist_sites)
             window.signInRequested.connect(self.open_shop_sign_in)
             self._shops_window = window
         window.show()
@@ -518,6 +520,11 @@ class UIManager:
         window.close()
         window.deleteLater()
 
+    def _relist_sites(self) -> None:
+        """Shops were saved: the open Client sites window lists them at once."""
+        if self._site_browser is not None:
+            self._site_browser.refresh_sites()
+
     def open_shop_sign_in(self, client_id: str, address: str) -> None:
         """Client sites of `client_id`, at one shop's address."""
         window = self._show_client_sites(client_id)
@@ -531,6 +538,7 @@ class UIManager:
         rest of the app carries on.
         """
         if self.mw.current_client_id:
+            self.mw.order_desk.hide_panel()
             self._show_client_sites(self.mw.current_client_id)
 
     def _show_client_sites(self, client_id: str):
@@ -539,7 +547,8 @@ class UIManager:
             toast(self.mw, _("That is off in a test. Close the test first."), role="info")
             return None
         window = self._site_browser
-        if window is None or window.client_id != client_id:
+        fresh = window is None or window.client_id != client_id
+        if fresh:
             self.close_site_browser()
             try:
                 from gui.site_browser import SiteBrowserWindow
@@ -558,6 +567,8 @@ class UIManager:
         window.show()
         window.raise_()
         window.activateWindow()
+        if not fresh:  # after it is up: the share can be slow
+            window.refresh_sites()  # another PC may have saved a shop
         return window
 
     def close_site_browser(self) -> None:
@@ -566,6 +577,7 @@ class UIManager:
         window, self._site_browser = self._site_browser, None
         if window is None:
             return
+        self.mw.order_desk.window_closed()
         try:
             window.release()
             window.close()
@@ -824,6 +836,14 @@ class UIManager:
         bridge = mount_results_page(view)
         self.mw.results_bridge = bridge
         bridge.selectionChanged.connect(self.mw.selection_helper.set_selected_orders)
+        desk = self.mw.order_desk
+        bridge.set_marker(desk.stamp)
+        bridge.openShopRequested.connect(desk.open)
+        bridge.openTrackingRequested.connect(lambda n, t, walk: desk.open(n, walk, t))
+        # Tracking added on Setup or Tools, or a tick from another PC.
+        self.mw.main_tabs.currentChanged.connect(
+            lambda i: bridge.restamp() if self.mw.main_tabs.widget(i) is tab else None
+        )
         bridge.exportRequested.connect(self.mw.generate_reports_button_tab2.click)
         # Looked up when asked: the handler is built after this page.
         bridge.exportCloseRequested.connect(lambda: self.mw.actions_handler.close_export())
