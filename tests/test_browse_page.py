@@ -726,7 +726,7 @@ def test_the_status_menu_offers_the_four_and_says_what_each_resolves_to(qtbot, l
     ]
     assert _texts(qtbot, view, ".status-note") == [
         "Shows the stage reached, from Loaded to Shipped",
-        "Shows as Incomplete if packing is not finished",
+        "Shows as Incomplete if packing was started and not finished",
         "Kept on the server. Repeat-order checks ignore it",
         "Hidden from All until you choose Show",
     ]

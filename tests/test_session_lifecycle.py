@@ -478,3 +478,13 @@ def test_duplicate_order_numbers_count_once():
     progress = {"ALL": {"status": "completed", "completed_orders": ["#1", "#1"]}}
     entry = _counted(_entry(lists=["ALL"], progress=progress), {"ALL": 2})
     assert packing_completion(entry) == (0, 1)
+
+
+@pytest.mark.parametrize(
+    ("progress", "expected"),
+    [({}, "closed"), ({"a": {"status": "in_progress"}}, "incomplete")],
+)
+def test_closing_is_incomplete_only_once_packing_started(progress, expected):
+    entry = _lifecycle_entry(lists=["a"], progress=progress, status="completed")
+    entry["status_manually_set"] = True
+    assert display_status(entry, NOW) == expected
