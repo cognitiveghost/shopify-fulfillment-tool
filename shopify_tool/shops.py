@@ -181,26 +181,22 @@ def count_url(shop: dict, filters: dict, now: datetime) -> str:
 
 
 def zero_checks(filters: dict) -> list[dict]:
-    """The plainer counts that must bear out a 0 (see zero_agrees).
+    """The two counts that must match to bear out this 0, or [] to take it as is.
 
-    Shopify answers 0, not an error, to a filter it doesn't understand, so a 0
-    on its own proves nothing.
+    Shopify answers 0, not an error, to a filter it doesn't understand. The
+    payment and age filters were matched against a real shop (2026-12-29), and
+    no pending payments or nothing this week is ordinary, so their 0 stands.
+    A 0 with neither means nothing to ship at all, and is checked.
     """
+    if filters["payment"] != "any" or filters["days"]:
+        return []
     state = filters["fulfillment"]
     plain = {"fulfillment": state, "payment": "any", "days": 0}
-    # Narrowed by payment or age: nothing may wait without the narrowing either.
-    if filters != plain:
-        return [plain]
     # "unfulfilled" is "unshipped" and "partial" together.
     if state == "unfulfilled":
         return [{**plain, "fulfillment": None}, {**plain, "fulfillment": "shipped"}]
     other = "unshipped" if state == "partial" else "partial"
     return [{**plain, "fulfillment": "unfulfilled"}, {**plain, "fulfillment": other}]
-
-
-def zero_agrees(counts: list[int]) -> bool:
-    """One plainer count must be 0 too; of two, both must be the same."""
-    return counts == [0] if len(counts) == 1 else counts[0] == counts[1]
 
 
 def orders_urls(shop: dict) -> tuple[str, str]:

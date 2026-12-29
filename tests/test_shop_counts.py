@@ -410,8 +410,9 @@ def test_shopifys_missing_page_goes_to_the_front_page_once(qtbot, pm, monkeypatc
 @pytest.mark.parametrize(
     ("filters", "answers", "error"),
     [
-        ({"payment": "paid"}, [0, 0], None),  # nothing waits at all
-        ({"payment": "paid"}, [0, 300], shops.UNSURE),
+        ({"payment": "pending", "days": 0}, [0], None),  # filtered: taken as read
+        ({"days": 7}, [0], None),
+        ({"payment": "paid"}, [0], None),
         ({"days": 0}, [0, 40, 40], None),  # every open order is shipped
         ({"days": 0}, [0, 340, 40], shops.UNSURE),
         ({"days": 0}, [300], None),  # not a 0: nothing to check

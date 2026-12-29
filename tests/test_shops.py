@@ -184,12 +184,10 @@ def test_a_status_missing_from_part_of_the_links_is_not_a_zero():
     assert shops.woo_total(found, {"statuses": ["wc-completed"]}) == 3
 
 
-def test_what_bears_out_a_zero():
-    narrowed = shops.zero_checks({**FILTERS, "payment": "paid"})
-    assert narrowed == [{"fulfillment": "unfulfilled", "payment": "any", "days": 0}]
+def test_only_an_unfiltered_zero_is_checked():
+    assert shops.zero_checks(FILTERS) == []  # last 30 days
+    assert shops.zero_checks({**FILTERS, "days": 0, "payment": "pending"}) == []
     plain = {"fulfillment": "unfulfilled", "payment": "any", "days": 0}
     assert [f["fulfillment"] for f in shops.zero_checks(plain)] == [None, "shipped"]
     assert [f["fulfillment"] for f in shops.zero_checks({**plain, "fulfillment": "partial"})] == [
         "unfulfilled", "unshipped"]
-    assert shops.zero_agrees([0]) and shops.zero_agrees([7, 7])
-    assert not shops.zero_agrees([4]) and not shops.zero_agrees([7, 5])

@@ -205,11 +205,12 @@ class ShopReader(QObject):
 
     def _on_count(self, job: _Job, outcome: shops.Outcome) -> None:
         if job.checks is None:
-            if outcome.count:
+            checks = [] if outcome.count else shops.zero_checks(job.filters)
+            if not checks:
                 self._finish(job, outcome)
                 return
             now = datetime.now().astimezone()
-            job.checks = [shops.count_url(job.shop, f, now) for f in shops.zero_checks(job.filters)]
+            job.checks = [shops.count_url(job.shop, f, now) for f in checks]
             job.confirmed = []
         else:
             job.confirmed.append(outcome.count)
@@ -219,7 +220,7 @@ class ShopReader(QObject):
             old.deleteLater()  # this runs inside the old page's own callback
             self._timeout.start()
             self._open(job, old.profile())
-        elif shops.zero_agrees(job.confirmed):
+        elif job.confirmed[0] == job.confirmed[1]:
             self._finish(job, shops.Outcome(count=0))
         else:
             self._finish(job, shops.Outcome(error=shops.UNSURE))
