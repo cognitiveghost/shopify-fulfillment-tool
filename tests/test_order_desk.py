@@ -83,7 +83,7 @@ def _open(window, number="#1", walk=("#1", "#2", "#3"), tracking=""):
 def test_an_order_opens_in_its_shop_with_the_panel(env):
     window, _session, loaded = env
     panel = _open(window)
-    assert loaded == [("shopify", "https://admin.shopify.com/store/bg/orders/601")]
+    assert loaded == [(SHOPS[0]["address"], "https://admin.shopify.com/store/bg/orders/601")]
     assert panel.number_label.text() == "#1"
     assert panel.position_label.text() == "1 of 3"
     assert panel.check_button.text() == "Checked, next"
@@ -161,7 +161,7 @@ def test_with_several_shops_the_shop_is_asked_once_per_file(env, monkeypatch):
     assert panel.shop_button.text() == "Bulgaria"
     monkeypatch.setattr(window.order_desk, "choose_shop", lambda shops: shops[1])
     panel.shop_button.click()
-    assert loaded[-1][0] == "woo"
+    assert loaded[-1][0] == SHOPS[1]["address"]
 
 
 def test_no_choice_or_no_shop_opens_no_page(env, monkeypatch):
@@ -192,13 +192,18 @@ def test_another_session_or_the_menu_hides_the_panel(env):
     window.ui_manager._open_client_sites()
     assert panel.isHidden()
     panel = _open(window)
+    browser = window.ui_manager._site_browser
+    assert browser.panel_button.isHidden()
     panel.hide_button.click()
-    assert panel.width() == 32 or panel.maximumWidth() == 32
-    panel.rail.click()
+    assert panel.maximumWidth() == 0
+    assert not browser.panel_button.isHidden()
+    browser.panel_button.click()
     assert panel.maximumWidth() == 340
+    assert browser.panel_button.isHidden()
+    panel.hide_button.click()
     window.session_path = None
     window._update_all_views()
-    assert panel.isHidden()
+    assert panel.isHidden() and browser.panel_button.isHidden()
 
 
 def test_results_shows_the_button_the_parcel_and_the_tick(env, qtbot):

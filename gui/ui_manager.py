@@ -496,6 +496,7 @@ class UIManager:
                 )
                 return
             window.saved.connect(page.shop_counts.reload)
+            window.saved.connect(self._relist_sites)
             window.signInRequested.connect(self.open_shop_sign_in)
             self._shops_window = window
         window.show()
@@ -509,6 +510,11 @@ class UIManager:
         window.release()
         window.close()
         window.deleteLater()
+
+    def _relist_sites(self) -> None:
+        """Shops were saved: the open Client sites window lists them at once."""
+        if self._site_browser is not None:
+            self._site_browser.refresh_sites()
 
     def open_shop_sign_in(self, client_id: str, address: str) -> None:
         """Client sites of `client_id`, at one shop's address."""
@@ -548,6 +554,8 @@ class UIManager:
                 )
                 return None
             self._site_browser = window
+        else:
+            window.refresh_sites()  # another PC may have saved a shop
         window.show()
         window.raise_()
         window.activateWindow()
