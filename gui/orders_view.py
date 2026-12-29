@@ -59,6 +59,9 @@ LINE_LEVEL_COLUMNS = (
     "Original_SKU",
     "Original_Quantity",
     "Is_Set_Component",
+    # What the export says already went (shopify_tool/shipped_lines.py).
+    "Part_Shipped",
+    "Shipped_Before",
 )
 
 # The allocation's own reason strings (analysis.py, legacy and FIFO paths).
@@ -383,6 +386,11 @@ def order_payload(df: pd.DataFrame) -> list[dict]:
         entry["Created_At"] = _iso_or_none(entry.get("Created_At"))
         entry["Tag_List"] = parse_tags(entry.get("Internal_Tags"))
         entry["Unknown_SKU"] = bool(unknown_sku.get(key, False))
+        if "Part_Shipped" in line_level:
+            entry["Part_Shipped"] = any(
+                line.get("Part_Shipped") is True or bool(line.get("Shipped_Before"))
+                for line in entry["lines"]
+            )
         entry["Low_Stock"] = bool(low_stock.get(key, False))
         payload.append(entry)
     return payload

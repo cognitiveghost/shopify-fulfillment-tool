@@ -107,12 +107,37 @@ def checks_view(self_check: dict) -> dict:
         title = _("Checks passed")
     if warnings:
         title = _("{checks} · data warnings: {count}", checks=title, count=len(warnings))
+    extra = {}
+    shipped = self_check.get("shipped")
+    if shipped:
+        if shipped["lines"]:
+            title = _("{checks} · already shipped, left out: {count}", checks=title, count=shipped["lines"])
+        if shipped["partial"]:
+            title = _("{checks} · partly shipped orders: {count}", checks=title, count=len(shipped["partial"]))
+        extra["notes"] = _shipped_notes(shipped)
     return {
         "tone": "danger" if failed else "success",
         "title": title,
         "failed": [line(item) for item in failed],
         "warnings": [line(item) for item in warnings],
+        **extra,
     }
+
+
+def _shipped_notes(shipped: dict) -> list[str]:
+    """Every order named: a left out line must never hide behind an ellipsis."""
+    notes = [
+        _("{order}: check how many to send, a line is partly shipped", order=order)
+        for order in shipped["partial"]
+    ]
+    for entry in shipped["orders"]:
+        items = ", ".join(entry["items"])
+        if entry["all"]:
+            notes.append(_("{order}: not in the results, all of it is shipped ({items})",
+                           order=entry["order"], items=items))
+        else:
+            notes.append(_("{order}: left out, already shipped: {items}", order=entry["order"], items=items))
+    return notes
 
 
 class ResultsBridge(PageBridge):

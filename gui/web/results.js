@@ -13,6 +13,7 @@ const OVERSCAN = 4;
 const TABLE_MIN_PX = 728;
 const CELL_PAD_PX = 16; // a cell's left and right padding together
 const TAG_PAD_PX = 14; // a .tag chip's padding and border
+const PART_MARK_PX = 26; // the "!" badge of a partly shipped order, with its gap
 const TAG_GAP_PX = 4; // its right margin
 const PANE_PX = 340;
 const DASH = "—";
@@ -148,6 +149,7 @@ const FLAGS = [
   { value: "repeat", label: () => t("Repeat"), test: (o) => o._repeat === true },
   { value: "unknown_sku", label: () => t("Unknown SKU"), test: (o) => o.Unknown_SKU === true },
   { value: "low_stock", label: () => t("Low stock"), test: (o) => o.Low_Stock === true },
+  { value: "part_shipped", label: () => t("Partly shipped"), test: (o) => o.Part_Shipped === true },
   { value: "lines3", label: () => t("3 or more lines"), test: (o) => (num(o.Items) || 0) >= 3 },
 ];
 
@@ -371,7 +373,8 @@ function reportSelection() {
 // one or a data warning is a banner over it, opening its list. Python words all of it.
 function renderChecks() {
   const checks = state.bridge && state.bridge.summary && state.bridge.summary.checks;
-  const clean = Boolean(checks) && checks.tone !== "danger" && !checks.failed.length && !checks.warnings.length;
+  const notes = (checks && checks.notes) || [];
+  const clean = Boolean(checks) && checks.tone !== "danger" && !checks.failed.length && !checks.warnings.length && !notes.length;
   els.checksMark.hidden = !clean || inTest(); // a test needs the room for its Export note
   els.checksMark.replaceChildren();
   if (clean) {
@@ -382,11 +385,12 @@ function renderChecks() {
   els.checks.textContent = "";
   if (!checks || clean) return;
   els.checks.classList.toggle("danger", checks.tone === "danger");
-  els.checks.classList.toggle("success", checks.tone !== "danger");
+  els.checks.classList.toggle("warning", checks.tone !== "danger" && notes.length > 0);
+  els.checks.classList.toggle("success", checks.tone !== "danger" && !notes.length);
   const head = document.createElement("summary");
   head.textContent = checks.title;
   els.checks.appendChild(head);
-  const items = checks.failed.concat(checks.warnings);
+  const items = checks.failed.concat(checks.warnings, notes);
   if (!items.length) return;
   const list = document.createElement("ul");
   for (const text of items) {
@@ -801,7 +805,9 @@ function measureColumns() {
       ctx.font = (col.key === "order" || col.key === "compared" ? "700 " : "") + (col.mono ? mono : sans);
       for (const r of state.records) widest = Math.max(widest, ctx.measureText(col.text(r.o) || DASH).width);
     }
-    const width = Math.max(col.width, Math.ceil(widest + CELL_PAD_PX));
+    let width = Math.max(col.width, Math.ceil(widest + CELL_PAD_PX));
+    // The partly shipped mark sits beside the status badge.
+    if (col.key === "status" && state.records.some((rec) => rec.o.Part_Shipped === true)) width += PART_MARK_PX;
     return col.maxWidth ? Math.min(col.maxWidth, width) : width;
   });
   const tagsAt = cols.findIndex((c) => c.key === "internal_tags");
@@ -946,6 +952,12 @@ function cellElement(col, record, selected) {
     cell.appendChild(box);
   } else if (col.key === "status") {
     cell.appendChild(statusBadge(record.o));
+    if (record.o.Part_Shipped === true) {
+      const mark = el("span", "badge warning part-shipped", "!");
+      mark.title = t("Partly shipped");
+      mark.setAttribute("aria-label", t("Partly shipped"));
+      cell.appendChild(mark);
+    }
   } else if (col.key === "compared") {
     const was = (trialData().was || {})[record.key];
     if (was) cell.classList.add("was-" + was);

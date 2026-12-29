@@ -8,6 +8,7 @@ import pandas as pd
 
 from shared.i18n import _
 from shopify_tool.csv_utils import normalize_sku, order_number_sort_key, order_text
+from shopify_tool.shipped_lines import PART_SHIPPED, SHIPPED_BEFORE, split_shipped
 from shopify_tool.stock_ledger import (
     FULFILLABLE,
     NOT_FULFILLABLE,
@@ -341,6 +342,14 @@ def _clean_and_prepare_data(
     # Get mappings for orders and stock
     orders_mappings = column_mappings.get("orders", {})
 
+    # Before the renaming: the status is read under Shopify's own header.
+    had_lines = len(orders_df) > 0
+    orders_df, _shipped = split_shipped(orders_df, orders_mappings)
+    if had_lines and orders_df.empty:
+        raise ValueError(
+            _("Every line in the orders file is already shipped. There is nothing to analyse.")
+        )
+
     # Apply mappings to orders DataFrame
     # Only rename columns that exist in the DataFrame AND are different from internal names
     orders_rename_map = {
@@ -424,6 +433,8 @@ def _clean_and_prepare_data(
         "Subtotal",
         "Customer",
         "Created_At",
+        PART_SHIPPED,
+        SHIPPED_BEFORE,
     ]
 
     # Get enabled additional columns from config
@@ -1186,6 +1197,8 @@ def _merge_results_to_dataframe(
         # Appended last so the positional inserts below (3, 6, 7) do not move.
         "Customer",
         "Created_At",
+        PART_SHIPPED,
+        SHIPPED_BEFORE,
     ]
     if "Total_Price" in final_df.columns:
         # Insert 'Total_Price' into the list at a specific position for consistent column order.

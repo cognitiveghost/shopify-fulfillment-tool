@@ -135,7 +135,10 @@ function renderPane() {
   const o = hit.o;
   const body = el("div", "pane-body");
   if (state.add && state.add.order !== str(o.Order_Number)) state.add = null;
-  body.append(paneMeta(o, hit.index), paneVerdict(o), paneLines(o), paneAdd(o), paneTags(o), paneNotes(o));
+  body.append(paneMeta(o, hit.index), paneVerdict(o));
+  const shipped = paneShipped(o);
+  if (shipped) body.append(shipped);
+  body.append(paneLines(o), paneAdd(o), paneTags(o), paneNotes(o));
   pane.append(body, paneFooter(o));
 }
 
@@ -175,6 +178,25 @@ function paneVerdict(o) {
     box.append(el("p", "verdict-source", t("Detected by the run, not set by a person.")));
   } else if (copy.source === "hand") {
     box.append(el("p", "verdict-source", t("Set by a person, not detected by the run.")));
+  }
+  return box;
+}
+
+// What the export says already went: the lines left out of this order, and a
+// line only some of whose units were sent.
+function paneShipped(o) {
+  if (o.Part_Shipped !== true) return null;
+  const box = el("div", "verdict");
+  box.id = "pane-shipped";
+  box.dataset.role = "warning";
+  box.append(el("div", "verdict-title", t("Partly shipped")));
+  const lines = o.lines || [];
+  const left = lines.map((l) => str(l.Shipped_Before)).find(Boolean);
+  if (left) box.append(el("p", "verdict-text", t("Already shipped, left out: {items}", { items: left })));
+  const partial = lines.filter((l) => l.Part_Shipped === true).map((l) => str(l.SKU) || str(l.Product_Name));
+  if (partial.length) {
+    box.append(el("p", "verdict-text", t("Some units already sent: {items}. Check how many in the shop before packing.",
+      { items: partial.join(", ") })));
   }
   return box;
 }

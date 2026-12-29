@@ -26,6 +26,7 @@ from .csv_utils import (
 from .packed_orders import load_session_signals, union_history_with_packed
 from .rules import RuleEngine
 from .session_manager import SessionManagerError, session_input_path, store_input
+from .shipped_lines import split_shipped
 from .stock_ledger import (
     FULFILLABLE,
     NO_SKU_SUFFIX,
@@ -1286,6 +1287,27 @@ def build_inventory_names(
     return names or None
 
 
+def _write_shipped_sheet(workbook, shipped: dict) -> None:
+    """The lines the run left out and the orders it flagged, as their own sheet."""
+    sheet = workbook.add_worksheet("Already shipped")
+    rows = [("Order", "Left out, already shipped", "Note")]
+    partial = set(shipped["partial"])
+    for entry in shipped["orders"]:
+        note = "Whole order, not in the results" if entry["all"] else ""
+        if entry["order"] in partial:
+            note = "A line is partly shipped, check how many to send"
+        rows.append((entry["order"], ", ".join(entry["items"]), note))
+    listed = {entry["order"] for entry in shipped["orders"]}
+    rows += [
+        (order, "", "A line is partly shipped, check how many to send")
+        for order in shipped["partial"] if order not in listed
+    ]
+    for number, row in enumerate(rows):
+        sheet.write_row(number, 0, row)
+    sheet.set_column("A:A", 16)
+    sheet.set_column("B:C", 60)
+
+
 def _save_results_and_reports(
     final_df: pd.DataFrame,
     stock_df: pd.DataFrame,
@@ -1376,6 +1398,10 @@ def _save_results_and_reports(
         report_info_sheet.write("A1", "Report Generated On:")
         report_info_sheet.write("B1", generation_time)
         report_info_sheet.set_column("A:B", 25)
+
+        shipped = (stats.get("self_check") or {}).get("shipped")
+        if shipped:
+            _write_shipped_sheet(workbook, shipped)
 
         worksheet = writer.sheets["fulfillment_analysis"]
         highlight_format = workbook.add_format(
@@ -1642,6 +1668,10 @@ def analyse(orders_df, stock_df, config, *, history_df=None, current_session=Non
     checks, warnings = _self_check(orders_df, stock_df, final_df, config)
     # Into analysis_stats.json with the rest of the run's numbers.
     stats["self_check"] = {"failed": checks, "warnings": warnings}
+    mappings = (config.get("column_mappings") or {}).get("orders") or {}
+    _lines, shipped = split_shipped(orders_df, mappings)
+    if shipped:
+        stats["self_check"]["shipped"] = shipped
     return AnalysisResult(
         final_df,
         summary_present_df,
