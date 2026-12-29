@@ -12,7 +12,7 @@ from datetime import datetime
 
 import shiboken6
 from PySide6.QtCore import QObject, QTimer, QUrl
-from PySide6.QtWebEngineCore import QWebEnginePage
+from PySide6.QtWebEngineCore import QWebEngineLoadingInfo, QWebEnginePage
 
 from gui import site_browser
 from shopify_tool import shops
@@ -46,6 +46,7 @@ class _Job:
     done: object  # called with a shops.Outcome
     urls: list = None
     loaded: bool = False
+    status: int = 0  # the HTTP error the server answered with
 
 
 class ShopReader(QObject):
@@ -124,11 +125,16 @@ class ShopReader(QObject):
             job.urls = list(shops.orders_urls(job.shop))
         self._page = site_browser.SitePage(profile, self, lambda _text: None)
         self._page.loadFinished.connect(lambda ok, j=job: self._on_loaded(j, ok))
+        self._page.loadingChanged.connect(lambda info, j=job: self._on_loading(j, info))
         self._timeout.start()
         self._load(job)
 
     def _load(self, job: _Job) -> None:
         self._page.load(QUrl(job.urls[0]))
+
+    def _on_loading(self, job: _Job, info: QWebEngineLoadingInfo) -> None:
+        if job is self._job and info.errorDomain() == QWebEngineLoadingInfo.ErrorDomain.HttpStatusCodeDomain:
+            job.status = info.errorCode()
 
     def _on_loaded(self, job: _Job, ok: bool) -> None:
         if job is not self._job:
@@ -169,7 +175,18 @@ class ShopReader(QObject):
     def _on_timeout(self) -> None:
         job = self._job
         if job is not None:
-            self._finish(job, shops.Outcome(error=shops.NO_COUNT if job.loaded else shops.NO_PAGE))
+            self._finish(job, shops.Outcome(error=self._why(job)))
+
+    def _why(self, job: _Job) -> str:
+        """Why the time ran out. A sign-in left half done often never finishes
+        loading, so the address counts even when the page didn't."""
+        urls = (self._page.url(), self._page.requestedUrl()) if self._page is not None else ()
+        if any(shops.is_sign_in_url(u.toString()) for u in urls):
+            return shops.SIGN_IN
+        if job.shop["type"] == "shopify" and job.status in (401, 403):
+            return shops.SIGN_IN
+        # The server answered, if only with an error: the page did arrive.
+        return shops.NO_COUNT if job.loaded or job.status else shops.NO_PAGE
 
     def _finish(self, job: _Job, outcome: shops.Outcome) -> None:
         self._timeout.stop()

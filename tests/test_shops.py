@@ -1,5 +1,6 @@
 """Shop setup, what a loaded page means, and the saved numbers. No Qt."""
 
+import os
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -158,3 +159,15 @@ def test_saving_keeps_what_this_version_cannot_read():
 def test_a_www_redirect_is_the_same_shop():
     url = ORDERS.replace("herbs.example", "www.herbs.example")
     assert shops.read_woocommerce(WOO, url, {"login": True}).error == shops.SIGN_IN
+
+
+def test_the_web_engine_is_kept_off_the_network(monkeypatch):
+    import gui_main
+
+    monkeypatch.setenv("QTWEBENGINE_CHROMIUM_FLAGS", "--no-sandbox --disable-features=Foo")
+    gui_main.configure_web_engine_env()
+    gui_main.configure_web_engine_env()
+    flags = os.environ["QTWEBENGINE_CHROMIUM_FLAGS"].split()
+    assert "--disable-features=Foo,MediaRouter,DialMediaRouteProvider" in flags
+    assert "--no-sandbox" in flags
+    assert sum(f.startswith("--disable-features") for f in flags) == 1

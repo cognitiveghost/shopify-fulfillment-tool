@@ -19,6 +19,7 @@ from PySide6.QtWebEngineCore import (
     QWebEngineDownloadRequest,
     QWebEnginePage,
     QWebEngineProfile,
+    QWebEngineWebAuthUxRequest,
 )
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import (
@@ -176,6 +177,17 @@ class SitePage(QWebEnginePage):
     def __init__(self, profile, parent, say) -> None:
         super().__init__(profile, parent)
         self._say = say
+        self.webAuthUxRequested.connect(self._decline_passkey)
+
+    def _decline_passkey(self, request) -> None:
+        """This browser has no passkey screen, and no password manager's: left
+        alone, the site's button spins for ever."""
+        # Cancelling raises the signal again, state Cancelled: without this
+        # check the two call each other until the app hangs.
+        if request.state() == QWebEngineWebAuthUxRequest.WebAuthUxState.Cancelled:
+            return
+        request.cancel()
+        self._say(_("Passkeys don't work in this window. Sign in with your password."))
 
     def _decline(self, question: str) -> None:
         self._say(
@@ -305,7 +317,7 @@ class SiteBrowserWindow(QWidget):
             self.site_buttons[site] = button
             top.addWidget(button)
         top.addStretch(1)
-        top.addWidget(QLabel(_("Sign-ins are saved on this PC only"), self))
+        top.addWidget(QLabel(_("Sign-ins are saved on this PC only. Passkeys don't work here."), self))
         self.addresses_button = self._button(_("Addresses…"), self.edit_addresses)
         self.sign_out_button = self._button(_("Sign out"), self.sign_out)
         top.addWidget(self.addresses_button)
@@ -358,7 +370,11 @@ class SiteBrowserWindow(QWidget):
         for button in self.site_buttons.values():
             set_button_role(button, "secondary")
         self.status.clear()
-        view = self._views.get(url) or self._make_view(url, url)
+        view = self._views.get(url)
+        if view is None:
+            view = self._make_view(url, url)
+        else:
+            view.load(QUrl(url))  # afresh, not wherever it was left
         self.stack.setCurrentWidget(view)
         self.address.setText(view.url().toString() or url)
         for button in (

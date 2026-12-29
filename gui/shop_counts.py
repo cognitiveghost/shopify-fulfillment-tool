@@ -306,4 +306,9 @@ class ShopCounts(QObject):
 
 def admin_address(shop: dict) -> str:
     """Where a person signs in to this shop."""
-    return shop["address"] if shop["type"] == "shopify" else shops.orders_urls(shop)[0]
+    # Shopify: the admin's front door. A store's own address can answer "page
+    # could not be found" to someone not fully signed in, and one sign-in
+    # serves every store.
+    if shop["type"] == "shopify":
+        return client_sites.DEFAULT_URLS["shopify"]
+    return shops.orders_urls(shop)[0]

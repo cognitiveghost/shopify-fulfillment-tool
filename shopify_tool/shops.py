@@ -189,12 +189,21 @@ class Outcome:
     statuses: dict | None = None  # WooCommerce: slug -> (label, orders)
 
 
+def is_sign_in_url(url: str) -> bool:
+    """Shopify's or WordPress's own sign-in page."""
+    parts = urlsplit(url)
+    host, path = parts.hostname or "", parts.path.rstrip("/")
+    return (
+        host == "accounts.shopify.com"
+        or (host == "admin.shopify.com" and path.endswith("/login"))
+        or path.endswith("/wp-login.php")
+    )
+
+
 def read_shopify(expected: str, url: str, text: str) -> Outcome | None:
     """What the loaded page says, or None while it says nothing yet."""
     parts, want = urlsplit(url), urlsplit(expected)
-    if parts.hostname == "accounts.shopify.com" or (
-        parts.hostname == want.hostname and parts.path.rstrip("/").endswith("/login")
-    ):
+    if is_sign_in_url(url):
         return Outcome(error=SIGN_IN)
     if (parts.hostname, parts.path) != (want.hostname, want.path):
         return None

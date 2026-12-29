@@ -8,6 +8,7 @@ import json
 from datetime import datetime, timedelta
 
 import pytest
+import shiboken6
 from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import QApplication
 from test_results_bridge import _until_js
@@ -198,7 +199,7 @@ def test_test_read_offers_the_sign_in(qtbot, pm, fake_web):
     asked = []
     window.signInRequested.connect(lambda *a: asked.append(a))
     main.sign_in_button.click()
-    assert asked == [("M", "https://admin.shopify.com/store/demo")]
+    assert asked == [("M", "https://admin.shopify.com/")]
 
 
 def test_saving_writes_the_setup(qtbot, pm):
@@ -284,3 +285,43 @@ def test_statuses_with_no_orders_stay_choices(qtbot, pm):
     herbs.test_read()
     qtbot.waitUntil(lambda: herbs.result.text().startswith("Read:"), timeout=10000)
     assert "wc-on-hold" in herbs.rows[0].boxes
+
+
+@pytest.mark.parametrize(
+    ("ends_on", "reason"),
+    [("https://accounts.shopify.com/lookup?rid=1", shops.SIGN_IN), (None, shops.NO_PAGE)],
+)
+def test_a_page_that_never_finishes_loading(qtbot, pm, monkeypatch, ends_on, reason):
+    def load(reader, job):
+        if ends_on:
+            reader._page.setUrl(QUrl(ends_on))
+        reader._on_loaded(job, False)
+
+    monkeypatch.setattr(shop_reader.ShopReader, "_load", load)
+    reader = shop_reader.ShopReader(timeout_ms=200)
+    shop = shops.saved_shops({"shops": [SHOPIFY]})[0]
+    done = []
+    reader.read(client_sites.profile_key("M", pm.load_client_config("M")), shop, FILTERS, done.append)
+    qtbot.waitUntil(lambda: bool(done), timeout=5000)
+    assert done[0].error == reason
+
+
+def test_a_passkey_request_is_refused_in_words(qtbot, pm):
+    """A real request from a real page: it must end, once, and say why."""
+    said = []
+    page = site_browser.SitePage(site_browser.profile_for("passkey-test"), None, said.append)
+    page.setHtml(
+        "<script>window.out='';navigator.credentials.get({publicKey:{challenge:new Uint8Array(32),"
+        "timeout:60000}}).then(()=>out='ok',e=>out=e.name)</script>",
+        QUrl("https://accounts.shop.invalid/"),
+    )
+
+    def ended():
+        box = []
+        page.runJavaScript("window.out", 0, box.append)
+        qtbot.waitUntil(lambda: bool(box), timeout=5000)
+        return box[0] == "NotAllowedError"
+
+    qtbot.waitUntil(ended, timeout=20000)
+    assert said == ["Passkeys don't work in this window. Sign in with your password."]
+    shiboken6.delete(page)

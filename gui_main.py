@@ -60,8 +60,27 @@ def configure_windows_fontconfig_env() -> None:
             return
 
 
+def configure_web_engine_env() -> None:
+    """Keep the built-in browser from listening on the network, which makes
+    Windows Firewall ask the user about the app. MediaRouter looks for cast
+    devices; WebRTC (audio and video calls) opens UDP ports. No page here needs
+    either. Must run before the first web page is made."""
+    flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "").split()
+    off = ["MediaRouter", "DialMediaRouteProvider"]
+    for flag in [f for f in flags if f.startswith("--disable-features=")]:
+        off = flag.split("=", 1)[1].split(",") + off
+        flags.remove(flag)
+    # Chromium reads only the last --disable-features, so there is one.
+    flags.append("--disable-features=" + ",".join(dict.fromkeys(off)))
+    webrtc = "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"
+    if webrtc not in flags:
+        flags.append(webrtc)
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = " ".join(flags)
+
+
 configure_frozen_weasyprint_env()
 configure_windows_fontconfig_env()
+configure_web_engine_env()
 
 from gui.main_window_pyside import MainWindow
 from gui.theme_manager import get_theme_manager
