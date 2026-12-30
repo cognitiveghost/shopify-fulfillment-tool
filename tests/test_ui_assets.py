@@ -11,11 +11,12 @@ ASSETS_DIR = Path(__file__).resolve().parent.parent / "shared" / "assets"
 EXPECTED_ICONS = [
     "circle-minus", "clipboard-list", "copy", "folder", "folder-open",
     "folder-plus", "funnel-x", "info", "menu", "message-square", "package",
-    "refresh-cw", "settings", "table", "tag", "tags", "trash-2", "wrench",
+    "pencil", "refresh-cw", "settings", "table", "tag", "tags", "trash-2", "wrench",
     "plus", "ellipsis-vertical", "check", "chevron-up", "chevron-down",
     "toggle-off", "toggle-on",
     "panel-left-close", "panel-left-open", "sun", "moon", "server",
     "circle-alert", "scan-barcode", "download",
+    "search", "globe", "flask-conical",
 ]
 
 

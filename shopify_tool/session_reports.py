@@ -25,9 +25,10 @@ from shopify_tool.stock_ledger import NOT_FULFILLABLE
 logger = logging.getLogger(__name__)
 
 SUMMARY_FILE = "session_summary.json"
-# pd.read_pickle swaps the process's warning filters while it works, which two
-# threads at once can leave swapped: every warning off until restart.
-_UNPICKLE = threading.Lock()
+# pandas swaps the process's warning filters while it works, both in read_pickle
+# and in ordinary column operations. Two threads at once can leave them swapped:
+# every warning off until restart.
+_PANDAS = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -105,9 +106,9 @@ def _read_orders(analysis: Path) -> tuple:
         # No exists() first: that is one more round trip to the share. The bytes
         # are fetched outside the lock, so the waiting still overlaps.
         saved = (analysis / session_state.STATE_FILE).read_bytes()
-        with _UNPICKLE:
+        with _PANDAS:
             state = pd.read_pickle(io.BytesIO(saved))
-        rows = build_packing_orders(state)
+            rows = build_packing_orders(state)
     except FileNotFoundError:
         try:
             with open(analysis / "analysis_data.json", encoding="utf-8-sig") as f:

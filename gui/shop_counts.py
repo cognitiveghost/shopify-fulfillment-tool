@@ -1,4 +1,4 @@
-"""The "Shops" card on Today: what is saved, what to read, what to show.
+"""The shops column on Today: what is saved, what to read, what to show.
 
 Shop setups and saved numbers are read off the GUI thread; the pages are read by
 gui/shop_reader.py on it. A failed read is remembered on this PC only, so a PC
@@ -9,7 +9,6 @@ import json
 import logging
 import os
 import platform
-import re
 import threading
 from datetime import datetime
 
@@ -89,6 +88,7 @@ class ShopCounts(QObject):
         self._run = 0
         self._failed: dict = {}  # (client id, fingerprint) -> (reason, when tried)
         self._pending: set = set()  # (client id, fingerprint) queued or being read
+        self._unread: list = []  # clients whose setup couldn't be read, and isn't held
         self._read_wanted = False  # a button press waiting for the saved numbers
         self._loaded.connect(self._on_loaded)
 
@@ -110,7 +110,7 @@ class ShopCounts(QObject):
         base = self.profile_manager.base_path
         if str(base) != self._base:
             self.stop()
-            self._base, self._clients, self._failed = str(base), {}, {}
+            self._base, self._clients, self._failed, self._unread = str(base), {}, {}, []
         # Kept until a load lands: a later reload may overtake this one.
         self._read_wanted = self._read_wanted or read
         self._run += 1
@@ -141,6 +141,7 @@ class ShopCounts(QObject):
         found, failed = result
         # A locked file or a blip must not make a client vanish from the card.
         found.update({c: self._clients[c] for c in failed if c in self._clients})
+        self._unread = [c for c in failed if c not in found]
         # A number just read here may not be in the file yet.
         for client_id, client in found.items():
             old = self._clients.get(client_id, {}).get("saved", {})
@@ -263,7 +264,7 @@ class ShopCounts(QObject):
         return None
 
     def view(self, now: datetime) -> dict:
-        """The card's map for the page; {} when no shop has a count."""
+        """The column's map for the page; {} when no shop has a count."""
         if not any(s["counts"] for c in self._clients.values() for s in c["shops"]):
             return {}
 
@@ -289,24 +290,31 @@ class ShopCounts(QObject):
             )
 
         rows = []
-        for client_id, client in sorted(self._clients.items(), key=lambda i: i[1]["name"].casefold()):
+        for client_id, client in self._clients.items():
             for i, shop in enumerate(client["shops"]):
-                if not shop["counts"]:
-                    continue
                 counts = [
                     {"name": c["name"], **self._cell(client_id, shop, c["filters"], now)}
                     for c in shop["counts"]
                 ]
                 rows.append({
                     "key": f"{client_id}/{i}",
-                    "title": _title(client["name"], shop["name"]),
+                    "client": client_id,
+                    "name": "" if shop["name"].casefold() == client["name"].casefold() else shop["name"],
                     "counts": counts,
                     "sign_in": any(c.get("sign_in") for c in counts),
                 })
+        # When every number is old the header's time says it once; otherwise
+        # each shop with an old number says its own.
+        ages = [c["stale"] for row in rows for c in row["counts"] if "value" in c]
+        all_old = bool(ages) and all(ages)
+        for row in rows:
+            old = [c for c in row["counts"] if c.get("stale")]
+            row["when"] = "" if all_old or not old else min(old, key=lambda c: c["at"])["when"]
         return {
             "header": header,
             "busy": bool(self._pending),
             "rows": rows,
+            "unread": self._unread,
         }
 
     def _cell(self, client_id: str, shop: dict, filters: dict, now: datetime) -> dict:
@@ -326,15 +334,12 @@ class ShopCounts(QObject):
             return {"reading": _("Reading…")}
         if entry is None:
             return {"reading": _("Not read yet")}
-        # A number that isn't fresh says its own time.
-        old = now - at >= shops.STALE_AFTER
-        return {"value": entry["value"], "when": clock_text(at, now) if old else ""}
-
-
-def _title(client: str, shop: str) -> str:
-    """The shop's name, with the client's before it when it doesn't say it."""
-    said = re.search(rf"(?<!\w){re.escape(client.casefold())}(?!\w)", shop.casefold())
-    return shop if said else f"{client} · {shop}"
+        return {
+            "value": entry["value"],
+            "stale": now - at >= shops.STALE_AFTER,
+            "at": at.timestamp(),
+            "when": clock_text(at, now),
+        }
 
 
 def admin_address(shop: dict) -> str:

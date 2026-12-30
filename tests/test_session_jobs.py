@@ -7,7 +7,7 @@ import shiboken6
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication
 from session_queue_support import wait_session_jobs
 
 from gui.components.commandbar import BarState
@@ -108,11 +108,8 @@ def test_a_job_covers_the_window_with_an_overlay_that_takes_the_input(win, qtbot
     # QTest sends events straight to the widget it is given, so hit-testing is what shows
     # where a real click would land: the button under the pointer is the overlay mid-job.
     win.command_bar.set_state(BarState.NO_SESSION)
-    button = next(
-        b
-        for b in win.command_bar.findChildren(QPushButton)
-        if b.isEnabled() and b.isVisible()
-    )
+    button = win.command_bar.new_session_button
+    QApplication.processEvents()
     spot = button.mapToGlobal(button.rect().center())
     overlay = win._job_overlay
     assert QApplication.widgetAt(spot) is button

@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from gui import order_finder as gui_finder
 from shopify_tool.order_finder import Hit, Session
@@ -58,7 +58,8 @@ def _box(win, text):
 
 
 def _row(dialog, row):
-    return [dialog.table.item(row, c).text() for c in range(dialog.table.columnCount())]
+    d = dialog.rows.item(row).data(Qt.UserRole)
+    return [d["order"], d["client"], d["session"], d["day"], d["state"], d["tracking"]]
 
 
 def test_nothing_is_read_before_the_box_is_opened(main_window):
@@ -77,7 +78,7 @@ def test_rows_show_client_session_state_and_tracking(main_window):
     dialog.field.setText("1043")
     assert _row(dialog, 0)[4] == "Blocked"
     dialog.field.setText("999")
-    assert dialog.table.rowCount() == 0
+    assert dialog.rows.count() == 0
     assert dialog.status.text() == "No order found"
     dialog.reject()
     assert main_window._find_dialog is None
@@ -222,3 +223,53 @@ def test_the_page_puts_the_cursor_on_the_order_through_a_filter(qtbot):
     bridge.focus_order("#1150")
     _until_js(qtbot, view, "(document.querySelector('.row.cursor') || {}).dataset?.order === '#1150'")
     assert _eval(qtbot, view, "document.getElementById('search').value") == ""
+
+
+def test_escape_empties_the_field_and_closes(main_window):
+    dialog = _box(main_window, "1")
+    search = main_window.command_bar.search
+    QTest.keyClick(search, Qt.Key_Escape)
+    assert main_window._find_dialog is None and search.text() == ""
+    assert not dialog.isVisible()
+
+
+def test_a_click_outside_closes_the_search(main_window):
+    dialog = _box(main_window, "1")
+    QTest.mouseClick(dialog.catcher, Qt.LeftButton, pos=dialog.catcher.rect().bottomRight())
+    assert main_window._find_dialog is None
+
+
+def test_typing_in_the_bar_opens_the_search(main_window):
+    QTest.keyClicks(main_window.command_bar.search, "7")
+    assert main_window._find_dialog is not None
+    assert main_window.command_bar.search.text() == "7"
+    main_window.close_find_order()
+
+
+def test_a_closed_search_never_keeps_the_keys(main_window):
+    # Another window takes the focus: the panel closes, and the field must not
+    # stay the window's focus widget, or the next scan goes into it.
+    other = QWidget()
+    other.show()
+    _box(main_window, "1")
+    other.activateWindow()
+    other.setFocus()
+    main_window.close_find_order()
+    assert main_window.focusWidget() is not main_window.command_bar.search
+    other.close()
+
+
+def test_a_scan_into_the_field_keeps_every_digit(main_window):
+    QTest.keyClicks(main_window.command_bar.search, "10421")
+    assert main_window.command_bar.search.text() == "10421"
+    main_window.close_find_order()
+
+
+def test_keys_never_change_the_client_under_all_clients(main_window):
+    bar = main_window.command_bar
+    bar.set_clients(["A", "B"])
+    bar.set_current_client("A")
+    bar.set_screen(all_clients=True, primary=True)
+    QTest.keyClick(bar.client_selector, Qt.Key_Down)
+    assert bar.current_client() == "A"
+    bar.client_selector.hidePopup()

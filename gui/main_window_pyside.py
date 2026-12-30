@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from gui.actions_handler import ActionsHandler
-from gui.client_settings_dialog import ArchivedClientsDialog
 from gui.components import ConfirmDialog, ErrorBanner, show_error, toast
 from gui.components.commandbar import BarState
 from gui.downloaded_exports import DownloadedExports
@@ -28,8 +27,9 @@ from gui.file_handler import FileHandler
 from gui.log_buffer import ACTIVITY, EXECUTION
 from gui.log_entry import LogEntry
 from gui.log_handler import QtLogHandler
+from gui.manage_clients_dialog import ManageClientsDialog
 from gui.order_desk import OrderDesk
-from gui.order_finder import FindOrderDialog, OrderFinder
+from gui.order_finder import FindOrderPanel, OrderFinder
 from gui.results_bridge import normalize_column_settings, normalize_views
 from gui.selection_helper import SelectionHelper
 from gui.session_write_queue import (
@@ -481,10 +481,7 @@ class MainWindow(QMainWindow):
         self.command_bar.createClientRequested.connect(
             lambda: self.client_directory.open_create_client_dialog(self)
         )
-        self.command_bar.manageGroupsRequested.connect(
-            lambda: self.client_directory.open_groups_dialog(self)
-        )
-        self.command_bar.archivedClientsRequested.connect(self.open_archived_clients)
+        self.command_bar.manageClientsRequested.connect(self.open_manage_clients)
         # The sidebar's refresh button is now a dropdown row: on the shared
         # file server a client added from another PC has no other way in
         # short of restarting the app.
@@ -493,6 +490,14 @@ class MainWindow(QMainWindow):
 
         # Session setup card
         self.command_bar.sessionChosen.connect(self.on_session_selected)
+        self.command_bar.sessionsWanted.connect(
+            lambda: self.ui_manager.refresh_recent_sessions(self.current_client_id, keep=True)
+        )
+        self.command_bar.newSessionForRequested.connect(self.new_session_for)
+        self.command_bar.clientPicked.connect(self._on_client_picked)
+        self.command_bar.clientSitesRequested.connect(self.ui_manager._open_client_sites)
+        self.command_bar.openFolderRequested.connect(self.ui_manager._open_session_folder)
+        self.main_tabs.currentChanged.connect(lambda _i: self.close_find_order())
         self.command_bar.findOrderRequested.connect(self.open_find_order)
         self.command_bar.browseAllRequested.connect(
             lambda: self.main_tabs.setCurrentIndex(2)
@@ -593,17 +598,36 @@ class MainWindow(QMainWindow):
                 self.profile_manager, self.session_manager, self
             )
         finder.refresh()
+        search = self.command_bar.search
         focused = QApplication.focusWidget()
-        dialog = self._find_dialog = FindOrderDialog(finder, self.current_client_id, self)
-        dialog.picked.connect(self.open_found_order)
+        if focused is search:
+            focused = None
+        self.command_bar.set_search_open(True)
+        panel = self._find_dialog = FindOrderPanel(
+            finder, self.current_client_id, search, self, self.command_bar.client_colour
+        )
+        panel.picked.connect(self.open_found_order)
 
-        def closed(_result):
+        def closed():
             self._find_dialog = None
-            if focused is not None and shiboken6.isValid(focused):
+            # Unless the click that closed it went somewhere else.
+            now = QApplication.focusWidget()
+            back = now is None or now is search
+            # Always: a field left as the window's focus widget would take the
+            # next scan with no search open.
+            if self.focusWidget() is search:
+                search.clearFocus()
+            if back and focused is not None and shiboken6.isValid(focused):
                 focused.setFocus()
+            # Last: hiding a narrow bar's field moves the focus by itself.
+            self.command_bar.set_search_open(False)
 
-        dialog.finished.connect(closed)
-        dialog.open()
+        panel.finished.connect(closed)
+        panel.open()
+
+    def close_find_order(self) -> None:
+        if self._find_dialog is not None:
+            self._find_dialog.reject()
 
     def open_found_order(self, hit) -> None:
         """Open the hit's session and put the cursor on its order in Results."""
@@ -886,6 +910,7 @@ class MainWindow(QMainWindow):
             self.current_client_id = None
             self._loaded_client_id = None
             self.command_bar.set_current_client("")
+            self.command_bar.set_state(BarState.NO_CLIENT)
             self.command_bar.set_client_loading(False)
             self.command_bar.set_recent_sessions([])
             self.update_session_info_label()
@@ -941,17 +966,23 @@ class MainWindow(QMainWindow):
             logger.error(headline, exc_info=value)
             show_error(self, shown, _("Details are in Logs."))
 
-    def open_archived_clients(self) -> None:
+    def open_manage_clients(self) -> None:
+        """The archived list is read off the GUI thread before the window opens."""
         worker = Worker(self.profile_manager.list_archived_clients)
-        worker.signals.result.connect(self._show_archived_clients)
+        worker.signals.result.connect(self._show_manage_clients)
         worker.signals.error.connect(self._on_archived_list_error)
         self._start_tracked(worker)
 
-    def _show_archived_clients(self, clients) -> None:
-        self._archived_dialog = ArchivedClientsDialog(
-            clients, restore=self._restore_client_from_dialog, parent=self
+    def _show_manage_clients(self, archived) -> None:
+        self._manage_dialog = ManageClientsDialog(
+            self.groups_manager,
+            self.profile_manager,
+            archived,
+            restore=self._restore_client_from_dialog,
+            parent=self,
         )
-        self._archived_dialog.exec()
+        self._manage_dialog.exec()
+        self.client_directory.refresh()
 
     def _on_archived_list_error(self, error) -> None:
         _exctype, value, _tb = error
@@ -969,7 +1000,7 @@ class MainWindow(QMainWindow):
         self._start_tracked(worker)
 
     def _on_client_restored(self, client_id: str) -> None:
-        self._archived_dialog.remove_row(client_id)
+        self._manage_dialog.remove_archived(client_id)
         toast(self, _("CLIENT_{client_id} restored.", client_id=client_id))
         self.client_directory.refresh()
 
@@ -1015,6 +1046,8 @@ class MainWindow(QMainWindow):
 
         self.current_client_id = client_id
         self._loaded_client_id = None
+        # Browse drops the last client's rows now, not when the load ends.
+        self.session_browser.set_client(client_id, auto_refresh=False)
         self._switch_started = (client_id, time.perf_counter())
         self._switch_timings = None
         # The flush happens in the load worker below, not on the GUI thread (spec B2).
@@ -1121,12 +1154,7 @@ class MainWindow(QMainWindow):
                 f"total {round((now - started[1]) * 1000)} ms"
             )
             self._switch_started = None
-        self.command_bar.set_recent_sessions(
-            [
-                (info.get("session_name", "?"), info.get("session_path"))
-                for info in sessions[:5]
-            ]
-        )
+        self.command_bar.set_recent_sessions(sessions)
 
     def _on_client_data_load_error(self, client_id: str, error):
         _exctype, value, _tb = error
@@ -1234,7 +1262,16 @@ class MainWindow(QMainWindow):
             session_path: Path to the selected session
         """
         logger.info(f"Session selected: {session_path}")
+        client = self.current_client_id
+        if client and client != self._loaded_client_id and self._pending_load():
+            # Opened once the client's settings are in, never with the last one's.
+            self._pending_open = (client, session_path, None)
+            return
         self.load_existing_session(session_path)
+
+    def _pending_load(self) -> bool:
+        """A client's settings are still being read."""
+        return bool(self._client_load_workers) and self.command_bar.is_loading()
 
     def save_session_state(self):
         """Save the current analysis state to the session directory.
@@ -1759,14 +1796,41 @@ class MainWindow(QMainWindow):
         self.raise_()
         self.activateWindow()
 
-    def new_session_from_today(self) -> None:
-        if self.current_client_id and self.current_client_id != self._loaded_client_id:
-            return  # its client is still loading
-        if not self.current_client_id:
-            # A session belongs to a client: ask which.
-            self.command_bar.client_selector.showPopup()
+    def _on_client_picked(self, _client_id: str) -> None:
+        """A client chosen on a screen that covers them all opens its sessions."""
+        if self.main_tabs.currentIndex() in (UIManager.TODAY_PAGE, UIManager.REPORTS_PAGE):
+            self.main_tabs.setCurrentIndex(2)
+
+    def new_session_for(self, client_id: str) -> None:
+        """A new session of the client named beside New session."""
+        self._with_client(client_id, self.actions_handler.create_new_session)
+
+    def open_client_sessions(self, client_id: str) -> None:
+        """Browse, on this client's sessions."""
+        self._with_client(client_id, lambda: self.main_tabs.setCurrentIndex(2))
+
+    def _with_client(self, client_id: str, then) -> None:
+        """Do `then` with `client_id` loaded, switching to it first if need be."""
+        if self._analysis_running:
+            toast(self, _("Wait for the analysis to finish, or cancel it on Setup."), role="info")
             return
-        self.actions_handler.create_new_session()
+        if self._pending_open and self._pending_open[0] == client_id == self.current_client_id:
+            # Its load is already under way: a second one would drop what the
+            # first one opens or creates.
+            self._pending_open = (client_id, None, then)
+            return
+        if client_id == self.current_client_id and client_id == self._loaded_client_id:
+            then()
+            return
+        if self.in_test:
+            toast(self, _("That is off in a test. Close the test first."), role="info")
+            return
+        if not self.confirm_leaving_unsaved():
+            return
+        self._pending_open = (client_id, None, then)
+        self.command_bar.revert_to(client_id)
+        self._switch_client(client_id)
+        self.ui_manager._populate_overflow(self.command_bar)
 
     def _read_session_for_open(self, session_path: str, config: dict) -> tuple:
         """Runs on a worker: land the pending writes, then read the session.

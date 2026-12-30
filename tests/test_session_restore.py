@@ -317,7 +317,7 @@ def test_the_recent_picker_is_emptied_then_filled_off_the_main_thread(main_windo
 
     assert shown == [[]]
     qtbot.waitUntil(lambda: len(shown) == 2, timeout=5000)
-    assert shown[1] == [("S1", "/s/1")]
+    assert [(s.name, s.path) for s in shown[1]] == [("S1", "/s/1")]
     assert threads and threads[0] != main_thread
 
 

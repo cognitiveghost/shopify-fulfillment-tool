@@ -1,6 +1,7 @@
 """The command-bar overflow: two scopes, one menu."""
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
 from shared.components.overflow import OverflowMenu, overflow_button
@@ -76,3 +77,8 @@ def test_repopulating_does_not_pile_up_action_groups(menu):
         menu.add_choice_group(["Light", "Dark"], "Light", lambda _n: None)
 
     assert len(menu.findChildren(QActionGroup)) == 1
+
+
+def test_a_menu_has_a_translucent_window_for_its_round_corners(menu):
+    assert menu.testAttribute(Qt.WA_TranslucentBackground)
+    assert menu.property("rounded") is True

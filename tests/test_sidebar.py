@@ -49,12 +49,12 @@ def test_a_long_server_path_elides_instead_of_widening(sidebar):
     assert sidebar.path_label.toolTip() == LONG_PATH
 
 
-def test_the_theme_segments_ask_for_their_theme(sidebar):
-    seen = []
-    sidebar.themeRequested.connect(seen.append)
-    sidebar.dark_button.click()
-    sidebar.light_button.click()
-    assert seen == ["dark", "light"]
+def test_the_theme_toggle_is_the_only_theme_control_and_always_shown(sidebar):
+    for expanded in (True, False):
+        sidebar.set_expanded(expanded)
+        assert not sidebar.theme_toggle.isHidden(), expanded
+    for gone in ("light_button", "dark_button", "theme_segment"):
+        assert not hasattr(sidebar, gone), gone
 
 
 def test_the_collapsed_theme_button_always_asks_for_the_other_theme(sidebar):

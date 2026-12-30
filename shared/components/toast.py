@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QMainWindow,
     QPushButton,
     QStatusBar,
@@ -129,6 +130,10 @@ class Toast(QFrame):
         bar = host.findChild(QStatusBar) if isinstance(host, QMainWindow) else None
         if bar is not None and not bar.isHidden():
             bottom -= bar.height()
+        # A small window keeps its buttons in a foot (DialogFrame): stay above them.
+        foot = getattr(host, "foot", None)
+        if isinstance(foot, QLayout) and foot.geometry().height():
+            bottom = min(bottom, foot.geometry().top())
         width = max(0, min(self.MAX_WIDTH, host.width() - 2 * self.MARGIN))
         self.setFixedWidth(width)
         self.adjustSize()

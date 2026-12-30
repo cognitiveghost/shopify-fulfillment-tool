@@ -15,6 +15,7 @@ from PySide6.QtWidgets import QMenu
 
 from gui.components.error_banner import show_error
 from shared import i18n
+from shared.components.overflow import round_menu
 from shared.file_lock import FileLockError
 from shared.i18n import _, _n
 from shopify_tool import client_sites, order_compare, order_panel, shipments, shops
@@ -219,7 +220,7 @@ class OrderDesk(QObject):
         return picked
 
     def choose_shop(self, shop_list: list) -> dict | None:
-        menu = QMenu(self.mw)
+        menu = round_menu(QMenu(self.mw))
         menu.addSection(_("Which shop is this order from?"))
         actions = {menu.addAction(s["name"].replace("&", "&&")): s for s in shop_list}
         chosen = menu.exec(QCursor.pos())

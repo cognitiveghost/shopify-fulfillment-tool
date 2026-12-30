@@ -1,8 +1,9 @@
-"""Find an order in any session (Ctrl+K): the reading and the box.
+"""Find an order in any session (Ctrl+K): the reading and the drop-down.
 
 OrderFinder reads off the GUI thread and only reads the server. It is created
-when the box is first opened, so nothing is read before that. FindOrderDialog
-shows what it holds and reports the hit the operator picks.
+when the search is first opened, so nothing is read before that. FindOrderPanel
+is the list under the command bar's field: it shows what the finder holds and
+reports the hit the operator picks.
 
 The reading threads are daemon threads, so closing the app never waits for a
 slow share.
@@ -14,21 +15,25 @@ import threading
 import time
 from datetime import datetime
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QRegion
 from PySide6.QtWidgets import (
     QAbstractItemView,
-    QDialog,
-    QHeaderView,
+    QApplication,
+    QFrame,
+    QHBoxLayout,
     QLabel,
-    QLineEdit,
-    QTableWidget,
-    QTableWidgetItem,
+    QListWidget,
+    QListWidgetItem,
+    QStyle,
+    QStyledItemDelegate,
     QVBoxLayout,
+    QWidget,
 )
 
 from gui.theme_manager import font_css, get_theme_manager
 from gui.today_page import _list_sessions, _reachable
+from shared.components.bar import draw_dot, path_font, role_font
 from shared.i18n import _
 from shopify_tool import fulfillment_history
 from shopify_tool.order_finder import (
@@ -248,6 +253,10 @@ class OrderFinder(QObject):
         self.index.save()
         self.changed.emit()
 
+    def tracking_read(self, hit: Hit) -> bool:
+        """Whether the hit's shipments have been looked at yet."""
+        return hit.session.path in self._tracking
+
     def details(self, hit: Hit) -> tuple:
         """(True Ready / False Blocked / None unknown, tracking or "")."""
         session = hit.session
@@ -281,121 +290,296 @@ class OrderFinder(QObject):
         self.changed.emit()  # the box asks again for what it now shows
 
 
-def _date(created_at: str) -> str:
+def _day(created_at: str) -> str:
+    """"today", "yesterday", or "12-22"."""
     try:
-        return datetime.fromisoformat(created_at).strftime("%d.%m.%Y")
+        moment = datetime.fromisoformat(created_at)
     except ValueError:
         return ""
+    now = datetime.now(moment.tzinfo)
+    days = (now.date() - moment.date()).days
+    if days == 0:
+        return _("today")
+    if days == 1:
+        return _("yesterday")
+    return f"{moment:%m-%d}" if moment.year == now.year else f"{moment:%Y-%m-%d}"
 
 
-class FindOrderDialog(QDialog):
-    """A box over the window: type a number, Enter or a click opens the session."""
+class _HitDelegate(QStyledItemDelegate):
+    """Two lines: the order with what was typed lit, the client over its
+    session, then tracking and Ready or Blocked."""
+
+    HEIGHT = 52
+
+    def sizeHint(self, option, index) -> QSize:
+        return QSize(100, self.HEIGHT)
+
+    def paint(self, painter, option, index):
+        theme = get_theme_manager().get_current_theme()
+        hit = index.data(Qt.UserRole)
+        rect = option.rect
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        if option.state & QStyle.State_Selected:
+            tint = QColor(theme.text)
+            tint.setAlphaF(0.09)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(tint)
+            painter.drawRoundedRect(rect, 8, 8)
+
+        def text(box: QRect, value: str, colour: str, font: QFont, align=Qt.AlignLeft) -> int:
+            metrics = QFontMetrics(font)
+            shown = metrics.elidedText(value, Qt.ElideRight, max(box.width(), 0))
+            painter.setFont(font)
+            painter.setPen(QColor(colour))
+            painter.drawText(box, int(Qt.AlignVCenter | align), shown)
+            return metrics.horizontalAdvance(shown)
+
+        small = role_font(option.font, "caption")
+        mono = path_font(option.font, mono=True)
+        small_mono = role_font(mono, "caption")
+
+        # The order number, the typed part in the info colour.
+        order, typed = hit["order"].lstrip("#"), hit["typed"].strip().lstrip("#")
+        start = order.casefold().find(typed.casefold()) if typed else -1
+        x = rect.left() + 12
+        pieces = [(order, False)]
+        if start >= 0:
+            end = start + len(typed)
+            pieces = [(order[:start], False), (order[start:end], True), (order[end:], False)]
+        for piece, lit in pieces:
+            if piece:
+                x += text(QRect(x, rect.top(), rect.left() + 112 - x, rect.height()), piece,
+                          theme.status_info if lit else theme.text, mono)
+
+        right = rect.right() - 12
+        if hit["state"]:
+            bold = QFont(small)
+            bold.setBold(True)
+            width = QFontMetrics(bold).horizontalAdvance(hit["state"]) + 20
+            pill = QRect(right - width, rect.center().y() - 10, width, 22)
+            tone = "success" if hit["ready"] else "danger"
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(getattr(theme, f"status_{tone}_bg")))
+            painter.drawRoundedRect(QRectF(pill), 11, 11)
+            text(pill, hit["state"], getattr(theme, f"status_{tone}"), bold, Qt.AlignHCenter)
+            right = pill.left() - 10
+
+        left = rect.left() + 120
+        tracking = hit["tracking"] or (_("no tracking yet") if hit["no_tracking"] else "")
+        if tracking:
+            width = min(QFontMetrics(small).horizontalAdvance(tracking) + 2, (right - left) // 2)
+            text(QRect(right - width, rect.top(), width, rect.height()), tracking,
+                 theme.text_secondary, small, Qt.AlignRight)
+            right -= width + 10
+
+        half = rect.height() // 2
+        if hit["colour"]:
+            draw_dot(painter, hit["colour"], left, rect.top() + half // 2 + 5)
+        text(QRect(left + 18, rect.top() + 6, right - left - 18, half - 4), hit["client"],
+             theme.text, option.font)
+        under = " · ".join(t for t in (hit["session"], hit["day"]) if t)
+        text(QRect(left, rect.top() + half, right - left, half - 6), under,
+             theme.text_secondary, small_mono)
+        painter.restore()
+
+
+class _Catcher(QWidget):
+    """Under the panel, over everything but the field: a click there closes
+    the search. An application-wide event filter did the same and crashed:
+    it wraps every object in the app, half-built ones too."""
+
+    clicked = Signal()
+
+    def __init__(self, window):
+        super().__init__(window)
+        self.setStyleSheet("background: transparent;")
+
+    def cover(self, field) -> None:
+        self.setGeometry(self.parentWidget().rect())
+        hole = QRect(field.mapTo(self.parentWidget(), QPoint(0, 0)), field.size())
+        self.setMask(QRegion(self.rect()) - QRegion(hole))
+
+    def mousePressEvent(self, event) -> None:
+        self.clicked.emit()
+
+
+class FindOrderPanel(QFrame):
+    """The drop-down under the search field: type a number, Enter or a click
+    opens the session. The field is the command bar's; the panel is a child of
+    the window, so the keys stay with the field."""
 
     picked = Signal(object)  # Hit
+    finished = Signal()
 
-    def __init__(self, finder: OrderFinder, current_client: str | None, parent=None):
-        super().__init__(parent, Qt.Dialog | Qt.FramelessWindowHint)
-        self.setAttribute(Qt.WA_DeleteOnClose)
-        self.setModal(True)
+    WIDTH = 620
+    _ROWS_SHOWN = 6
+
+    def __init__(self, finder: OrderFinder, current_client: str | None, field, window, colour_of):
+        super().__init__(window)
         self.setObjectName("findOrder")
+        self.setAttribute(Qt.WA_StyledBackground, True)
         self.finder = finder
         self.current_client = current_client
+        self.field = field
+        self._window = window
+        self._colour_of = colour_of  # client id -> hex, or None
         self.hits: list = []
         self._more = False
         self._moved = False  # the operator chose a row with the arrows
         self._enter_waits = False  # Enter came while sessions were still being read
+        self._closed = False
+        self.catcher = _Catcher(window)
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 16, 16, 12)
-        layout.setSpacing(10)
-        self.field = QLineEdit(self)
-        self.field.setPlaceholderText(_("Order number"))
-        self.field.setAccessibleName(_("Find an order"))
-        layout.addWidget(self.field)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setSpacing(6)
 
-        self.table = QTableWidget(0, 6, self)
-        self.table.setHorizontalHeaderLabels(
-            [_("Order"), _("Client"), _("Session"), _("Date"), _("Status"), _("Tracking")]
-        )
-        self.table.verticalHeader().hide()
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.setShowGrid(False)
-        self.table.setFocusPolicy(Qt.NoFocus)  # the keys stay with the field
-        header = self.table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeToContents)
-        header.setStretchLastSection(True)
-        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        layout.addWidget(self.table, 1)
+        self.rows = QListWidget(self)
+        self.rows.setFrameShape(QFrame.NoFrame)
+        self.rows.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.rows.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.rows.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        self.rows.setFocusPolicy(Qt.NoFocus)  # the keys stay with the field
+        self.rows.setItemDelegate(_HitDelegate(self.rows))
+        layout.addWidget(self.rows)
 
+        foot = QHBoxLayout()
+        foot.setContentsMargins(8, 0, 8, 0)
         self.status = QLabel(self)
         self.status.setWordWrap(True)
-        layout.addWidget(self.status)
+        self.count = QLabel(self)
+        foot.addWidget(self.status, 1)
+        foot.addWidget(self.count, 0, Qt.AlignRight)
+        layout.addLayout(foot)
 
         theme = get_theme_manager().get_current_theme()
         self.setStyleSheet(
-            f"QDialog#findOrder {{ background-color: {theme.surface};"
-            f" border: 1px solid {theme.border}; }}"
-            f" QTableWidget {{ border: none; background-color: {theme.surface}; }}"
-            f" QTableWidget::item {{ border: none; padding: 0px 8px; }}"
-            f" QTableWidget::item:selected {{ background-color: {theme.selection_bg};"
-            f" color: {theme.text}; }}"
-            f" QHeaderView::section {{ background-color: {theme.surface_sunken};"
-            f" color: {theme.text_secondary}; border: none; padding: 6px 8px; }}"
+            f"QFrame#findOrder {{ background-color: {theme.surface_overlay};"
+            f" border: 1px solid {theme.border_subtle}; border-radius: 12px; }}"
+            f"#findOrder QWidget {{ background-color: transparent; }}"
+            f"#findOrder QScrollBar:vertical {{ background: transparent; width: 6px; }}"
+            f"#findOrder QScrollBar::handle:vertical {{ background: {theme.border};"
+            f" border-radius: 3px; min-height: 24px; }}"
         )
-        self.status.setStyleSheet(f"{font_css('caption')} color: {theme.text_secondary};")
-        width = min(820, parent.width() - 80) if parent else 820
-        self.resize(width, 420)
-        if parent:
-            top = parent.mapToGlobal(parent.rect().topLeft())
-            self.move(top.x() + (parent.width() - width) // 2, top.y() + 90)
+        quiet = f"{font_css('caption')} color: {theme.text_secondary};"
+        self.status.setStyleSheet(quiet)
+        self.count.setStyleSheet(quiet)
 
+        self.rows.itemClicked.connect(lambda item: self._pick(self.rows.row(item)))
+
+    # --- open and close ----------------------------------------------------
+
+    def open(self) -> None:
         self.field.textChanged.connect(self._on_text)
         self.field.installEventFilter(self)
-        self.table.cellClicked.connect(lambda row, _col: self._pick(row))
-        finder.changed.connect(self.redraw)
+        self._window.installEventFilter(self)
+        self.catcher.clicked.connect(self.reject)
+        self.catcher.show()
+        self.catcher.raise_()
+        QApplication.instance().focusChanged.connect(self._on_focus)
+        self.finder.changed.connect(self.redraw)
+        # Not ShortcutFocusReason: that selects all, and typing is what opens it.
+        self.field.setFocus(Qt.OtherFocusReason)
         self.redraw()
-        self.field.setFocus()
+        self.show()
+        self.raise_()
+        self._place()
+
+    def reject(self) -> None:
+        """Close: the field is emptied and nothing opens."""
+        if self._closed:
+            return
+        self._closed = True
+        self._enter_waits = False
+        self.finder.changed.disconnect(self.redraw)
+        QApplication.instance().focusChanged.disconnect(self._on_focus)
+        self.catcher.hide()
+        self.catcher.deleteLater()
+        self._window.removeEventFilter(self)
+        self.field.removeEventFilter(self)
+        self.field.textChanged.disconnect(self._on_text)
+        self.field.clear()
+        self.hide()
+        self.finished.emit()
+        self.deleteLater()
+
+    def _mine(self, widget) -> bool:
+        return widget is self.field or widget is self or self.isAncestorOf(widget)
+
+    def _on_focus(self, _old, new) -> None:
+        # None is the app losing focus: it comes back to the field.
+        if new is not None and not self._mine(new):
+            self.reject()
+
+    def _place(self) -> None:
+        window = self._window
+        width = min(self.WIDTH, window.width() - 40)
+        self.setFixedWidth(width)
+        self.layout().activate()
+        self.resize(width, self.sizeHint().height())
+        under = self.field.mapTo(window, QPoint(self.field.width() // 2, self.field.height() + 6))
+        x = max(20, min(under.x() - width // 2, window.width() - width - 20))
+        self.move(x, under.y())
+        self.catcher.cover(self.field)
+
+    # --- what it shows -----------------------------------------------------
 
     def _on_text(self, _text: str) -> None:
         self._moved = self._enter_waits = False
-        self.table.setCurrentCell(-1, -1)
+        self.rows.setCurrentRow(-1)
         self.redraw()
 
+    def _row(self, hit) -> dict:
+        ready, tracking = self.finder.details(hit)
+        return {
+            "order": hit.order,
+            "typed": self.field.text(),
+            "client": hit.session.client_name,
+            "colour": self._colour_of(hit.session.client_id),
+            "session": hit.session.name,
+            "day": _day(hit.session.created_at),
+            "ready": ready,
+            "state": "" if ready is None else (_("Ready") if ready else _("Blocked")),
+            "tracking": tracking,
+            "no_tracking": not tracking and self.finder.tracking_read(hit),
+        }
+
     def redraw(self) -> None:
-        row = self.table.currentRow()
+        row = self.rows.currentRow()
         chosen = self.hits[row] if self._moved and 0 <= row < len(self.hits) else None
         result = self.finder.index.search(self.field.text(), self.current_client)
         self.hits, self._more = result.hits, result.more
         self.finder.want_details(self.hits)
-        self.table.setRowCount(len(self.hits))
-        theme = get_theme_manager().get_current_theme()
-        for i, hit in enumerate(self.hits):
-            ready, tracking = self.finder.details(hit)
-            state = "" if ready is None else (_("Ready") if ready else _("Blocked"))
-            cells = (
-                hit.order,
-                hit.session.client_name,
-                hit.session.name,
-                _date(hit.session.created_at),
-                state,
-                tracking,
+        self.rows.clear()
+        for hit in self.hits:
+            data = self._row(hit)
+            item = QListWidgetItem()
+            item.setData(Qt.UserRole, data)
+            item.setData(
+                Qt.AccessibleTextRole,
+                " ".join(filter(None, (data["order"], data["client"], data["session"],
+                                       data["state"], data["tracking"]))),
             )
-            for column, text in enumerate(cells):
-                item = QTableWidgetItem(text)
-                if column == 4 and ready is not None:
-                    item.setForeground(QColor(theme.status_success if ready else theme.status_danger))
-                self.table.setItem(i, column, item)
+            self.rows.addItem(item)
         if self.hits:
-            self.table.selectRow(self.hits.index(chosen) if chosen in self.hits else 0)
-        self.table.setVisible(bool(self.hits))
-        self.status.setText(self._status_text(result.more))
+            self.rows.setCurrentRow(self.hits.index(chosen) if chosen in self.hits else 0)
+        self.rows.setVisible(bool(self.hits))
+        self.rows.setFixedHeight(min(len(self.hits), self._ROWS_SHOWN) * _HitDelegate.HEIGHT + 2)
+        self._show_status()
+        if not self._closed:
+            self._place()
         if self._enter_waits and not self.finder.scanning:
             self._enter_waits = False
             # Not after a lost server: not every session was looked at.
             if not self.finder.lost and self.hits and self._exact(0):
                 self._pick(0)
+
+    def _show_status(self) -> None:
+        finder = self.finder
+        self.status.setText(self._status_text(self._more))
+        done = not finder.scanning and not finder.lost and finder.total is not None
+        self.count.setText(_("Sessions searched: {count}", count=finder.total) if done else "")
 
     def _status_text(self, more: bool) -> str:
         finder = self.finder
@@ -407,7 +591,7 @@ class FindOrderDialog(QDialog):
             parts.append(_("No order found"))
         if self._enter_waits:
             parts.append(_("Opens when the search finishes"))
-        elif self.hits and (self._moved or self._exact(max(self.table.currentRow(), 0))):
+        elif self.hits and (self._moved or self._exact(max(self.rows.currentRow(), 0))):
             parts.append(_("Enter opens the session at this order"))
         elif self.hits:
             parts.append(_("Click a row, or pick one with the arrow keys"))
@@ -430,7 +614,7 @@ class FindOrderDialog(QDialog):
         )
 
     def _on_enter(self) -> None:
-        row = self.table.currentRow()
+        row = self.rows.currentRow()
         chosen = self._moved and 0 <= row < len(self.hits)
         # A scanner sends Enter at once. A number that only starts like the
         # scanned one never opens by itself, and while sessions are still being
@@ -446,25 +630,30 @@ class FindOrderDialog(QDialog):
     def _pick(self, row: int) -> None:
         if 0 <= row < len(self.hits):
             hit = self.hits[row]
-            self.accept()
+            self.reject()
             self.picked.emit(hit)
 
     def eventFilter(self, obj, event) -> bool:
-        if obj is self.field and event.type() == QEvent.KeyPress:
+        kind = event.type()
+        if obj is self.field and kind == QEvent.KeyPress:
             key = event.key()
             if key in (Qt.Key_Down, Qt.Key_Up) and self.hits:
                 step = 1 if key == Qt.Key_Down else -1
-                row = max(0, min(len(self.hits) - 1, self.table.currentRow() + step))
+                row = max(0, min(len(self.hits) - 1, self.rows.currentRow() + step))
                 self._moved, self._enter_waits = True, False
-                self.table.selectRow(row)
-                self.status.setText(self._status_text(self._more))
+                self.rows.setCurrentRow(row)
+                self._show_status()
                 return True
             if key in (Qt.Key_Return, Qt.Key_Enter):
                 self._on_enter()
                 return True
-        return super().eventFilter(obj, event)
-
-    def done(self, result: int) -> None:
-        self._enter_waits = False
-        self.finder.changed.disconnect(self.redraw)
-        super().done(result)
+            if key == Qt.Key_Escape:
+                self.reject()
+                return True
+        # Esc is also a shortcut elsewhere: here it closes the search.
+        if obj is self.field and kind == QEvent.ShortcutOverride and event.key() == Qt.Key_Escape:
+            event.accept()
+            return True
+        if obj is self._window and kind == QEvent.Resize:
+            self._place()
+        return False

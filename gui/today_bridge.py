@@ -20,7 +20,8 @@ class TodayBridge(PageBridge):
     stateChanged = Signal()
     refreshRequested = Signal()
     actionRequested = Signal(str)
-    newSessionRequested = Signal()
+    newSessionRequested = Signal(str)
+    browseRequested = Signal(str)
     shopsReadRequested = Signal()
     shopSignInRequested = Signal(str)
     closeRequested = Signal(str)
@@ -59,9 +60,15 @@ class TodayBridge(PageBridge):
     def undo(self) -> None:
         self.undoRequested.emit()
 
-    @Slot()
-    def newSession(self) -> None:
-        self.newSessionRequested.emit()
+    @Slot(str)
+    def newSession(self, client_id) -> None:
+        if isinstance(client_id, str) and client_id:
+            self.newSessionRequested.emit(client_id)
+
+    @Slot(str)
+    def browse(self, client_id) -> None:
+        if isinstance(client_id, str) and client_id:
+            self.browseRequested.emit(client_id)
 
     @Slot()
     def readShops(self) -> None:

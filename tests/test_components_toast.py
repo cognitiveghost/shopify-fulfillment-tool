@@ -5,8 +5,16 @@ Spec: docs/superpowers/specs/2026-09-10-phase9-bundle9-message-boxes-design.md Â
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication, QDialog, QMainWindow, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QDialog,
+    QDialogButtonBox,
+    QMainWindow,
+    QVBoxLayout,
+    QWidget,
+)
 
+from shared.components.dialog import DialogFrame
 from shared.components.toast import Toast, toast
 from shared.theme import current_tokens
 
@@ -138,3 +146,16 @@ def test_the_edge_follows_a_theme_toggle(window):
         assert current_tokens().status_success in shown.styleSheet()
     finally:
         set_current(before)
+
+
+def test_a_toast_on_a_small_window_stays_above_its_buttons(qtbot):
+    window = DialogFrame(title="Manage clients")
+    qtbot.addWidget(window)
+    window.body.addSpacing(300)
+    close = window.buttons.addButton(QDialogButtonBox.StandardButton.Close)
+    window.show()
+    QApplication.processEvents()
+
+    shown = toast(window, "Group created")
+
+    assert shown.geometry().bottom() < close.mapTo(window, close.rect().topLeft()).y()

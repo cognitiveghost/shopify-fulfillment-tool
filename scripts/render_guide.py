@@ -162,7 +162,8 @@ def newest_session(session_manager, client_id: str) -> Path:
 
 
 def render(window, out: Path, lang: str) -> None:
-    from gui.client_settings_dialog import ArchivedClientsDialog, ClientCreationDialog
+    from gui.client_settings_dialog import ClientCreationDialog
+    from gui.manage_clients_dialog import ManageClientsDialog
     from gui.settings.window import SettingsWindow
 
     bar = window.command_bar
@@ -183,7 +184,7 @@ def render(window, out: Path, lang: str) -> None:
     orders = [o for entry in box.finder.index._entries.values() for o in entry["orders"]]
     box.field.setText(max(orders).lstrip("#")[:-2])  # several rows
     pump(800)
-    grab(window, out, "find-order", ((box, None),))
+    grab(window, out, "find-order")  # a child of the window: it is in the grab
     box.reject()
     window.main_tabs.setCurrentIndex(0)
     settle(window, 1200)
@@ -244,9 +245,16 @@ def render(window, out: Path, lang: str) -> None:
     # Last: the archive and restore write to the log.
     # One archived client, so the dialog shows a row; restored straight after.
     window.profile_manager.archive_client("HERBAR")
-    with shown_not_executed(ArchivedClientsDialog, out, "client-archived"):
-        window.open_archived_clients()
-        pump(300)
+    with shown_not_executed(ManageClientsDialog, out, "client-archived"):
+        show = ManageClientsDialog.exec
+
+        def on_archived(dialog):
+            dialog.tabs.button(1).click()
+            return show(dialog)
+
+        with patch.object(ManageClientsDialog, "exec", on_archived):
+            window.open_manage_clients()
+            pump_until(lambda: getattr(window, "_manage_dialog", None) is not None)
     window.profile_manager.restore_client("HERBAR")
 
     # The language segment is in the sidebar footer; the menu holds the updates entry.

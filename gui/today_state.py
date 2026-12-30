@@ -5,6 +5,7 @@ session's stage word, tone and rules are Browse's (gui/browse_state.py and
 shopify_tool/session_lifecycle.py), never a second copy.
 """
 
+import re
 from datetime import datetime, timedelta
 
 from gui.browse_state import _STATUS_LABELS, _TONES, _dot
@@ -25,7 +26,7 @@ FINISHED_DAYS = 2
 
 # What needs a person first, then what is being packed. Its keys are the open
 # stages; "shipped" and "closed" are finished, anything else is set aside.
-# The order is the page's order: each stage gets its own heading.
+# The order is the order of one client's sessions on the page.
 _ORDER = ("paused", "stale", "incomplete", "packed", "analysed", "loaded", "packing")
 # stage -> (what the button does, its words). Packing has no next step.
 _ACTIONS = {
@@ -178,9 +179,9 @@ def _finished_at(entry: dict) -> datetime | None:
     return max((s for s in stamps if s is not None), default=None)
 
 
-def _sessions(clients: dict, names: dict, now: datetime) -> tuple[list, list, list]:
-    """(open rows in order, finished rows, "3 older sessions" lines)."""
-    rows, finished, older = [], [], []
+def _sessions(clients: dict, names: dict, now: datetime) -> tuple[list, list, dict]:
+    """(open rows, finished rows, {client id: open sessions too old to list})."""
+    rows, finished, older = [], [], {}
     for client_id, sessions in clients.items():
         client = names.get(client_id) or client_id
         old = 0
@@ -212,10 +213,11 @@ def _sessions(clients: dict, names: dict, now: datetime) -> tuple[list, list, li
             comment = entry.get("comments")
             action, words = _ACTIONS.get(status, ("", ""))
             # A date that can't be read sorts first: it may be the oldest.
-            order = (_ORDER.index(status), active.timestamp() if active else 0.0, client, name)
+            order = (_ORDER.index(status), active.timestamp() if active else 0.0, name)
             missing = untracked_orders(entry) if status == "packed" else []
             rows.append((order, {
                 "key": row_key(client_id, name),
+                "client_id": client_id,
                 "client": client,
                 "session": name,
                 "stage": status,
@@ -233,16 +235,49 @@ def _sessions(clients: dict, names: dict, now: datetime) -> tuple[list, list, li
                 "action_label": _(words) if words else "",
             }))
         if old:
-            older.append((client, _(
-                "{client}: {sessions} in Browse",
-                client=client,
-                sessions=_n("{n} older session is", "{n} older sessions are", old),
-            )))
+            older[client_id] = old
     return (
         [row for _order, row in sorted(rows, key=lambda r: r[0])],
         [row for _when, row in sorted(finished, key=lambda r: r[0], reverse=True)],
-        [line for _client, line in sorted(older)],
+        older,
     )
+
+
+def _colour(value) -> str:
+    """The client's own colour, only as a hex: it goes into the page's style."""
+    return value if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", value) else ""
+
+
+def _blocks(clients: dict, names: dict, colours: dict, rows: list) -> list:
+    """One block per client: those with a next step first, then by name."""
+    of: dict = {}
+    for row in rows:
+        of.setdefault(row["client_id"], []).append(row)
+    blocks = [
+        {
+            "id": client_id,
+            "name": names.get(client_id) or client_id,
+            "colour": _colour(colours.get(client_id)),
+            "error": _("CLIENT_{client_id} could not be read", client_id=client_id)
+            if sessions is None else "",
+            "rows": of.get(client_id, []),
+        }
+        for client_id, sessions in clients.items()
+    ]
+    return sorted(
+        blocks,
+        key=lambda b: (not any(r["action"] for r in b["rows"]), b["name"].casefold(), b["id"]),
+    )
+
+
+def _summary(total: int, need: int) -> str:
+    if not total:
+        return _("No open sessions")
+    if not need:
+        return _n("{n} open session", "{n} open sessions", total)
+    if need == total:
+        return _n("{n} session needs you", "{n} sessions need you", need)
+    return _n("{n} of {total} sessions needs you", "{n} of {total} sessions need you", need, total=total)
 
 
 def today_state(
@@ -253,6 +288,7 @@ def today_state(
     reading: tuple[int, int] | None,
     updated: datetime | None,
     lost: bool,
+    colours: dict | None = None,
 ) -> dict:
     """The map the Today page draws.
 
@@ -262,33 +298,27 @@ def today_state(
     can't be reached: the rows stay and their buttons go off.
     """
     rows, finished, older = _sessions(clients, names, now)
-    unreadable = [
-        _("CLIENT_{client_id} could not be read", client_id=client_id)
-        for client_id, sessions in clients.items()
-        if sessions is None
-    ]
+    blocks = _blocks(clients, names, colours or {}, rows)
     need = sum(1 for row in rows if row["action"])
 
-    if rows or finished or older or unreadable:
+    if clients:
         view = "list"
     elif lost:
         view = "lost"
     elif reading is not None or updated is None:
         view = "loading"
-    elif not clients:
-        view = "no_clients"
     else:
-        view = "nothing"
+        view = "no_clients"
 
-    summary = ""
-    if view == "list":
-        summary = _n("{n} open session", "{n} open sessions", len(rows))
-        if need:
-            summary = _("{sessions}, {n} need you", sessions=summary, n=need)
+    # "No open sessions" is never said over a client that couldn't be read.
+    unread = any(block["error"] for block in blocks)
+    # Nor before every client has been read.
+    partial = unread or reading is not None
+    summary = _summary(len(rows), need) if view == "list" and (rows or not partial) else ""
     read_note = ""
     if reading is not None and view == "list":
         read_note = _("Reading {done} of {total} clients…", done=reading[0], total=reading[1])
-    elif updated is not None and view in ("list", "nothing"):
+    elif updated is not None and view == "list":
         read_note = _("updated {time}", time=f"{updated:%H:%M}")
 
     return {
@@ -302,8 +332,12 @@ def today_state(
             if lost and updated
             else _("The server can't be reached.") if lost else ""
         ),
-        "rows": rows,
+        "clients": blocks,
+        "rows": [row for block in blocks for row in block["rows"]],
         "finished": finished,
-        "older": older,
-        "unreadable": unreadable,
+        "older": [
+            {"id": b["id"], "name": b["name"], "count": older[b["id"]]}
+            for b in sorted(blocks, key=lambda b: b["name"].casefold())
+            if b["id"] in older
+        ],
     }

@@ -18,8 +18,8 @@ Packing Tool packs the packing lists that Fulfilment made. The steps are:
 
 1. Open **Fulfilment Tool**.
 2. Look at the bottom of the left sidebar. **Server connected** means this PC can reach the server. If it says **Server unreachable**, see section 11.
-3. To change the language, click **EN** or **BG** at the bottom of the sidebar. To switch the theme, click **Light** or **Dark**.
-4. Click ⋯ at the top right. The menu has **User guide**, **Server connection…**, **Check for updates…** and **Keyboard shortcuts…**.
+3. To change the language, click **EN** or **BG** at the bottom of the sidebar. To switch the theme, click the sun or moon icon beside them.
+4. Click ⋯ at the top right. The menu has **Client settings** and **Shops…** for the chosen client, then **User guide**, **Keyboard shortcuts…**, **Server connection…** and **Check for updates…** (with this PC's version).
 
 ![Setup with client ALMA chosen and no session open](img/en/start.png)
 
@@ -27,7 +27,7 @@ Packing Tool packs the packing lists that Fulfilment made. The steps are:
 
 #### Today: every client's open sessions
 
-The app opens on **Today**. It needs no client chosen. It lists the open sessions of all clients in one list, grouped by stage, the ones that need you first. If any client has a shop set up, the **Shops** card stands beside the list, or below it in a narrow window.
+The app opens on **Today**. It needs no client chosen. It has one row for every client: the client's name, its shops' numbers and its open sessions. Clients with a session that waits for you come first, then the others by name. In a narrow window the shop numbers stand under the client's name.
 
 ![The Today page listing open sessions with their stage and next step](img/en/today.png)
 
@@ -39,19 +39,21 @@ The app opens on **Today**. It needs no client chosen. It lists the open session
 | Paused, Stale, Incomplete | **Open session** | Opens the session. |
 | Packing | none | Shows how many orders are packed. |
 
-
+- A client with nothing open says **No open session**. **New session** on that row starts one for that client.
 - A Packed row where only some orders have a tracking number names the ones without it, such as **No tracking: #1042**. Point at the line to see all of them.
 - **Close**, on a Packed or Analysed session, finishes it with no next step: for a courier whose tracking the app cannot read, or a session that does not need Packing Tool. **Undo** on the message puts it back, and so does **Status**, **Active** in Browse.
 - A button switches to the session's client for you.
 - **Refresh** (F5) reads the server again. Ctrl+0 comes back to Today.
-- A session with nothing new for 14 days is not listed. A line says how many there are in **Browse**.
+- A session with nothing new for 14 days is not listed. The line **Older open sessions** at the bottom counts them for each client; click a name to see them in **Browse**.
 - **Finished in the last 2 days**, at the bottom of the list, opens the shipped and closed sessions.
 - **CLIENT_… could not be read** means that client's folder didn't answer. The other clients are still shown.
 - If the server can't be reached, the last rows stay and their buttons are off.
 
 #### Find an order
 
-Press **Ctrl+K**, or **Find an order** in the top bar, and type the order number. The box lists every session of every client that has it, with Ready or Blocked and the tracking number. The chosen client comes first, then the newest.
+Press **Ctrl+K**, or click **Find an order in any session** in the middle of the top bar (on a narrow window, the search icon), and type the order number. The list under it shows every session of every client that has it, with Ready or Blocked and the tracking number. The chosen client comes first, then the newest. **Esc** clears and closes it.
+
+The left end of the top bar shows the client and the open session. Click the session to open one of the client's newest five, **Browse all sessions** or **Open folder**. On Today and Reports it says **All clients**: picking a client there opens its sessions in Browse, and **New session** asks which client it is for.
 
 ![The Find an order box listing the sessions that have an order](img/en/find-order.png)
 
@@ -67,7 +69,7 @@ Each session, stock file and report belongs to one client.
 2. To find a client, type in **Filter clients**.
 3. Click the client you need.
 
-![The client menu open, listing the clients with Refresh clients, New client…, Manage groups… and Archived clients… below](img/en/client-menu.png)
+![The client menu open, listing the clients with Refresh clients, New client… and Manage clients… below](img/en/client-menu.png)
 
 ### 4. Start a session and load the files
 
@@ -123,7 +125,7 @@ To add a product to an order:
 
 #### Compare with the client's sites
 
-Click ⋯, then **Client sites…**. The window shows the chosen client's sites, next to the app: each shop set up in **Shops…** by name (or Shopify while there is none), then PostOne and DPD. This window only shows the sites; the app reads a shop only for the counts below, and for one order when you press **Compare with the page**.
+Click the globe icon at the top right. The window shows the chosen client's sites, next to the app: each shop set up in **Shops…** by name (or Shopify while there is none), then PostOne and DPD. This window only shows the sites; the app reads a shop only for the counts below, and for one order when you press **Compare with the page**.
 
 1. The first time, click **⋯** in the window, then **Addresses…**, and enter the client's site addresses. Every PC sees them.
 2. Sign in on the site. Each client has its own sign-ins, saved on this PC only. They stay after the app is closed, until you sign out or the site ends them. Anyone using this Windows account can then open the site.
@@ -152,11 +154,11 @@ Today can show how many orders each client's Shopify or WooCommerce shop has, su
 4. Click **Test read**: each number appears beside its count. If it says a sign-in is needed, click **Open and sign in**, sign in with your password (a Proton Pass passkey doesn't work in the app; a password or a Windows passkey may), and test again. For WooCommerce, the first good test read lists the shop's own statuses.
 5. Click **Save**.
 
-The card **Shops** then stands beside the sessions on Today. Every PC sees the numbers, with the time and the PC that read them. The app asks a shop only when someone presses **Read now** or **Test read**, one shop at a time; opening Today reads nothing. **Read now** keeps a number younger than 5 minutes instead of asking again. Only a PC signed in to a shop can read it. For Shopify, a 0 from a count with a fulfilment choice but no payment or date filter is checked against other counts first. A **Today only** or **This month** number read on an earlier day or month is not shown. When a read fails, the card says why in red, never a number; the last number read is shown with its time. If a sign-in is needed, click **Sign in** there.
+The numbers then stand on the client's row on Today, under **In the shops**. Every PC sees the numbers, with the time and the PC that read them. The app asks a shop only when someone presses **Read now** or **Test read**, one shop at a time; opening Today reads nothing. **Read now** keeps a number younger than 5 minutes instead of asking again. Only a PC signed in to a shop can read it. For Shopify, a 0 from a count with a fulfilment choice but no payment or date filter is checked against other counts first. When every number is old, the time is said once at the top; otherwise the old number's shop says its own. A **Today only** or **This month** number read on an earlier day or month is not shown. When a read fails, the shop's line says why in red, never a number; pointing at the reason shows the last number read. If a sign-in is needed, click **Sign in** there.
 
 #### Test session: try other stock numbers
 
-Use it to check an orders file, or to see what more stock would free. Choose a client, click **▾** beside **New session**, then **Test session**.
+Use it to check an orders file, or to see what more stock would free. Choose a client, click the arrow beside **New session**, then **Test session**.
 
 1. Load the orders file. The stock file is optional.
 2. In **Stock in test**, type the numbers to try. **Enough for all orders** raises every short SKU; **Back to the stock file** undoes what you typed.
@@ -274,24 +276,24 @@ When you add a product, the list can offer a SKU marked **Not in the stock file*
 ### Create a client
 
 1. Open the client menu and click **New client…**.
-2. In **Client ID:**, type the client ID. Use letters, numbers and underscores only. In **Client Name:**, type the name.
-3. In **Copy settings from:**, choose **Defaults** or another client.
-4. Choose a **Group** and a **Color:** if you need them. Tick **Pinned:** to pin the client to the top of the sidebar.
-5. Click **OK**. The new client starts with the default Shopify settings. You can change them later on the **Profile** page.
+2. In **Name**, type the client's name. The **ID** is suggested from it. Change it if you need to: letters, numbers and underscores only, and it can't be changed later.
+3. In **Copy settings from**, choose **Defaults** or another client.
+4. Choose a **Group** and a **Colour** if you need them. Tick **Pin to the top of the client list** to list the client first.
+5. Click **Create client**. The new client starts with the default Shopify settings. You can change them later on the **Profile** page.
 
-![The New client window with fields for client ID, name, settings to copy, group, colour and pinned](img/en/client-new.png)
+![The New client window with fields for name, ID, group, settings to copy, colour and pin](img/en/client-new.png)
 
 ### Archive, restore or delete a client
 
 1. To hide a client, open its **Profile** page in **Client settings** and click **Archive client…**. The client is hidden in Fulfilment and in Packing Tool. Its sessions are kept.
-2. To show an archived client again, open the client menu and click **Archived clients…**. Select the client and click **Restore**.
+2. To show an archived client again, open the client menu, click **Manage clients…** and open **Archived**. Click **Restore** beside the client.
 3. **Delete client…** removes the client and its folders for good. A client that has sessions can only be archived.
 
-![The Archived clients window listing HERBAR with its archive date and a Restore button](img/en/client-archived.png)
+![The Manage clients window on Archived, listing HERBAR with its archive date and a Restore button](img/en/client-archived.png)
 
 ### Groups and pins
 
-1. To make, rename or remove a group, open the client menu and click **Manage groups…**. Use **Create Group**, **Edit Group** or **Delete Group**.
+1. To make, rename or remove a group, open the client menu and click **Manage clients…**. Type a name under **Groups** and click **Add**. Use the pencil to rename, the bin to delete, and the coloured dot to change the colour.
 2. To put a client in a group, open its **Profile** page and choose the **Group**.
 3. A pinned client is listed first, under **Pinned**, in the client menu.
 

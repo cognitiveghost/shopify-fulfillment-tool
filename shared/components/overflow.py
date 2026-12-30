@@ -11,14 +11,24 @@ drawing to Qt and the artboard pins the type treatment.
 Spec: shopify-fulfillment-tool docs/superpowers/specs/2026-09-04-phase9-bundle4-shell-design.md §4
 """
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QAction, QActionGroup
 from PySide6.QtWidgets import QMenu, QToolButton
 
-from shared.theme import current_tokens, font_css, on_theme_changed
+from shared.theme import current_tokens, on_theme_changed
 
 MENU_WIDTH = 284
-ROW_HEIGHT = 28
-MARK_COLUMN = 16  # keeps labels aligned whether or not anything is ticked
+
+
+def round_menu(menu: QMenu) -> QMenu:
+    """Give `menu` round corners. Call before it is first shown.
+
+    The look itself is the app stylesheet's QMenu rules (shared/theme.py).
+    """
+    menu.setWindowFlags(menu.windowFlags() | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+    menu.setAttribute(Qt.WA_TranslucentBackground)
+    menu.setProperty("rounded", True)
+    return menu
 
 
 class OverflowMenu(QMenu):
@@ -28,24 +38,7 @@ class OverflowMenu(QMenu):
         super().__init__(parent)
         self.setMinimumWidth(MENU_WIDTH)
         self._groups: list[QActionGroup] = []
-        # The theme switch lives inside this menu, so a one-shot stylesheet
-        # would go stale the moment it is used. ADR 0003.
-        on_theme_changed(self, lambda _t: self._apply_theme())
-
-    def _apply_theme(self) -> None:
-        theme = current_tokens()
-        self.setStyleSheet(
-            f"QMenu {{ background-color: {theme.surface_overlay};"
-            f" border: 1px solid {theme.border};"
-            f" border-radius: {theme.radius_md}px; padding: 4px; }}"
-            f"QMenu::item {{ {font_css('body')} color: {theme.text};"
-            f" height: {ROW_HEIGHT}px; padding-left: {MARK_COLUMN + 8}px;"
-            f" padding-right: 12px; }}"
-            f"QMenu::item:selected {{ background-color: {theme.selection_bg}; }}"
-            f"QMenu::item:disabled {{ {font_css('caption')}"
-            f" color: {theme.text_secondary}; }}"
-            f"QMenu::indicator {{ width: {MARK_COLUMN}px; }}"
-        )
+        round_menu(self)
 
     def clear(self) -> None:
         """Drop the action groups too -- QMenu.clear() takes only the actions.

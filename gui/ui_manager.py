@@ -20,16 +20,19 @@ from gui.components.commandbar import BarState, CommandBar
 from gui.components.error_banner import ErrorBanner, show_error
 from gui.components.sidebar import Sidebar
 from gui.orders_view import summary_text
+from gui.recent_sessions import recent_sessions
 from gui.setup_state import FileSlot, MemoryFacts, RunFacts, SessionFacts, setup_state
 from gui.shortcuts_dialog import ShortcutsDialog
 from gui.trial_banner import TrialBanner
 from gui.worker import Worker
 from shared.components.language_segment import switch_language
+from shared.components.overflow import round_menu
 from shared.guide.help import open_guide
 from shared.i18n import N_, _
 from shared.icons import icon
 from shared.server_connection import ConnectionSettingsDialog
 from shared.theme import on_theme_changed
+from shopify_tool import __version__
 from shopify_tool.profile_manager import PROD_SERVER_PATH
 from shopify_tool.session_manager import session_input_path
 
@@ -324,10 +327,12 @@ class UIManager:
         self._refresh_nav()
 
         # The selector is not just empty while disconnected, it is disabled:
-        # its "New client..." and "Manage groups..." rows are appended by the
+        # its "New client..." and "Manage clients..." rows are appended by the
         # component itself and would still write to the unreachable share.
         self.mw.command_bar.client_selector.setEnabled(connected)
         self.mw.command_bar.set_connected(connected)
+        if not connected:
+            self.mw.close_find_order()
 
         self.refresh_setup()
         # With no client the selector is the thing to act on, so it takes focus.
@@ -410,12 +415,19 @@ class UIManager:
 
         self._setup_tab_shortcuts()
 
-        # The session chip on every screen but Setup and Tools, whose page
-        # heads show it; the analysis age on Results.
-        self.mw.main_tabs.currentChanged.connect(
-            lambda index: self.mw.command_bar.set_screen(
-                chip=index not in (0, 4, self.TODAY_PAGE, self.REPORTS_PAGE), meta=index == 1
-            )
+        # What the bar says and how loud New session is, screen by screen.
+        self.mw.main_tabs.currentChanged.connect(self._bar_for_page)
+        self._bar_for_page(self.mw.main_tabs.currentIndex())
+
+    def _bar_for_page(self, index: int) -> None:
+        all_clients = index in (self.TODAY_PAGE, self.REPORTS_PAGE)
+        self.mw.command_bar.set_screen(
+            all_clients=all_clients,
+            # Setup's and Tools' page heads name the session.
+            quiet_session=index in (0, 4),
+            # Filled only where the page has no filled button of its own.
+            primary=index in (self.TODAY_PAGE, 2),
+            meta=index == 1,
         )
 
     def _page_shown(self, index: int) -> None:
@@ -456,24 +468,23 @@ class UIManager:
         menu.clear()
 
         menu.add_section(self.mw.current_client_id or _("No client"))
-        self._open_folder_item = menu.add_item(
-            _("Open session folder"), self._open_session_folder
-        )
-        self._client_sites_item = menu.add_item(
-            _("Client sites…"), self._open_client_sites
+        self._settings_item = menu.add_item(
+            _("Client settings"), lambda: self.mw.actions_handler.open_settings_window()
         )
         self._shops_item = menu.add_item(_("Shops…"), self._open_shops)
         self._refresh_overflow()
 
+        menu.addSeparator()
         menu.add_section(_("THIS PC"))
-        menu.add_item(_("User guide"), self._open_user_guide)
-        menu.add_item(_("Server connection…"), self._open_connection_settings)
-        menu.add_item(_("Check for updates…"), lambda: self.mw.update_flow.check_now())
+        menu.add_item(_("User guide") + "\tF1", self._open_user_guide)
         menu.add_item(_("Keyboard shortcuts…"), lambda: ShortcutsDialog(self.mw).exec())
+        menu.add_item(_("Server connection…"), self._open_connection_settings)
+        menu.add_item(
+            _("Check for updates…") + f"\t{__version__}", lambda: self.mw.update_flow.check_now()
+        )
 
     def _refresh_overflow(self) -> None:
-        self._open_folder_item.setEnabled(bool(getattr(self.mw, "session_path", None)))
-        for item in (self._client_sites_item, self._shops_item):
+        for item in (self._settings_item, self._shops_item):
             item.setEnabled(bool(self.mw.current_client_id) and self.mw.is_connected())
 
     def _open_shops(self):
@@ -677,7 +688,8 @@ class UIManager:
             lambda n: self.mw.nav_rail.set_badge(self.TODAY_PAGE, str(n) if n else "")
         )
         page.openRequested.connect(self.mw.open_from_today)
-        page.newSessionRequested.connect(self.mw.new_session_from_today)
+        page.newSessionRequested.connect(self.mw.new_session_for)
+        page.browseRequested.connect(self.mw.open_client_sessions)
         page.shopSignInRequested.connect(self.open_shop_sign_in)
         page.statusChanged.connect(lambda: self.mw.session_browser.mark_dirty())
         page.serverLost.connect(
@@ -790,23 +802,23 @@ class UIManager:
         if tools is not None:
             tools.sync()
 
-    def refresh_recent_sessions(self, client_id: str):
-        """Fill the command bar's session picker — call this whenever the
+    RECENT_SESSIONS = 5
+
+    def refresh_recent_sessions(self, client_id: str, keep: bool = False):
+        """Fill the command bar's session list -- call this whenever the
         current client changes (wire into wherever current_client_id is
-        set). Bundle 5 deleted the Setup page's own quick-pick strip; this
-        method kept its name across three call sites but now writes to the
-        bar instead of a QListWidget."""
-        # Emptied first: the picker never offers another client's sessions
+        set). `keep` leaves the rows up while the same client is read again."""
+        # Emptied first: the list never offers another client's sessions
         # while this client's are on their way, or if they never arrive.
-        self.mw.command_bar.set_recent_sessions([])
+        if not keep:
+            self.mw.command_bar.set_recent_sessions([])
         if not client_id:
             return
 
         # On a worker: the listing reads the share and can wait on the index
         # lock, which froze the window on every client switch.
-        worker = Worker(
-            lambda: (client_id, self.mw.session_manager.list_client_sessions(client_id))
-        )
+        manager = self.mw.session_manager
+        worker = Worker(lambda: (client_id, recent_sessions(manager, client_id, self.RECENT_SESSIONS)))
         # A method of the window, not a closure: Qt drops the delivery with
         # the window, so a late listing never reaches a deleted bar.
         worker.signals.result.connect(self.mw.show_recent_sessions)
@@ -1088,7 +1100,7 @@ class UIManager:
         from PySide6.QtGui import QAction
         from PySide6.QtWidgets import QMenu
 
-        menu = QMenu(parent)
+        menu = round_menu(QMenu(parent))
         # Off by default in Qt, which would silently swallow every setToolTip
         # below -- including the undo tooltip actions_handler recomputes.
         menu.setToolTipsVisible(True)

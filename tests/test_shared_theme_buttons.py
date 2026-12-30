@@ -14,7 +14,7 @@ from shared.theme import (
 
 
 def test_the_four_roles_are_the_contract():
-    assert BUTTON_ROLES == ("primary", "secondary", "ghost", "danger")
+    assert BUTTON_ROLES == ("primary", "secondary", "ghost", "danger", "critical")
 
 
 @pytest.mark.parametrize("theme", [DARK_THEME, LIGHT_THEME])

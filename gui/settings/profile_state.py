@@ -111,7 +111,7 @@ class ProfileDraft(PageContract):
                     "label": _("Archive client…"),
                     "hint": _(
                         "Hides {client} in Fulfilment and Packing. Its sessions are kept and it can be "
-                        "restored from Archived clients.",
+                        "restored from Manage clients.",
                         client=cid,
                     ),
                 },

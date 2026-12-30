@@ -98,6 +98,7 @@ class ShopsWindow(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         self.view = QWebEngineView(self)
         layout.addWidget(self.view)
+        self.view.setFocus()  # Esc works before anything is clicked
         self.bridge = ShopsBridge(self.view)
         mount_page(self.view, self.bridge, PAGE, CHANNEL_NAME)
         self.bridge.editRequested.connect(self.apply)

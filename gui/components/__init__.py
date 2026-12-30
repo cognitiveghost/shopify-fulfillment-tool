@@ -8,10 +8,12 @@ from gui.components.inline_message import InlineMessage
 from shared.components import (
     Card,
     ConfirmDialog,
+    DialogFrame,
     FilterBar,
     OverflowMenu,
     StatePanel,
     Toast,
+    field,
     overflow_button,
 )
 from shared.components import toast as _qt_toast
@@ -41,6 +43,7 @@ __all__ = [
     "Card",
     "CommandBar",
     "ConfirmDialog",
+    "DialogFrame",
     "ElidedLabel",
     "ErrorBanner",
     "FilterBar",
@@ -50,6 +53,7 @@ __all__ = [
     "OverflowMenu",
     "StatePanel",
     "Toast",
+    "field",
     "overflow_button",
     "row_widget",
     "show_error",

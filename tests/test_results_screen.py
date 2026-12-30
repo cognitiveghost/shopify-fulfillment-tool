@@ -127,19 +127,23 @@ def test_the_screen_menu_holds_what_left_the_bar_then_undo(main_window):
     assert actions[4:] == [main_window.undo_button]
 
 
-def test_the_bar_draws_the_chip_and_the_age_on_results_only(main_window):
+def test_the_bar_draws_the_session_and_the_age_on_results_only(main_window):
     from PySide6.QtWidgets import QApplication
 
+    from gui.components.commandbar import BarState
+
     bar = main_window.command_bar
+    bar.set_state(BarState.NO_SESSION)  # a client is loaded: there is a session part
+    # The window is never shown here, so ask each part's own flag, not isVisible().
     main_window.main_tabs.setCurrentIndex(1)
     QApplication.processEvents()
-    assert (bar._show_chip, bar._show_meta) == (True, True)
+    assert (bar.session_button.isVisibleTo(bar), bar._show_meta) == (True, True)
     main_window.main_tabs.setCurrentIndex(3)
     QApplication.processEvents()
-    assert (bar._show_chip, bar._show_meta) == (True, False)
+    assert (bar.session_button.isVisibleTo(bar), bar._show_meta) == (True, False)
     main_window.main_tabs.setCurrentIndex(0)
     QApplication.processEvents()
-    assert (bar._show_chip, bar._show_meta) == (False, False)
+    assert (bar.session_button.isVisibleTo(bar), bar._show_meta) == (True, False)
 
 
 def test_run_analysis_again_clicks_the_run_button_and_follows_its_state(main_window):

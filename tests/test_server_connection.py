@@ -107,23 +107,23 @@ def test_test_connection_reports_the_result(qtbot, tmp_path):
 
     _click(dialog, "Test Connection")
     labels = [label.text() for label in dialog.findChildren(QLabel)]
-    assert "✅ Connected" in labels
+    assert "Connected" in labels
     dialog.path_edit.setText(str(tmp_path / "a_file"))
     (tmp_path / "a_file").write_text("x", encoding="utf-8")
     _click(dialog, "Test Connection")
-    assert "❌ Not reachable" in [label.text() for label in dialog.findChildren(QLabel)]
+    assert "Not reachable" in [label.text() for label in dialog.findChildren(QLabel)]
     dialog.path_edit.setText("  ")
     _click(dialog, "Test Connection")
-    assert "❌ Enter a folder path first" in [label.text() for label in dialog.findChildren(QLabel)]
+    assert "Enter a folder path first" in [label.text() for label in dialog.findChildren(QLabel)]
     dialog.path_edit.setText(str(tmp_path / "typo"))
     _click(dialog, "Test Connection")
-    assert "❌ Folder not found. Check the path and that the server is on." in [
+    assert "Folder not found. Check the path and that the server is on." in [
         label.text() for label in dialog.findChildren(QLabel)
     ]
     assert not (tmp_path / "typo").exists()
     dialog.path_edit.setText(f"  {tmp_path}  ")
     _click(dialog, "Test Connection")
-    assert "✅ Connected" in [label.text() for label in dialog.findChildren(QLabel)]
+    assert "Connected" in [label.text() for label in dialog.findChildren(QLabel)]
 
 
 def test_browse_puts_the_chosen_folder_in_the_field(qtbot, tmp_path, monkeypatch):

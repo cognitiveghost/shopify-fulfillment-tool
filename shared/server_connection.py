@@ -30,8 +30,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from shared.components.dialog import DialogFrame, field
 from shared.i18n import _
-from shared.theme import set_button_role
+from shared.theme import current_tokens, set_button_role
 
 _SETTINGS_KEY = "server_path"
 
@@ -156,10 +157,10 @@ def _add_test_build_notice(layout):
 
 
 def _build_path_fields(layout, initial_path: str):
-    """Add a path row (QLineEdit + Browse…) and a test row (button + result
-    label) to `layout`. Shared by ConnectionSettingsDialog and
-    prompt_for_recovery_path so both stay in sync. Returns (path_edit,
-    result_label).
+    """Add a path row (QLineEdit + Browse…) and the test result under it to
+    `layout`. Shared by ConnectionSettingsDialog and prompt_for_recovery_path
+    so both stay in sync. Returns (path_edit, test); calling test() checks the
+    path and shows the result. Each caller places its own test button.
     """
     path_row = QHBoxLayout()
     path_edit = QLineEdit(initial_path)
@@ -177,33 +178,32 @@ def _build_path_fields(layout, initial_path: str):
     path_row.addWidget(browse_btn)
     layout.addLayout(path_row)
 
-    test_row = QHBoxLayout()
     result_label = QLabel("")
     result_label.setWordWrap(True)
+    result_label.hide()
+    layout.addWidget(result_label)
 
     def _test():
         # Stripped, as Save and Retry store it.
         state = check_server_path(path_edit.text().strip())
+        tokens = current_tokens()
+        color = tokens.status_success if state == "ok" else tokens.status_danger
         if state == "ok":
-            text = _("✅ Connected")
+            text = _("Connected")
         elif state == "empty":
-            text = _("❌ Enter a folder path first")
+            text = _("Enter a folder path first")
         elif state == "missing":
-            text = _("❌ Folder not found. Check the path and that the server is on.")
+            text = _("Folder not found. Check the path and that the server is on.")
         else:
-            text = _("❌ Not reachable")
+            text = _("Not reachable")
+        result_label.setStyleSheet(f"color: {color}; font-weight: bold;")
         result_label.setText(text)
+        result_label.show()
 
-    test_btn = QPushButton(_("Test Connection"))
-    test_btn.clicked.connect(_test)
-    test_row.addWidget(test_btn)
-    test_row.addWidget(result_label, 1)
-    layout.addLayout(test_row)
-
-    return path_edit, result_label
+    return path_edit, _test
 
 
-class ConnectionSettingsDialog(QDialog):
+class ConnectionSettingsDialog(DialogFrame):
     """Settings dialog: view, test, and save the server path for `org`.
 
     Reachable from Settings (packing-tool) / the header panel
@@ -211,41 +211,41 @@ class ConnectionSettingsDialog(QDialog):
     """
 
     def __init__(self, parent, org: str, env_var: str, fallback: str):
-        super().__init__(parent)
+        super().__init__(parent, title=_("Server connection"), width=500)
         self.org = org
 
-        self.setWindowTitle(_("Server Connection"))
-        self.setMinimumWidth(480)
-
-        layout = QVBoxLayout(self)
-
         if _test_server_path:
-            _add_test_build_notice(layout)
-            buttons = QDialogButtonBox()
-            close = buttons.addButton(_("Close"), QDialogButtonBox.RejectRole)
+            _add_test_build_notice(self.body)
+            close = self.buttons.addButton(_("Close"), QDialogButtonBox.RejectRole)
             set_button_role(close, "primary")
-            buttons.rejected.connect(self.reject)
-            layout.addWidget(buttons)
+            self.buttons.rejected.connect(self.reject)
             return
 
         env_value = os.environ.get(env_var)
         if env_value:
             warning = QLabel(_("Overridden by {env_var} environment variable", env_var=env_var))
+            warning.setWordWrap(True)
             warning.setEnabled(False)
-            layout.addWidget(warning)
+            self.body.addWidget(warning)
 
-        layout.addWidget(QLabel(_("Server path:")))
-        self.path_edit, _result_label = _build_path_fields(
-            layout, resolve_server_path(org, env_var, fallback)
+        column = QVBoxLayout()
+        self.path_edit, test = _build_path_fields(
+            column, resolve_server_path(org, env_var, fallback)
         )
+        self.body.addLayout(field(_("Server folder"), column))
 
-        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
-        set_button_role(buttons.button(QDialogButtonBox.Save), "primary")
-        buttons.button(QDialogButtonBox.Save).setText(_("Save"))
-        buttons.button(QDialogButtonBox.Cancel).setText(_("Cancel"))
-        buttons.accepted.connect(self._save)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        test_btn = QPushButton(_("Test Connection"))
+        test_btn.setAutoDefault(False)
+        test_btn.clicked.connect(lambda _c=False: test())
+        self.foot.insertWidget(0, test_btn)
+
+        self.buttons.addButton(QDialogButtonBox.Save)
+        self.buttons.addButton(QDialogButtonBox.Cancel)
+        set_button_role(self.buttons.button(QDialogButtonBox.Save), "primary")
+        self.buttons.button(QDialogButtonBox.Save).setText(_("Save"))
+        self.buttons.button(QDialogButtonBox.Cancel).setText(_("Cancel"))
+        self.buttons.accepted.connect(self._save)
+        self.buttons.rejected.connect(self.reject)
 
     def _save(self):
         save_server_path(self.org, self.path_edit.text().strip())
@@ -282,7 +282,10 @@ def prompt_for_recovery_path(parent, attempted_path: str, org: str) -> bool:
         _add_test_build_notice(layout)
     else:
         layout.addWidget(QLabel(_("Server path:")))
-        path_edit, _result_label = _build_path_fields(layout, get_saved_server_path(org) or "")
+        path_edit, test = _build_path_fields(layout, get_saved_server_path(org) or "")
+        test_btn = QPushButton(_("Test Connection"))
+        test_btn.clicked.connect(lambda _c=False: test())
+        layout.addWidget(test_btn, 0, Qt.AlignLeft)
 
     button_row = QHBoxLayout()
     button_row.addStretch()

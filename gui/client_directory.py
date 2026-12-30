@@ -12,8 +12,8 @@ from PySide6.QtWidgets import QMenu, QWidget
 
 from gui.client_settings_dialog import ClientCreationDialog
 from gui.components import show_error
-from gui.groups_management_dialog import GroupsManagementDialog
 from gui.worker import Worker
+from shared.components.overflow import round_menu
 from shared.i18n import _
 from shopify_tool.groups_manager import GroupsManager
 from shopify_tool.profile_manager import ProfileManager
@@ -108,7 +108,7 @@ class ClientDirectory(QObject):
 
     def menu_for(self, client_id: str, parent: QWidget) -> QMenu:
         """Build the per-client context menu. The caller exec()s it."""
-        menu = QMenu(parent)
+        menu = round_menu(QMenu(parent))
 
         ui_settings = self.profile_manager.get_ui_settings(client_id)
         is_pinned = ui_settings.get("is_pinned", False)
@@ -119,7 +119,7 @@ class ClientDirectory(QObject):
         edit_action = menu.addAction(_("Edit settings…"))
         edit_action.triggered.connect(lambda: self.editClientRequested.emit(client_id))
 
-        move_menu = menu.addMenu(_("Move to group"))
+        move_menu = round_menu(menu.addMenu(_("Move to group")))
         move_menu.addAction(_("(No group)")).triggered.connect(
             lambda: self._move_to_group(client_id, None, parent)
         )
@@ -165,16 +165,6 @@ class ClientDirectory(QObject):
         except Exception:
             logger.exception("Failed to move client to group")
             show_error(parent, _("The client wasn't moved"), _("Details are in Logs."))
-
-    def open_groups_dialog(self, parent: QWidget) -> None:
-        dialog = GroupsManagementDialog(
-            groups_manager=self.groups_manager,
-            profile_manager=self.profile_manager,
-            parent=parent,
-        )
-
-        if dialog.exec():
-            self.refresh()
 
     def open_create_client_dialog(self, parent: QWidget) -> None:
         data = self.last_data or {"all_clients": [], "card_data": {}}

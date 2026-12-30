@@ -343,21 +343,20 @@ def test_audit_10_9_a_broken_quote_is_a_csv_parsing_error(tmp_path):
 
 
 def test_audit_10_10_editing_a_group_without_changes_saves_nothing(qapp, tmp_path, monkeypatch):
-    from PySide6.QtGui import QColor
-
-    import gui.groups_management_dialog as groups_dialog
+    import gui.manage_clients_dialog as manage
     from shopify_tool.groups_manager import GroupsManager
 
     groups = GroupsManager(base_path=str(tmp_path))
     groups.create_group("Bulk", "#FF0000")
     toasts = []
-    monkeypatch.setattr(groups_dialog, "toast", lambda _w, text, **k: toasts.append(text))
-    monkeypatch.setattr(groups_dialog.QInputDialog, "getText", staticmethod(lambda *a, **k: ("Bulk", True)))
-    monkeypatch.setattr(groups_dialog.QColorDialog, "getColor", staticmethod(lambda *a, **k: QColor("#FF0000")))
-    dialog = groups_dialog.GroupsManagementDialog(groups, profile_manager=type("P", (), {
-        "list_clients": lambda self: [], "load_client_config": lambda self, c: None})())
-    dialog.groups_table.selectRow(0)
-    dialog._edit_group()
+    monkeypatch.setattr(manage, "toast", lambda _w, text, **k: toasts.append(text))
+    dialog = manage.ManageClientsDialog(groups, type("P", (), {
+        "list_clients": lambda self: [], "load_client_config": lambda self, c: None})(),
+        [], lambda _cid: None)
+    row = dialog.group_rows[0]
+    row.rename_button.click()
+    row.name_edit.editingFinished.emit()
+    row.dot.picked.emit("#ff0000")
     assert toasts == []  # nothing changed, so nothing was saved or announced
 
 

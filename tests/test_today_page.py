@@ -149,13 +149,53 @@ def test_unsaved_work_is_asked_about_once(win, qtbot, monkeypatch):
     assert win.session_path == win.paths["B"]
 
 
-def test_new_session_without_a_client_asks_for_one(win, monkeypatch):
-    shown = []
-    monkeypatch.setattr(win.command_bar.client_selector, "showPopup", lambda: shown.append(1))
+def test_new_session_on_a_row_loads_that_client_first(win, qtbot, monkeypatch):
+    created = []
+    monkeypatch.setattr(
+        win.actions_handler, "create_new_session", lambda then=None: created.append(win.current_client_id)
+    )
 
-    win.today_page.bridge.newSession()
+    win.today_page.bridge.newSession("B")
+    _wait_open(qtbot, win)
 
-    assert shown == [1]
+    assert created == ["B"]
+
+
+def test_a_second_press_on_new_session_loads_the_client_once(win, qtbot, monkeypatch):
+    switched, created = [], []
+    real = win._switch_client
+    monkeypatch.setattr(win, "_switch_client", lambda c: switched.append(c) or real(c))
+    monkeypatch.setattr(win.actions_handler, "create_new_session", lambda then=None: created.append(1))
+
+    win.today_page.bridge.newSession("B")
+    win.today_page.bridge.newSession("B")
+    _wait_open(qtbot, win)
+
+    assert (switched, created) == (["B"], [1])
+
+
+def test_new_session_and_older_links_wait_for_an_analysis(win):
+    win._analysis_running = True
+
+    win.today_page.bridge.newSession("B")
+    win.today_page.bridge.browse("B")
+
+    assert not win.current_client_id and win._pending_open is None
+    win._analysis_running = False
+
+
+def test_an_older_sessions_link_opens_browse_on_that_client(win, qtbot):
+    win.today_page.bridge.browse("B")
+    _wait_open(qtbot, win)
+
+    assert (win.current_client_id, win.main_tabs.currentIndex()) == ("B", 2)
+
+
+def test_a_client_the_page_does_not_show_is_ignored(win):
+    win.today_page.bridge.browse("../x")
+    win.today_page.bridge.newSession("nobody")
+
+    assert not win.current_client_id and win.main_tabs.currentIndex() == TODAY
 
 
 def test_one_unreadable_client_leaves_the_others(win, monkeypatch):
@@ -170,7 +210,7 @@ def test_one_unreadable_client_leaves_the_others(win, monkeypatch):
     win.today_page.refresh()
 
     state = win.today_page.bridge.state
-    assert state["unreadable"] == ["CLIENT_A could not be read"]
+    assert [c["error"] for c in state["clients"] if c["error"]] == ["CLIENT_A could not be read"]
     assert [r["client"] for r in state["rows"]] == ["Client B"]
 
 
@@ -188,6 +228,7 @@ def test_a_lost_server_keeps_the_rows_and_turns_the_buttons_off(win, qtbot, tmp_
 def test_the_page_draws_the_rows_and_reports_the_button(win, qtbot):
     view = win.today_page.view
     _until_js(qtbot, view, "document.querySelectorAll('.row button').length === 2")
+    assert _eval(qtbot, view, "document.querySelectorAll('.cl').length") == 2
     assert _eval(qtbot, view, "document.querySelector('.row button').textContent") == "Run analysis"
 
     _eval(qtbot, view, "document.querySelector('.row button').click(); 1")
@@ -291,6 +332,30 @@ def test_a_share_that_drops_while_listing_clients_keeps_the_rows(win, monkeypatc
 
     state = win.today_page.bridge.state
     assert state["offline"] and len(state["rows"]) == 2
+
+
+def test_a_client_with_nothing_open_offers_a_new_session(win, qtbot, monkeypatch):
+    pressed = []
+    monkeypatch.setattr(win, "_with_client", lambda client, then: pressed.append(client))
+    win.today_page.session_manager.update_session_status(win.paths["B"], "completed", manual=True)
+    win.today_page.refresh()
+    view = win.today_page.view
+    _until_js(qtbot, view, "document.querySelector('button[data-new]') !== null")
+
+    assert "No open session" in _eval(qtbot, view, "document.getElementById('rows').textContent")
+    _eval(qtbot, view, "document.querySelector('button[data-new]').click(); 1")
+    qtbot.waitUntil(lambda: pressed == ["B"])
+
+
+def test_a_very_narrow_page_keeps_the_row_buttons_on_screen(win, qtbot):
+    _analyse(win, "A")
+    view = win.today_page.view
+    win.today_page.setFixedWidth(560)
+    _until_js(qtbot, view, "window.innerWidth <= 560 && !!document.querySelector('button[data-close]')")
+
+    assert _eval(qtbot, view, "document.getElementById('today').scrollWidth <= window.innerWidth")
+    assert _eval(qtbot, view, """[...document.querySelectorAll('.row button')]
+        .every((b) => b.getBoundingClientRect().right <= window.innerWidth)""")
 
 
 def _analyse(win, client):
