@@ -347,6 +347,16 @@ def clean_nav_setting():
 
 
 @pytest.fixture(autouse=True)
+def empty_downloads(monkeypatch, tmp_path_factory):
+    """Setup offers the newest export in Downloads: never the developer's own."""
+    from gui import downloaded_exports
+
+    folder = tmp_path_factory.mktemp("downloads")
+    monkeypatch.setattr(downloaded_exports, "downloads_folder", lambda: folder)
+    return folder
+
+
+@pytest.fixture(autouse=True)
 def english_ui():
     """shared.i18n is process-global: a test that switched to BG must not leak it."""
     from shared import i18n, relaunch

@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui.theme_manager import set_button_role
-from shared.i18n import _
+from shared.i18n import _, _n
 from shared.icons import glyph_url, icon
 from shared.theme import current_tokens, font_css, on_theme_changed
 
@@ -311,3 +311,108 @@ class MessageStrip(QFrame):
         text = self.shown_text()
         self.label.setText(text)
         self.setVisible(bool(text))
+
+
+class DownloadStrip(QFrame):
+    """The order exports just downloaded, and the button that starts a session
+    with them. One file is named in a line; several are a chip each."""
+
+    acted = Signal()
+    removed = Signal(str)  # a file's key
+    closed = Signal()
+
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("downloadStrip")
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(14, 6, 8, 6)
+        layout.setSpacing(10)
+        self.glyph = QLabel(self)
+        layout.addWidget(self.glyph)
+        self._files = QHBoxLayout()
+        self._files.setSpacing(10)
+        layout.addLayout(self._files)
+        layout.addStretch(1)
+        self.reason = QLabel(self)
+        self.reason.setObjectName("downloadNote")
+        layout.addWidget(self.reason)
+        self.button = QPushButton(self)
+        self.button.setAutoDefault(False)
+        set_button_role(self.button, "primary")
+        self.button.clicked.connect(lambda _c=False: self.acted.emit())
+        layout.addWidget(self.button)
+        self.close_button = icon_button("x", _("Close"), self)
+        self.close_button.clicked.connect(lambda _c=False: self.closed.emit())
+        layout.addWidget(self.close_button)
+        self._shown: list = []
+        self.remove_buttons: dict[str, QPushButton] = {}
+        self.names: list[str] = []
+        on_theme_changed(self, self._apply_theme)
+        self.hide()
+
+    def _apply_theme(self, t) -> None:
+        self.setStyleSheet(
+            f"#downloadStrip {{ background: {t.surface}; border-bottom: 1px solid {t.border}; }}"
+            f"#downloadStrip QLabel {{ {font_css('body')} color: {t.text}; background: transparent; }}"
+            f"#downloadStrip QLabel#downloadName {{ font-family: {t.font_family_mono};"
+            f" font-weight: bold; }}"
+            f"#downloadStrip QLabel#downloadNote {{ color: {t.text_secondary}; }}"
+            f"#downloadChip {{ background: {t.surface_sunken}; border: 1px solid {t.border_subtle};"
+            f" border-radius: 8px; }}"
+        )
+        self.glyph.setPixmap(icon("download", t.text_secondary).pixmap(16, 16))
+
+    def show_files(self, files: list, action: str, note: str, blocked: bool) -> None:
+        """`files` as (key, name, orders); hidden when there are none. `note`
+        stands beside the button: why it is off, or what was left out."""
+        self.button.setText(action.replace("&", "&&"))
+        self.button.setEnabled(not blocked)
+        self.button.setToolTip(note)
+        self.reason.setText(note)
+        self.reason.setVisible(bool(note))
+        if files != self._shown:
+            self._shown = list(files)
+            self._list(files)
+        self.setVisible(bool(files))
+
+    def _label(self, text: str, name: str, parent) -> QLabel:
+        label = QLabel(text, parent)
+        label.setTextFormat(Qt.TextFormat.PlainText)  # a file's name, as it is
+        label.setObjectName(name)
+        return label
+
+    def _list(self, files: list) -> None:
+        while self._files.count():
+            widget = self._files.takeAt(0).widget()
+            widget.hide()
+            widget.deleteLater()
+        self.remove_buttons = {}
+        self.names = [name for _key, name, _orders in files]
+        one = len(files) == 1
+        for key, name, orders in files:
+            box = QFrame(self)
+            box.setObjectName("" if one else "downloadChip")
+            row = QHBoxLayout(box)
+            row.setContentsMargins(0 if one else 10, 0, 0 if one else 2, 0)
+            row.setSpacing(8)
+            title = self._label(name, "downloadName", box)
+            title.ensurePolished()  # measured in the font it is drawn in
+            title.setText(
+                title.fontMetrics().elidedText(
+                    name, Qt.TextElideMode.ElideMiddle, _LONGEST_NAME_PX if one else 130
+                )
+            )
+            title.setToolTip(name)
+            row.addWidget(title)
+            count = _n("{n} order", "{n} orders", orders) if one else str(orders)
+            row.addWidget(self._label(count, "", box))
+            if one:
+                row.addWidget(self._label(_("saved in Downloads"), "downloadNote", box))
+            else:
+                button = icon_button("x", _("Leave out {name}", name=name), box)
+                button.setFixedSize(26, 26)
+                button.clicked.connect(lambda _c=False, k=key: self.removed.emit(k))
+                row.addWidget(button)
+                self.remove_buttons[key] = button
+            self._files.addWidget(box)
+            box.show()

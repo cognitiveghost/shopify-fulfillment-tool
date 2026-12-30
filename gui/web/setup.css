@@ -76,6 +76,18 @@
 }
 .dropzone-buttons { display: flex; gap: 6px; }
 .dropzone-note { font-size: var(--type-caption-size); color: var(--text-secondary); }
+.newest {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 12px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+.newest-file { display: flex; flex: 1; min-width: 0; flex-direction: column; overflow-wrap: anywhere; }
+.newest-title { font-size: var(--type-caption-size); color: var(--text-secondary); }
+.newest-name { font-family: var(--font-family-mono); }
 
 .file-body { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; }
 .file-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
