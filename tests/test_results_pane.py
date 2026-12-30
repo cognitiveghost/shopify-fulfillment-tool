@@ -558,7 +558,12 @@ def test_a_line_added_after_the_run_is_not_called_covered(qtbot, doc):
     )
     bridge.set_orders(pd.concat([frame, added], ignore_index=True))
     _select(qtbot, view, "#10445")
-    assert _text(qtbot, view, '#pane .line[data-index="3"] .line-stock') == "0 left in stock"
+    # The pane may still show the old lines: the new ones arrive on their own time.
+    _until_js(
+        qtbot, view,
+        "(document.querySelector('#pane .line[data-index=\\\"3\\\"] .line-stock') || {}).textContent"
+        " === '0 left in stock'",
+    )
     assert _eval(
         qtbot, view,
         "document.querySelector('#pane .line[data-index=\\\"3\\\"] .line-stock').classList.contains('short')",
@@ -571,5 +576,9 @@ def test_a_quantity_cut_since_the_run_is_no_longer_short(qtbot, doc):
     frame.loc[(frame["Order_Number"] == "#10445") & (frame["SKU"] == "TS-4409-B"), "Quantity"] = 2
     bridge.set_orders(frame)
     _select(qtbot, view, "#10445")
+    _until_js(
+        qtbot, view,
+        "(document.querySelector('#pane .line[data-index=\\\"0\\\"] .line-stock') || {}).textContent"
+        " === 'covered'",
+    )
     assert _text(qtbot, view, ".verdict-title") == "On hold"
-    assert _text(qtbot, view, '#pane .line[data-index="0"] .line-stock') == "covered"
