@@ -1315,7 +1315,20 @@ def build_stylesheet(theme: ThemeTokens) -> str:
             padding: 4px 8px;
         }}
         QComboBox:hover {{ border: 1px solid {theme.accent_fill}; }}
-        QComboBox::drop-down {{ border: none; }}
+        /* Styling the drop-down takes Qt's own arrow away: draw ours. */
+        QComboBox::drop-down {{
+            subcontrol-origin: padding;
+            subcontrol-position: center right;
+            width: 22px;
+            border: none;
+        }}
+        QComboBox::down-arrow {{
+            image: {glyph_url("chevron-down", theme.text_secondary, size=14)};
+            width: 14px; height: 14px;
+        }}
+        QComboBox::down-arrow:disabled {{
+            image: {glyph_url("chevron-down", theme.text_disabled, size=14)};
+        }}
         QComboBox QAbstractItemView {{
             background-color: {theme.surface_raised};
             color: {theme.text};
