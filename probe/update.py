@@ -25,7 +25,8 @@ for name, app_dir in (("own folder", work / "install" / "FulfilmentTool"), ("ins
     shutil.rmtree(data, ignore_errors=True)
     here = work / name.replace(" ", "_")
     (here / "server").mkdir(parents=True)
-    shutil.copytree(built, app_dir)
+    shutil.copytree(built, app_dir, dirs_exist_ok=True)
+    (app_dir / "gtk-dlls").mkdir(exist_ok=True)
     server = ThreadingHTTPServer(("127.0.0.1", 0), Site)
     server.socket = context.wrap_socket(server.socket, server_side=True)
     server.seen = []
@@ -33,7 +34,14 @@ for name, app_dir in (("own folder", work / "install" / "FulfilmentTool"), ("ins
     env = dict(os.environ, PROBE_DIR=str(here), PROBE_PORT=str(server.server_address[1]),
                FULFILLMENT_SERVER_PATH=str(here / "server"),
                QTWEBENGINE_CHROMIUM_FLAGS="--ignore-certificate-errors")
-    subprocess.run([str(app_dir / "FulfilmentTool.exe")], env=env, timeout=120)
+    try:
+        subprocess.run([str(app_dir / "FulfilmentTool.exe")], env=env, timeout=120)
+    except subprocess.TimeoutExpired:
+        print("first start hung")
+        log = here / "log.txt"
+        print(log.read_text(encoding="utf-8") if log.exists() else "no log")
+        subprocess.run(["taskkill", "/F", "/T", "/IM", "FulfilmentTool.exe"])
+        continue
     first = list(server.seen)
     server.seen.clear()
     end = time.time() + 150
