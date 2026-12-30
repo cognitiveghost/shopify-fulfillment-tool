@@ -959,7 +959,7 @@ class MainWindow(QMainWindow):
     def _on_archived_list_error(self, error) -> None:
         _exctype, value, _tb = error
         logger.error("Archived clients couldn't be listed", exc_info=value)
-        self._show_manage_clients(None)
+        show_error(self, _("Archived clients couldn't be listed"), _("Details are in Logs."))
 
     def _restore_client_from_dialog(self, client_id: str) -> None:
         worker = Worker(self.profile_manager.restore_client, client_id)

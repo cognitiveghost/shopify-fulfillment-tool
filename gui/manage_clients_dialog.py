@@ -23,7 +23,14 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from gui.components import ConfirmDialog, DialogFrame, ElidedLabel, show_error, toast
+from gui.components import (
+    ConfirmDialog,
+    DialogFrame,
+    ElidedLabel,
+    ErrorBanner,
+    show_error,
+    toast,
+)
 from gui.components.swatches import ColorSwatches
 from shared.components.overflow import round_menu
 from shared.i18n import _
@@ -103,6 +110,16 @@ def _icon_button(name: str, tip: str) -> QPushButton:
     return button
 
 
+def _name_column(text: str, width: int) -> ElidedLabel:
+    """A bold name in a column of its own, cut in the middle when it is long."""
+    label = ElidedLabel(text)
+    label.setStyleSheet("font-weight: bold;")
+    # ElidedLabel asks for no width, so the column's is set as a policy.
+    label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
+    label.setFixedWidth(width)
+    return label
+
+
 def _secondary(text: str) -> QLabel:
     label = ElidedLabel(text)
     label.setStyleSheet(f"color: {current_tokens().text_secondary};")
@@ -156,11 +173,7 @@ class GroupRow(QWidget):
         layout.setSpacing(10)
         self.dot = _Dot(self.color, self)
         layout.addWidget(self.dot)
-        self.name_label = ElidedLabel(self.name)
-        self.name_label.setStyleSheet("font-weight: bold;")
-        # ElidedLabel ignores its own width, so the column's is set as a policy.
-        self.name_label.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
-        self.name_label.setFixedWidth(130)
+        self.name_label = _name_column(self.name, 130)
         layout.addWidget(self.name_label)
         self.name_edit = _NameEdit(self)
         self.name_edit.setMaximumWidth(200)
@@ -178,13 +191,13 @@ class GroupRow(QWidget):
 class ArchivedRow(QWidget):
     def __init__(self, client: dict, parent=None) -> None:
         super().__init__(parent)
+        self.client = client
         self.client_id = client["client_id"]
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 4, 2, 4)
         layout.setSpacing(10)
-        name = QLabel(client.get("client_name") or self.client_id)
-        name.setStyleSheet("font-weight: bold;")
-        layout.addWidget(name)
+        self.name_label = _name_column(client.get("client_name") or self.client_id, 180)
+        layout.addWidget(self.name_label)
         detail = self.client_id
         day = (client.get("archived_at") or "")[:10].split("-")
         if len(day) == 3:
@@ -198,14 +211,13 @@ class ArchivedRow(QWidget):
 
 class ManageClientsDialog(DialogFrame):
     """Groups are edited here. A restore is the caller's to run: it calls
-    remove_archived() when it has worked. `archived` is None when the list
-    could not be read."""
+    remove_archived() when it has worked."""
 
     def __init__(
         self,
         groups_manager: GroupsManager,
         profile_manager,
-        archived: list[dict] | None,
+        archived: list[dict],
         restore: Callable[[str], None],
         parent=None,
     ) -> None:
@@ -270,10 +282,7 @@ class ManageClientsDialog(DialogFrame):
         column.setContentsMargins(0, 0, 0, 0)
         self.archived_list = _List()
         column.addWidget(self.archived_list)
-        self.empty_label = QLabel(
-            _("No archived clients") if archived is not None
-            else _("Archived clients couldn't be listed")
-        )
+        self.empty_label = QLabel(_("No archived clients"))
         self.empty_label.setStyleSheet(f"color: {current_tokens().text_secondary};")
         column.addWidget(self.empty_label)
         column.addStretch()
@@ -281,13 +290,8 @@ class ManageClientsDialog(DialogFrame):
         self.pages.setMinimumHeight(280)
         self.body.addWidget(self.pages, 1)
 
-        for client in archived or []:
-            row = ArchivedRow(client)
-            row.restore_button.clicked.connect(
-                lambda _c=False, cid=row.client_id: self._restore(cid)
-            )
-            self.archived_list.add(row)
-            self.archived_rows.append(row)
+        for client in archived:
+            self._add_archived(client)
 
         close = self.buttons.addButton(QDialogButtonBox.StandardButton.Close)
         close.setText(_("Close"))
@@ -305,31 +309,30 @@ class ManageClientsDialog(DialogFrame):
         self.archived_list.setVisible(count > 0)
         self.empty_label.setVisible(count == 0)
 
+    def _add_archived(self, client: dict) -> None:
+        row = ArchivedRow(client)
+        row.restore_button.clicked.connect(lambda _c=False, cid=row.client_id: self._restore(cid))
+        self.archived_list.add(row)
+        self.archived_rows.append(row)
+
     def remove_archived(self, client_id: str) -> None:
-        """Drop a restored client's row; say so when none are left."""
-        rows = [r for r in self.archived_rows if r.client_id != client_id]
+        """Drop a restored client's row; its group has a member again."""
+        left = [r.client for r in self.archived_rows if r.client_id != client_id]
         self.archived_rows = []
         self.archived_list.clear()
-        for row in rows:
-            client = {"client_id": row.client_id}
-            fresh = ArchivedRow(client)
-            fresh.layout().itemAt(0).widget().setText(row.layout().itemAt(0).widget().text())
-            fresh.detail_label.setText(row.detail_label.text())
-            fresh.restore_button.clicked.connect(
-                lambda _c=False, cid=fresh.client_id: self._restore(cid)
-            )
-            self.archived_list.add(fresh)
-            self.archived_rows.append(fresh)
+        for client in left:
+            self._add_archived(client)
         self._count_archived()
+        self._load_groups()
 
     def _load_groups(self) -> None:
         self._renaming = None
         self.group_list.clear()
         self.group_rows = []
         try:
+            members = self._members()
             for group in self.groups_manager.list_groups():
-                members = self.groups_manager.get_clients_in_group(group.get("id"), self.profile_manager)
-                row = GroupRow(group, [self._client_name(cid) for cid in members])
+                row = GroupRow(group, members.get(group.get("id"), []))
                 row.rename_button.clicked.connect(lambda _c=False, r=row: self._start_rename(r))
                 row.delete_button.clicked.connect(lambda _c=False, r=row: self._delete_group(r.group_id))
                 row.dot.picked.connect(lambda color, r=row: self._recolor(r, color))
@@ -341,14 +344,30 @@ class ManageClientsDialog(DialogFrame):
             logger.exception("Failed to load groups")
             show_error(self, _("Groups didn't load"), _("Details are in Logs."))
         self.tabs.button(0).setText(_("Groups {count}", count=len(self.group_rows)))
+        self._offer_colour()
+
+    def _members(self) -> dict[str, list[str]]:
+        """Client names by group ID. Each client's config is read once, not once a group."""
+        members: dict[str, list[str]] = {}
+        for client_id in self.profile_manager.list_clients():
+            config = self.profile_manager.load_client_config(client_id) or {}
+            group_id = config.get("ui_settings", {}).get("group_id")
+            if group_id:
+                members.setdefault(group_id, []).append(config.get("client_name") or client_id)
+        return members
+
+    def _offer_colour(self) -> None:
+        """The next new group gets a colour no group has yet."""
         used = {row.color.lower() for row in self.group_rows}
         self.new_dot.set_color(
             next((c for c in CLIENT_SWATCHES if c not in used), CLIENT_SWATCHES[0])
         )
 
-    def _client_name(self, client_id: str) -> str:
-        config = self.profile_manager.load_client_config(client_id) or {}
-        return config.get("client_name") or client_id
+    def _done(self, message: str) -> None:
+        banner = ErrorBanner.for_window(self)
+        if banner is not None:
+            banner.dismiss()
+        toast(self, message)
 
     def _create_group(self) -> None:
         name = self.new_name.text().strip()
@@ -361,7 +380,7 @@ class ManageClientsDialog(DialogFrame):
             show_error(self, _("The group wasn't created"), _("Details are in Logs."))
             return
         self.new_name.clear()
-        toast(self, _("Group {name} created.", name=name))
+        self._done(_("Group {name} created.", name=name))
         self._load_groups()
 
     def _still_there(self, group_id: str) -> dict | None:
@@ -395,25 +414,32 @@ class ManageClientsDialog(DialogFrame):
             return
         name = row.name_edit.text().strip()
         self._cancel_rename(row)
-        if name and name != row.name:
-            self._update_group(row.group_id, name, name=name)
+        if name and name != row.name and self._update_group(row.group_id, name, name=name):
+            row.name = name
+            row.name_label.setText(name)
 
     def _recolor(self, row: GroupRow, color: str) -> None:
         # A stored "#FF0000" is the same colour as "#ff0000" (AUDIT-10-10).
-        if color.lower() != row.color.lower():
-            self._update_group(row.group_id, row.name, color=color)
-
-    def _update_group(self, group_id: str, shown: str, **changes) -> None:
-        if not self._still_there(group_id):
+        if color.lower() == row.color.lower():
             return
+        if self._update_group(row.group_id, row.name, color=color):
+            row.color = color
+            row.dot.set_color(color)
+            self._offer_colour()
+
+    def _update_group(self, group_id: str, shown: str, **changes) -> bool:
+        """The row is updated in place: rebuilding the rows would delete the
+        button being pressed."""
+        if not self._still_there(group_id):
+            return False
         try:
             self.groups_manager.update_group(group_id, **changes)
         except Exception:
             logger.exception("Failed to update group")
             show_error(self, _("The group wasn't updated"), _("Details are in Logs."))
-            return
-        toast(self, _("Group {name} updated.", name=shown))
-        self._load_groups()
+            return False
+        self._done(_("Group {name} updated.", name=shown))
+        return True
 
     def _delete_group(self, group_id: str) -> None:
         group = self._still_there(group_id)
@@ -439,5 +465,5 @@ class ManageClientsDialog(DialogFrame):
             logger.exception("Unexpected error deleting group")
             show_error(self, _("The group wasn't deleted"), _("Details are in Logs."))
             return
-        toast(self, _("Group {name} deleted.", name=name))
+        self._done(_("Group {name} deleted.", name=name))
         self._load_groups()

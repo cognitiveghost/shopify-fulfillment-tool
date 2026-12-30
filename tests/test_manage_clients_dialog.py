@@ -164,10 +164,39 @@ def test_archived_clients_are_listed_and_restored(qtbot, groups, profile_manager
     assert not dialog.empty_label.isHidden()
 
 
-@pytest.mark.parametrize(("archived", "said"), [
-    ([], "No archived clients"),
-    (None, "Archived clients couldn't be listed"),
-])
-def test_an_empty_or_unread_archive_says_so(qtbot, groups, profile_manager, archived, said):
-    dialog = _dialog(qtbot, groups, profile_manager, archived)
-    assert dialog.empty_label.text() == said
+def test_an_empty_archive_says_so(qtbot, groups, profile_manager):
+    dialog = _dialog(qtbot, groups, profile_manager)
+    assert dialog.empty_label.text() == "No archived clients"
+
+
+def test_the_button_pressed_while_renaming_survives_the_save(qtbot, groups, profile_manager, told):
+    groups.create_group("Bulk")
+    dialog = _dialog(qtbot, groups, profile_manager)
+    row = dialog.group_rows[0]
+    row.rename_button.click()
+    row.name_edit.setText("Pallets")
+    row.name_edit.editingFinished.emit()  # the press that takes the focus
+    assert dialog.group_rows[0] is row  # not rebuilt under the pointer
+    assert row.name == row.name_label.full_text() == "Pallets"
+
+
+def test_a_later_success_takes_the_old_error_down(qtbot, groups, profile_manager, monkeypatch):
+    groups.create_group("Bulk")
+    dialog = _dialog(qtbot, groups, profile_manager)
+    monkeypatch.setattr(module, "toast", lambda *a, **k: None)
+    dialog.new_name.setText("bulk")
+    dialog.add_button.click()
+    banner = module.ErrorBanner.for_window(dialog)
+    assert not banner.isHidden()
+    dialog.new_name.setText("Retail")
+    dialog.add_button.click()
+    assert banner.isHidden()
+
+
+def test_a_restored_client_shows_in_its_group(qtbot, groups, profile_manager):
+    gid = groups.create_group("Bulk")
+    dialog = _dialog(qtbot, groups, profile_manager, ARCHIVED)
+    profile_manager.create_client_profile("OLD", "Old Co")
+    profile_manager.update_ui_settings("OLD", {"group_id": gid})
+    dialog.remove_archived("OLD")
+    assert _rows(dialog)[0][2] == "Old Co"

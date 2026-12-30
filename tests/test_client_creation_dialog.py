@@ -1,6 +1,7 @@
 """Creating a client: the dialog's fields, live ID check, and what it stores (spec A3)."""
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QDialog
 
@@ -159,7 +160,8 @@ def test_typing_clears_an_inline_message(qtbot, profile_manager):
 
 @pytest.mark.parametrize(
     ("name", "suggested"),
-    [("Nordic Tea", "NORDIC"), ("Src Tea", "SRC_TEA"), ("Чай", ""), ("", "")],
+    [("Nordic Tea", "NORDIC"), ("Src Tea", "SRC_TEA"), ("Con Air", "CON_AIR"), ("L'Oreal", "LOREAL"),
+     ("Чай", ""), ("М Козметика 5", ""), ("Éclat", ""), ("", "")],
 )
 def test_the_id_is_suggested_from_the_name(qtbot, profile_manager, name, suggested):
     dialog = _creation(qtbot, profile_manager)
@@ -183,3 +185,11 @@ def test_a_swatch_picks_the_colour(qtbot, profile_manager):
     dialog.swatches.swatches[0].click()
     assert dialog.current_color == swatches.CLIENT_SWATCHES[0]
     assert [s.isChecked() for s in dialog.swatches.swatches].count(True) == 1
+
+
+def test_enter_in_the_name_goes_to_the_id_and_creates_nothing(qtbot, profile_manager):
+    dialog = _creation(qtbot, profile_manager)
+    dialog.show()
+    dialog.client_name_input.setText("Nordic Tea")
+    qtbot.keyClick(dialog.client_name_input, Qt.Key_Return)
+    assert dialog.isVisible() and profile_manager.list_clients() == []

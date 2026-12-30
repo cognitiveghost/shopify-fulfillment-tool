@@ -4,6 +4,7 @@ Profile page (gui/settings/window.py)."""
 import logging
 import re
 
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -30,6 +31,32 @@ logger = logging.getLogger(__name__)
 _DEFAULT_COLOR = CLIENT_SWATCHES[3]  # green
 
 
+def _suggest_id(name: str, taken: set[str]) -> str:
+    """The first word of the name, else all of them. Nothing for a name the ID's
+    letters can't spell: the ID can't be changed, so a part of a word is worse
+    than none."""
+    words = [w for w in (re.sub(r"\W", "", part) for part in name.split()) if w]
+    if not words or not all(word.isascii() for word in words):
+        return ""
+    for candidate in (words[0], "_".join(words)):
+        candidate = candidate.upper()[:20]
+        if candidate not in taken and ProfileManager.validate_client_id(candidate)[0]:
+            return candidate
+    return words[0].upper()[:20]  # the field says what is wrong with it
+
+
+class _EnterGoesOn(QLineEdit):
+    """Enter moves on instead of pressing Create, so the suggested ID is seen."""
+
+    entered = Signal()
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+            self.entered.emit()
+            return
+        super().keyPressEvent(event)
+
+
 class ClientCreationDialog(DialogFrame):
     """Dialog for creating a new client profile."""
 
@@ -46,7 +73,7 @@ class ClientCreationDialog(DialogFrame):
         self.groups_manager = groups_manager
         self._live = {cid.upper() for cid, _name in clients or []}
         self._archived = {cid.upper() for cid in archived_ids or []}
-        self.client_name_input = QLineEdit()
+        self.client_name_input = _EnterGoesOn()
         self.client_name_input.setPlaceholderText(_("e.g., M Cosmetics"))
         self.body.addLayout(field(_("Name"), self.client_name_input))
         self.client_name_error = InlineMessage(self)
@@ -64,6 +91,7 @@ class ClientCreationDialog(DialogFrame):
         self.body.addWidget(self.client_id_error)
         # The ID follows the name until it is typed by hand.
         self._suggested = ""
+        self.client_name_input.entered.connect(self.client_id_input.setFocus)
         self.client_id_input.textChanged.connect(self._check_id)
         self.client_name_input.textChanged.connect(self._on_name)
 
@@ -111,10 +139,7 @@ class ClientCreationDialog(DialogFrame):
         self.client_name_error.clear()
         if self.client_id_input.text() not in ("", self._suggested):
             return
-        words = re.findall(r"[A-Z0-9_]+", name.upper())
-        candidates = [words[0][:20], "_".join(words)[:20]] if words else [""]
-        taken = self._live | self._archived
-        self._suggested = next((c for c in candidates if c not in taken), candidates[0])
+        self._suggested = _suggest_id(name, self._live | self._archived)
         self.client_id_input.setText(self._suggested)
 
     def _check_id(self, text: str) -> None:
