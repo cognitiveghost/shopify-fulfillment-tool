@@ -9,7 +9,7 @@
   padding: 16px 24px 20px;
   box-sizing: border-box;
 }
-#today > * { flex: none; min-width: 720px; }
+#today > * { flex: none; min-width: 0; }
 
 .head { display: flex; align-items: center; gap: 10px; }
 .head h1 { margin: 0; font-size: var(--type-heading-size); }
@@ -181,3 +181,23 @@
 .done-row > .done-badge { grid-column: badge; }
 .done-row > .session { grid-column: session; }
 .done-row > :last-child { grid-column: stands; }
+
+/* Very narrow: each client is a block, and a row's buttons wrap under its text
+   rather than leave the window. */
+@media (max-width: 899px) {
+  #today { padding: 12px 12px 16px; }
+  .head { flex-wrap: wrap; }
+  .list, .list.with-shops { display: block; }
+  .list .th, .list .cl, .list .done-row { display: block; padding: 0 12px; }
+  .list .th { padding: 8px 12px; }
+  .th-sessions { display: none; }
+  .th-shops { padding-top: 4px; }
+  .cl > .client { padding-bottom: 6px; }
+  .ses { display: block; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 8px 0; }
+  .row > *, .row > :nth-child(2) { min-width: 0; }
+  .row > :first-child, .row > :nth-child(2) { min-width: max-content; }
+  .row > .none, .row > .unreadable { min-width: 0; }
+  .row > .steps { margin-left: auto; min-width: 0; flex-wrap: wrap; }
+  .list .done-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 6px 12px; }
+}

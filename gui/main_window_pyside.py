@@ -910,6 +910,7 @@ class MainWindow(QMainWindow):
             self.current_client_id = None
             self._loaded_client_id = None
             self.command_bar.set_current_client("")
+            self.command_bar.set_state(BarState.NO_CLIENT)
             self.command_bar.set_client_loading(False)
             self.command_bar.set_recent_sessions([])
             self.update_session_info_label()

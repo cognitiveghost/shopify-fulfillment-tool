@@ -347,6 +347,17 @@ def test_a_client_with_nothing_open_offers_a_new_session(win, qtbot, monkeypatch
     qtbot.waitUntil(lambda: pressed == ["B"])
 
 
+def test_a_very_narrow_page_keeps_the_row_buttons_on_screen(win, qtbot):
+    _analyse(win, "A")
+    view = win.today_page.view
+    win.today_page.setFixedWidth(560)
+    _until_js(qtbot, view, "window.innerWidth <= 560 && !!document.querySelector('button[data-close]')")
+
+    assert _eval(qtbot, view, "document.getElementById('today').scrollWidth <= window.innerWidth")
+    assert _eval(qtbot, view, """[...document.querySelectorAll('.row button')]
+        .every((b) => b.getBoundingClientRect().right <= window.innerWidth)""")
+
+
 def _analyse(win, client):
     win.today_page.session_manager.update_session_info(win.paths[client], {"analysis_completed": True})
     win.today_page.refresh()

@@ -15,7 +15,18 @@ def test_archiving_the_current_client_clears_it_and_moves_the_folders(main_windo
     win = main_window
     # Profiles are stored under their upper-case ID, as the app writes them.
     win.current_client_id = "ACME"
+    win.command_bar.set_clients_from({
+        "special_groups": {}, "custom_groups": [], "all_clients": ["ACME"],
+        "pinned_client_ids": set(), "group_members": {}, "card_data": {},
+    })
+    win.command_bar.set_current_client("ACME")
+    win.main_tabs.setCurrentIndex(0)
+    assert not win.command_bar.session_button.isHidden()
+
     win.remove_client("ACME", "archived")
+
+    assert win.command_bar.session_button.isHidden()
+    assert win.command_bar.path_separator.isHidden()
 
     assert win.current_client_id is None
     assert win.command_bar.current_client() == ""

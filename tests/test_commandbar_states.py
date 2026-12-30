@@ -39,19 +39,25 @@ def _analysed(bar):
 @pytest.mark.parametrize(
     ("state", "shown"),
     [
-        (BarState.NO_CLIENT, "Open a session"),
         (BarState.NO_SESSION, "Open a session"),
         (BarState.SESSION, "2026-09-30_1"),
         (BarState.RUNNING, "2026-09-30_1"),
     ],
 )
-def test_the_session_part_is_always_shown(bar, state, shown):
+def test_the_session_part_is_shown_once_there_is_a_client(bar, state, shown):
     bar.set_session_text("2026-09-30_1")
     bar.set_state(state)
     assert bar.session_button.isVisible()
     assert bar.session_button.text() == shown
     if state is not BarState.RUNNING:
         assert bar.new_session_button.isVisible()
+
+
+def test_with_no_client_there_is_no_session_part(bar):
+    bar.set_state(BarState.NO_CLIENT)
+
+    assert not bar.session_button.isVisible()
+    assert not bar.path_separator.isVisible()
 
 
 def test_new_session_is_hidden_while_a_run_is_going(bar):

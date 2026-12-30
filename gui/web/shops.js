@@ -136,7 +136,11 @@ function onCountsClick(event) {
 }
 
 function onKeys(event) {
-  if (!page.open) return;
+  if (!page.open) {
+    // As in every small window: Esc closes it.
+    if (event.key === "Escape" && page.bridge) page.bridge.closeWindow();
+    return;
+  }
   if (event.key === "Escape") {
     setMenu("", `chip-${page.open}`);
   } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {

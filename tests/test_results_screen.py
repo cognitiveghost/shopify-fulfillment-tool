@@ -130,7 +130,10 @@ def test_the_screen_menu_holds_what_left_the_bar_then_undo(main_window):
 def test_the_bar_draws_the_session_and_the_age_on_results_only(main_window):
     from PySide6.QtWidgets import QApplication
 
+    from gui.components.commandbar import BarState
+
     bar = main_window.command_bar
+    bar.set_state(BarState.NO_SESSION)  # a client is loaded: there is a session part
     # The window is never shown here, so ask each part's own flag, not isVisible().
     main_window.main_tabs.setCurrentIndex(1)
     QApplication.processEvents()

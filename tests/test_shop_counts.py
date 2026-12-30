@@ -708,3 +708,25 @@ def test_a_missing_order_is_said_at_once(qtbot, monkeypatch):
         server.shutdown()
         server.server_close()
     assert got[0].error == "not_found"
+
+
+def test_escape_closes_the_shops_window_after_closing_its_menu(qtbot, pm):
+    window = _window(qtbot, pm)
+    view = _page(qtbot, window)
+    escape = "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); 1"
+    _eval(qtbot, view, "document.querySelector('[data-chip]').click(); 1")
+    _until_js(qtbot, view, "!!document.querySelector('.menu')")
+
+    _eval(qtbot, view, escape)
+    _until_js(qtbot, view, "!document.querySelector('.menu')")
+    assert window.isVisible()
+
+    _eval(qtbot, view, escape)
+    qtbot.waitUntil(lambda: not window.isVisible(), timeout=5000)
+
+
+def test_save_stands_before_close_as_in_the_other_small_windows(qtbot, pm):
+    window = _window(qtbot, pm)  # held: the view goes with it
+    view = _page(qtbot, window)
+    order = "[...document.querySelectorAll('.foot .btn')].map((b) => b.id).join()"
+    assert _eval(qtbot, view, order) == "remove-shop,save,close"

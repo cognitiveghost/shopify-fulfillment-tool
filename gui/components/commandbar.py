@@ -1200,7 +1200,9 @@ class CommandBar(QWidget):
         self.session_button.set_mono(bool(session) and text == session)
         self.session_button.setText(text)
         self.session_button.setEnabled(usable)
-        show_session = not self._all_clients and not searching
+        # No client (the open one was archived or deleted): there is no session to name.
+        has_client = state is not BarState.NO_CLIENT or bool(self.current_client())
+        show_session = has_client and not self._all_clients and not searching
         self.path_separator.setVisible(show_session)
         self.session_button.setVisible(show_session)
 
