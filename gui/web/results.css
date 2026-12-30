@@ -27,6 +27,8 @@
 .checks > summary { cursor: pointer; font-weight: 700; }
 .checks.success > summary { color: var(--status-success); }
 .checks.danger > summary { color: var(--status-danger); }
+.checks.warning { background: var(--status-warning-bg); border-color: var(--status-warning); }
+.checks.warning > summary { color: var(--status-warning); }
 .checks > ul { margin: 6px 0 2px; padding-left: 18px; max-height: 160px; overflow: auto; }
 .checks > summary:only-child { list-style: none; cursor: default; }
 .checks[hidden] { display: none; }
@@ -654,6 +656,7 @@
 .in-test #pane .line-menu-button,
 .in-test #pane .pane-tags,
 .in-test #pane #pane-add-product { display: none; }
+.badge.part-shipped { margin-left: 4px; }
 
 /* --- the order in its shop: open, parcels, ticks ------------------------- */
 

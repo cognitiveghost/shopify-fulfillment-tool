@@ -259,7 +259,19 @@ class OrderDesk(QObject):
         if not order:
             return _("This order is no longer in the session.")
         stale = _("Couldn't read the ticks or tracking just now.") if self._stale else ""
-        return " ".join(n for n in (self._note, stale) if n)
+        # Beside the shop page is where the sent units get counted.
+        lines = order.get("lines", [])
+        left = next((str(line["Shipped_Before"]) for line in lines if line.get("Shipped_Before")), "")
+        partial = [
+            str(line.get("SKU") or line.get("Product_Name") or "")
+            for line in lines if line.get("Part_Shipped") is True
+        ]
+        shipped = _("Already shipped, left out: {items}", items=left) if left else ""
+        check = _(
+            "Some units already sent: {items}. Check how many in the shop before packing.",
+            items=", ".join(partial),
+        ) if partial else ""
+        return " ".join(n for n in (check, shipped, self._note, stale) if n)
 
     def _redraw(self) -> None:
         self._draw(self._shop_shown, self._several)

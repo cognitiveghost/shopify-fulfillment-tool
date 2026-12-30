@@ -15,6 +15,7 @@ import pandas as pd
 from . import analysis
 from .csv_utils import normalize_sku
 from .set_decoder import _lists_itself, _normalized_decoders, decode_sets_in_orders
+from .shipped_lines import split_shipped
 from .stock_ledger import drawing_rows
 from .tag_manager import parse_tags
 
@@ -55,6 +56,7 @@ def _lines_mismatch(orders_df, final_df, config) -> list[str]:
     lines a rule added are not the file's and are left out.
     """
     mappings = (config.get("column_mappings") or {}).get("orders") or {}
+    orders_df, _shipped = split_shipped(orders_df, mappings)
     rename = {csv: name for csv, name in mappings.items() if csv in orders_df.columns}
     lines = orders_df.rename(columns=rename)
     if not {"Order_Number", "SKU", "Quantity"} <= set(lines.columns):

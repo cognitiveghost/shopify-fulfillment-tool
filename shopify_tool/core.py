@@ -21,17 +21,21 @@ from .csv_utils import (
     AUTO_DELIMITER,
     normalize_sku,
     numbers_if_lossless,
+    order_text,
     resolve_delimiter,
 )
 from .packed_orders import load_session_signals, union_history_with_packed
 from .rules import RuleEngine
 from .session_manager import SessionManagerError, session_input_path, store_input
+from .set_decoder import decode_sets_in_orders
+from .shipped_lines import left_out_units, split_shipped
 from .stock_ledger import (
     FULFILLABLE,
     NO_SKU_SUFFIX,
     NOT_FULFILLABLE,
     append_blocker,
     claim_detail,
+    drawing_rows,
     fulfillable_orders,
     with_stock_left,
 )
@@ -876,6 +880,44 @@ def write_memory_baseline(session_path, skus: dict, names: dict | None) -> None:
         )
 
 
+def _draw_shipped_from_baseline(
+    orders_df: pd.DataFrame, config: dict, session_path
+) -> pd.DataFrame | None:
+    """The stock for a re-run that leaves out lines this session already drew.
+
+    The session's baseline is the stock before its orders. A line the last run
+    drew and the export now marks shipped has left the warehouse, so the
+    baseline loses it for good: otherwise memory gets the units back. Returns
+    None when nothing changes; the new baseline is written with the results.
+    """
+    baseline = read_memory_baseline(session_path)
+    mappings = (config.get("column_mappings") or {}).get("orders") or {}
+    gone = left_out_units(orders_df, mappings)
+    if baseline is None or gone.empty:
+        return None
+    if config.get("set_decoders"):
+        gone = decode_sets_in_orders(gone, config["set_decoders"])
+    try:
+        previous = pd.read_pickle(Path(session_path) / "analysis" / session_state.STATE_FILE)
+    except FileNotFoundError:
+        return None
+    previous = previous[drawing_rows(previous)]
+    drawn = previous.groupby(
+        [previous["Order_Number"].map(lambda n: order_text(str(n))), previous["SKU"].map(str)]
+    )["Quantity"].sum()
+    skus = dict(baseline["skus"])
+    changed = False
+    for key, quantity in gone.groupby(["Order_Number", "SKU"])["Quantity"].sum().items():
+        take = min(quantity, drawn.get(key, 0))
+        if take > 0 and key[1] in skus:
+            skus[key[1]] -= int(take)
+            changed = True
+    if not changed:
+        return None
+    config["_memory_baseline_new"] = {"skus": skus, "names": baseline.get("names") or {}}
+    return baseline_stock_df(config["_memory_baseline_new"])
+
+
 def _discard_unsaved_baseline(config: dict, session_path) -> None:
     """Remove the baseline a run wrote on load when it stops before it saves.
 
@@ -1286,6 +1328,27 @@ def build_inventory_names(
     return names or None
 
 
+def _write_shipped_sheet(workbook, shipped: dict) -> None:
+    """The lines the run left out and the orders it flagged, as their own sheet."""
+    sheet = workbook.add_worksheet("Already shipped")
+    rows = [("Order", "Left out, already shipped", "Note")]
+    partial = set(shipped["partial"])
+    for entry in shipped["orders"]:
+        note = "Whole order, not in the results" if entry["all"] else ""
+        if entry["order"] in partial:
+            note = "A line is partly shipped, check how many to send"
+        rows.append((entry["order"], ", ".join(entry["items"]), note))
+    listed = {entry["order"] for entry in shipped["orders"]}
+    rows += [
+        (order, "", "A line is partly shipped, check how many to send")
+        for order in shipped["partial"] if order not in listed
+    ]
+    for number, row in enumerate(rows):
+        sheet.write_row(number, 0, row)
+    sheet.set_column("A:A", 16)
+    sheet.set_column("B:C", 60)
+
+
 def _save_results_and_reports(
     final_df: pd.DataFrame,
     stock_df: pd.DataFrame,
@@ -1377,6 +1440,10 @@ def _save_results_and_reports(
         report_info_sheet.write("B1", generation_time)
         report_info_sheet.set_column("A:B", 25)
 
+        shipped = (stats.get("self_check") or {}).get("shipped")
+        if shipped:
+            _write_shipped_sheet(workbook, shipped)
+
         worksheet = writer.sheets["fulfillment_analysis"]
         highlight_format = workbook.add_format(
             {"bg_color": "#FFC7CE", "font_color": "#9C0006"}
@@ -1443,6 +1510,9 @@ def _save_results_and_reports(
                 working_path, final_df, session_state.state_stamp(working_path)
             )
             state_saved = True
+            reduced = (run_config or {}).get("_memory_baseline_new")
+            if reduced:
+                write_memory_baseline(session_path, reduced["skus"], reduced["names"])
             atomic_write_json(Path(analysis_dir) / "analysis_stats.json", stats)
             logger.info("Initial session state files saved successfully")
         except Exception:
@@ -1642,6 +1712,10 @@ def analyse(orders_df, stock_df, config, *, history_df=None, current_session=Non
     checks, warnings = _self_check(orders_df, stock_df, final_df, config)
     # Into analysis_stats.json with the rest of the run's numbers.
     stats["self_check"] = {"failed": checks, "warnings": warnings}
+    mappings = (config.get("column_mappings") or {}).get("orders") or {}
+    _lines, shipped = split_shipped(orders_df, mappings)
+    if shipped:
+        stats["self_check"]["shipped"] = shipped
     return AnalysisResult(
         final_df,
         summary_present_df,
@@ -1761,6 +1835,11 @@ def run_full_analysis(
             config,
             session_path,
         )
+
+        if config.get("_memory_baseline_reused"):
+            reduced = _draw_shipped_from_baseline(orders_df, config, session_path)
+            if reduced is not None:
+                stock_df = reduced
 
         step(1)
         # Step 3: Load history data
