@@ -219,9 +219,10 @@ def test_a_rerun_from_stock_memory_does_not_give_shipped_units_back(tmp_path):
     assert left == {"TEE": 8, "CAP": 9}
 
     # Saved, the run after that takes nothing more off.
-    core.write_memory_baseline(session, config["_memory_baseline_new"]["skus"], {})
+    core.write_memory_baseline(session, **config["_memory_baseline_new"])
     result.final_df.to_pickle(session / "analysis" / "current_state.pkl")
-    assert core._draw_shipped_from_baseline(shipped, dict(config), session) is None
+    again = core._draw_shipped_from_baseline(shipped, dict(config), session)
+    assert core.build_inventory_snapshot(run(shipped, stock=again).final_df, again) == left
 
 
 def test_the_panel_beside_the_shop_says_what_already_went():
@@ -322,6 +323,27 @@ def test_a_line_that_shipped_since_it_was_drawn_stays_drawn_once(tmp_path):
     assert go(orders(("#1", "TEE", 3, "pending"), ("#2", "TEE", 2, "pending")), False) == 5
     frame = orders(("#1", "TEE", 3, "fulfilled"), ("#2", "TEE", 2, "pending"))
     assert [go(frame, c) for c in (False, True, False, True)] == [5, 5, 5, 5]
+
+
+def test_one_sku_both_shipped_and_pending_in_an_order_stays_put_on_reruns(tmp_path):
+    go = _memory_session(tmp_path, {"TEE": 10})
+    frame = orders(("#1", "TEE", 2, "fulfilled"), ("#1", "TEE", 1, "pending"))
+    assert [go(frame, False) for _ in range(4)] == [9, 9, 9, 9]
+
+
+def test_a_line_back_to_pending_is_not_taken_twice(tmp_path):
+    go = _memory_session(tmp_path, {"TEE": 10})
+    waiting = orders(("#1", "TEE", 2, "pending"), ("#2", "TEE", 1, "pending"))
+    sent = orders(("#1", "TEE", 2, "fulfilled"), ("#2", "TEE", 1, "pending"))
+    assert [go(f, False) for f in (waiting, sent, waiting, sent, waiting)] == [7] * 5
+
+
+def test_counting_does_not_return_units_of_an_order_the_export_no_longer_lists(tmp_path):
+    go = _memory_session(tmp_path, {"TEE": 10})
+    go(orders(("#1", "TEE", 2, "pending"), ("#2", "TEE", 1, "pending")), False)
+    go(orders(("#1", "TEE", 2, "fulfilled"), ("#2", "TEE", 1, "pending")), False)
+    later = orders(("#2", "TEE", 1, "pending"))
+    assert [go(later, c) for c in (False, True, False)] == [7, 7, 7]
 
 
 def test_removing_a_counted_line_gives_its_units_back_to_memory(tmp_path):

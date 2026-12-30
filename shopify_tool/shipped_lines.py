@@ -77,16 +77,16 @@ def shipped_mask(df: pd.DataFrame) -> pd.Series:
     return status.eq(SHIPPED).astype(bool)
 
 
-def left_out_units(orders_df: pd.DataFrame, orders_mappings: dict) -> pd.DataFrame:
-    """[Order_Number, SKU, Quantity] of the lines that are left out."""
+def line_units(orders_df: pd.DataFrame, orders_mappings: dict) -> pd.DataFrame:
+    """[Order_Number, SKU, Quantity, Marked] of every line with a SKU; Marked: fulfilled."""
     columns = [_column(orders_df, orders_mappings, f) for f in ("Order_Number", "SKU", "Quantity")]
-    empty = pd.DataFrame(columns=["Order_Number", "SKU", "Quantity"])
-    if None in columns:
+    empty = pd.DataFrame(columns=["Order_Number", "SKU", "Quantity", "Marked"])
+    if None in columns or _statuses(orders_df) is None:
         return empty
-    gone = shipped_mask(orders_df)
     lines = orders_df[columns].set_axis(["Order_Number", "SKU", "Quantity"], axis=1)
     lines["Order_Number"] = lines["Order_Number"].ffill()
-    lines = lines[gone & lines["SKU"].notna() & lines["Order_Number"].notna()]
+    lines["Marked"] = shipped_mask(orders_df)
+    lines = lines[lines["SKU"].notna() & lines["Order_Number"].notna()]
     if lines.empty:
         return empty
     return lines.assign(

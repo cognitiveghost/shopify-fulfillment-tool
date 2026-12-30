@@ -32,7 +32,7 @@ from .shipped_lines import (
     ALREADY_SHIPPED,
     AllFulfilled,
     NothingLeft,
-    left_out_units,
+    line_units,
     split_shipped,
 )
 from .stock_ledger import (
@@ -880,13 +880,23 @@ def baseline_stock_df(baseline: dict) -> pd.DataFrame:
 
 
 def write_memory_baseline(
-    session_path, skus: dict, names: dict | None, gone: dict | None = None, held: bool = False
+    session_path, skus: dict, names: dict | None, ledger: dict | None = None
 ) -> None:
     if session_path:
         atomic_write_json(
-            _baseline_path(session_path), {"skus": skus, "names": names or {},
-                                     **({"gone": gone, "held": held} if gone else {})}
+            _baseline_path(session_path), {"skus": skus, "names": names or {}, **(ledger or {})}
         )
+
+
+def _units(lines: pd.DataFrame, config: dict) -> dict:
+    """{"order\tSKU": units} of these lines, sets expanded."""
+    if lines.empty:
+        return {}
+    lines = lines[["Order_Number", "SKU", "Quantity"]]
+    if config.get("set_decoders"):
+        lines = decode_sets_in_orders(lines, config["set_decoders"])
+    totals = lines.groupby(["Order_Number", "SKU"])["Quantity"].sum()
+    return {f"{order}\t{sku}": int(q) for (order, sku), q in totals.items() if q > 0}
 
 
 def _draw_shipped_from_baseline(
@@ -897,60 +907,61 @@ def _draw_shipped_from_baseline(
     The session's baseline is the stock before its orders. A line a run drew
     while it was waiting, and the export now marks shipped, has left the
     warehouse: left out, the baseline loses its units, or memory would get them
-    back. A run that counts shipped lines draws it itself, so the units go back
-    into the baseline. "gone" keeps those units, "held" says whether they are
-    off the baseline now. Returns None when nothing changes; the new baseline is
-    written with the results.
+    back. A run that counts shipped lines draws such a line itself.
+
+    Kept beside the baseline, per order and SKU: "waited", the most a run drew
+    while it was waiting; "gone", how much of that has shipped, as of the last
+    export listing the order; "off", what is off the baseline now. Returns None
+    when the baseline does not change; the new one is written with the results.
     """
     baseline = read_memory_baseline(session_path)
     if baseline is None:
         return None
     mappings = (config.get("column_mappings") or {}).get("orders") or {}
-    shipped = left_out_units(orders_df, mappings)
-    if config.get("set_decoders") and not shipped.empty:
-        shipped = decode_sets_in_orders(shipped, config["set_decoders"])
-
+    lines = line_units(orders_df, mappings)
+    waited = dict(baseline.get("waited") or {})
     gone = dict(baseline.get("gone") or {})
-    held = bool(baseline.get("held"))
-    found = False
+    off = dict(baseline.get("off") or {})
+
     state = Path(session_path) / "analysis" / session_state.STATE_FILE
-    if not shipped.empty and state.exists():
+    if state.exists() and (waited or (not lines.empty and lines["Marked"].any())):
         previous = pd.read_pickle(state)
         previous = previous[drawing_rows(previous)]
         if ALREADY_SHIPPED in previous.columns:
-            # Counted as already shipped: it was never waiting.
+            # Counted as already shipped: it was not waiting.
             previous = previous[~previous[ALREADY_SHIPPED].eq(True)]
         drawn = previous.groupby(
             [previous["Order_Number"].map(lambda n: order_text(str(n))), previous["SKU"].map(str)]
         )["Quantity"].sum()
-    else:
-        drawn = {}
-    new: dict = {}
-    for (order, sku), quantity in shipped.groupby(["Order_Number", "SKU"])["Quantity"].sum().items():
-        take = min(quantity, drawn.get((order, sku), 0))
-        if take > 0 and sku in baseline["skus"]:
-            new[f"{order}\t{sku}"] = int(take)
-            found = True
+        for (order, sku), quantity in drawn.items():
+            key = f"{order}\t{sku}"
+            waited[key] = max(int(quantity), waited.get(key, 0))
 
-    hold = not config.get("_include_shipped")
-    if not found and (not gone or hold == held):
-        return None
+    listed = set() if lines.empty else set(lines["Order_Number"])
+    shipped = {} if lines.empty else _units(lines[lines["Marked"]], config)
+    waiting = {} if lines.empty else _units(lines[~lines["Marked"]], config)
+    for key, most in waited.items():
+        if key.split("\t", 1)[0] in listed:
+            gone[key] = max(0, min(shipped.get(key, 0), most - waiting.get(key, 0)))
+    counted = bool(config.get("_include_shipped"))
+    now_off = {
+        key: units
+        for key, units in gone.items()
+        # A counted run draws the listed orders' shipped lines itself.
+        if units and not (counted and key.split("\t", 1)[0] in listed)
+    }
+
     skus = dict(baseline["skus"])
-
-    def move(units: dict, sign: int) -> None:
+    for units, sign in ((off, 1), (now_off, -1)):
         for key, quantity in units.items():
             sku = key.split("\t", 1)[1]
             if sku in skus:
                 skus[sku] += sign * quantity
-
-    if held:
-        move(gone, 1)
-    for key, quantity in new.items():
-        gone[key] = gone.get(key, 0) + quantity
-    if hold:
-        move(gone, -1)
+    ledger = {"waited": waited, "gone": gone, "off": now_off}
+    if not any(gone.values()) and not off and not baseline.get("gone"):
+        return None
     config["_memory_baseline_new"] = {
-        "skus": skus, "names": baseline.get("names") or {}, "gone": gone, "held": hold,
+        "skus": skus, "names": baseline.get("names") or {}, "ledger": ledger,
     }
     return baseline_stock_df(config["_memory_baseline_new"])
 
@@ -1557,9 +1568,7 @@ def _save_results_and_reports(
             state_saved = True
             reduced = (run_config or {}).get("_memory_baseline_new")
             if reduced:
-                write_memory_baseline(
-                    session_path, reduced["skus"], reduced["names"], reduced["gone"], reduced["held"]
-                )
+                write_memory_baseline(session_path, **reduced)
             atomic_write_json(Path(analysis_dir) / "analysis_stats.json", stats)
             logger.info("Initial session state files saved successfully")
         except Exception:
