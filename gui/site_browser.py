@@ -15,7 +15,16 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import shiboken6
-from PySide6.QtCore import QLockFile, QSettings, QStandardPaths, Qt, QTimer, QUrl
+from PySide6.QtCore import (
+    QEvent,
+    QLockFile,
+    QPoint,
+    QSettings,
+    QStandardPaths,
+    Qt,
+    QTimer,
+    QUrl,
+)
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWebEngineCore import (
     QWebEngineDownloadRequest,
@@ -34,27 +43,43 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
+from gui.components.browser_bar import (
+    AddressBox,
+    MessageStrip,
+    SiteSwitch,
+    icon_button,
+)
 from gui.components.error_banner import show_error
+from gui.shop_counts import admin_address
 from gui.theme_manager import set_button_role
 from shared.components.confirm_dialog import ConfirmDialog
+from shared.components.overflow import OverflowMenu
 from shared.i18n import _
+from shared.icons import icon
 from shared.theme import (
     apply_dialog_button_roles,
+    on_theme_changed,
     restore_window_geometry,
     save_window_geometry,
 )
-from shopify_tool import client_sites
+from shopify_tool import client_sites, shops
 
 logger = logging.getLogger(__name__)
 
 _GEOMETRY_KEY = "site_browser/geometry"
-_SITE_BUTTON_PX = 88
-# A site's own message is shown on one status line, never longer than this.
+# The site switch turns into a drop-down when it would take more of the bar.
+_SWITCH_SHARE = 0.45
+# The address keeps this much, enough to read the host; below _NARROW_PX the
+# Normal browser button is only its glyph, to leave it that.
+_ADDRESS_PX = 300
+_NARROW_PX = 1100
+# A site's own message is shown on the strip, never longer than this.
 _SITE_MESSAGE_CHARS = 300
 _SHOPIFY_HOSTS = ("accounts.shopify.com", "admin.shopify.com")
 
@@ -175,7 +200,7 @@ class SitePage(QWebEnginePage):
 
     A dialog runs its own event loop inside the page, and destroying the page
     then (client switch, quit) aborts the whole app. What the site says goes to
-    the window's status line instead; a question is answered No.
+    the window's message strip instead; a question is answered No.
     """
 
     def __init__(self, profile, parent, say) -> None:
@@ -238,9 +263,10 @@ class SitePage(QWebEnginePage):
 
 
 class AddressDialog(QDialog):
-    """The three addresses of one client."""
+    """The addresses of one client. A client with shops set up has no Shopify
+    field: the shops' own addresses are used, and the saved one is left alone."""
 
-    def __init__(self, parent, client_name: str, links: dict) -> None:
+    def __init__(self, parent, client_name: str, links: dict, sites=client_sites.SITES) -> None:
         super().__init__(parent)
         self.setWindowTitle(_("Site addresses — {client}", client=client_name))
         self.setMinimumWidth(560)
@@ -257,7 +283,8 @@ class AddressDialog(QDialog):
 
         form = QFormLayout()
         self.fields: dict[str, QLineEdit] = {}
-        for site, label in client_sites.SITES:
+        self._sites = sites
+        for site, label in sites:
             field = QLineEdit(str(links.get(site) or ""), self)
             field.setPlaceholderText(client_sites.DEFAULT_URLS.get(site, "https://"))
             self.fields[site] = field
@@ -286,7 +313,7 @@ class AddressDialog(QDialog):
         }
 
     def accept(self) -> None:
-        for site, label in client_sites.SITES:
+        for site, label in self._sites:
             url = self.links()[site]
             if url and not client_sites.is_valid_url(url):
                 self.error_label.setText(
@@ -313,8 +340,10 @@ class SiteBrowserWindow(QWidget):
         self.profile = profile_for(self._key)
         self._views: dict[str, QWebEngineView] = {}
         self._popups: list[QDialog] = []
+        self._shops: dict[str, dict] = {}  # address -> shop
         self._site = client_sites.SITES[0][0]
         self._released = False
+        self.order_panel: QWidget | None = None  # gui/order_desk.py adds it
 
         self.setWindowTitle(_("Client sites — {client}", client=self.client_name))
         self.setMinimumSize(900, 600)
@@ -324,119 +353,255 @@ class SiteBrowserWindow(QWidget):
         self._settings = QSettings("ShopifyFulfillmentTool", "FulfillmentApp")
         if not restore_window_geometry(self, self._settings, _GEOMETRY_KEY):
             self.resize(1200, 800)
-        self.show_site(self._site)
+        self._list_sites()
+        self.show_site(self.switch.entries[0][0])
+        # Typing goes to the page, not to the first button of the bar.
+        self.stack.currentWidget().setFocus()
 
     def _build(self) -> None:
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
-        top = QHBoxLayout()
-        self.site_buttons: dict[str, QPushButton] = {}
-        for site, label in client_sites.SITES:
-            button = QPushButton(label, self)
-            button.setAutoDefault(False)
-            # Room for the focus ring and the bold primary text.
-            button.setMinimumWidth(_SITE_BUTTON_PX)
-            button.clicked.connect(lambda _checked=False, s=site: self.show_site(s))
-            self.site_buttons[site] = button
-            top.addWidget(button)
-        top.addStretch(1)
-        top.addWidget(QLabel(_("Sign-ins are saved on this PC only. Proton Pass passkeys don't work here."), self))
-        self.addresses_button = self._button(_("Addresses…"), self.edit_addresses)
-        self.sign_out_button = self._button(_("Sign out"), self.sign_out)
-        top.addWidget(self.addresses_button)
-        top.addWidget(self.sign_out_button)
-        layout.addLayout(top)
-
-        bar = QHBoxLayout()
-        self.back_button = self._button(_("Back"), lambda: self._act("back"))
-        self.forward_button = self._button(_("Forward"), lambda: self._act("forward"))
-        self.reload_button = self._button(_("Reload"), self.reload)
-        for button in (self.back_button, self.forward_button, self.reload_button):
-            bar.addWidget(button)
-        # Read only: it says where you are, so a sign-in form can be trusted.
-        self.address = QLineEdit(self)
-        self.address.setReadOnly(True)
-        bar.addWidget(self.address, 1)
-        self.external_button = self._button(
-            _("Open in normal browser"), self.open_externally
+        self.bar = QHBoxLayout()
+        self.bar.setContentsMargins(12, 8, 12, 8)
+        self.bar.setSpacing(8)
+        nav = QHBoxLayout()
+        nav.setSpacing(2)
+        self.back_button = self._nav("arrow-left", _("Back"), lambda: self._act("back"))
+        self.forward_button = self._nav(
+            "arrow-right", _("Forward"), lambda: self._act("forward")
         )
-        bar.addWidget(self.external_button)
-        layout.addLayout(bar)
+        self.reload_button = self._nav("refresh-cw", _("Reload"), self.reload)
+        for button in (self.back_button, self.forward_button, self.reload_button):
+            nav.addWidget(button)
+        self.bar.addLayout(nav)
 
-        self.stack = QStackedWidget(self)
-        self.empty_label = QLabel(self)
-        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.empty_label.setWordWrap(True)
-        self.stack.addWidget(self.empty_label)
-        layout.addWidget(self.stack, 1)
+        self.switch = SiteSwitch(self)
+        self.switch.chosen.connect(self.show_site)
+        self.bar.addWidget(self.switch)
+        # Read only: it says where you are, so a sign-in form can be trusted.
+        self.address = AddressBox(self)
+        self.bar.addWidget(self.address, 1)
 
-        self.status = QLabel(self)
-        self.status.setWordWrap(True)
-        # A site's own words end up here: never read them as rich text.
-        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.external_button = QPushButton(_("Normal browser"), self)
+        self.external_button.setAutoDefault(False)
+        self.external_button.setToolTip(_("Open in normal browser"))
+        self.external_button.setAccessibleName(_("Open in normal browser"))
+        self.external_button.clicked.connect(lambda _c=False: self.open_externally())
+        on_theme_changed(
+            self.external_button,
+            lambda _t: self.external_button.setIcon(icon("external-link")),
+        )
+        self.bar.addWidget(self.external_button)
+
+        self.menu = OverflowMenu(self)
+        self.menu.setMinimumWidth(180)
+        self.addresses_action = self.menu.add_item(_("Addresses…"), self.edit_addresses)
+        self.sign_out_action = self.menu.add_item(_("Sign out…"), self.sign_out)
+        self.more_button = icon_button("ellipsis", _("More"), self)
+        self.more_button.clicked.connect(
+            lambda _c=False: self.menu.popup(
+                self.more_button.mapToGlobal(
+                    self.more_button.rect().bottomRight()
+                    - QPoint(self.menu.sizeHint().width(), 0)
+                )
+            )
+        )
+        self.bar.addWidget(self.more_button)
+
+        # There only while the order panel is folded away.
+        self.panel_button = icon_button("panel-right-open", _("Show the order"), self)
+        self.panel_button.clicked.connect(
+            lambda _c=False: self.order_panel.set_folded(False)
+        )
+        self.panel_button.hide()
+        self.bar.addWidget(self.panel_button)
+        layout.addLayout(self.bar)
+
+        self.status = MessageStrip(self)
         layout.addWidget(self.status)
 
-    def _button(self, text: str, slot) -> QPushButton:
-        button = QPushButton(text, self)
-        button.setAutoDefault(False)
+        self.stack = QStackedWidget(self)
+        self.empty_page = QWidget(self)
+        empty = QVBoxLayout(self.empty_page)
+        empty.setSpacing(12)
+        empty.addStretch(1)
+        self.empty_label = QLabel(self.empty_page)
+        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_label.setWordWrap(True)
+        empty.addWidget(self.empty_label)
+        self.add_address_button = QPushButton(_("Add address"), self.empty_page)
+        self.add_address_button.setAutoDefault(False)
+        self.add_address_button.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        set_button_role(self.add_address_button, "primary")
+        self.add_address_button.clicked.connect(lambda _c=False: self.edit_addresses())
+        empty.addWidget(self.add_address_button, 0, Qt.AlignmentFlag.AlignHCenter)
+        empty.addStretch(1)
+        self.stack.addWidget(self.empty_page)
+        self.body = QHBoxLayout()
+        self.body.setSpacing(0)
+        self.body.addWidget(self.stack, 1)
+        layout.addLayout(self.body, 1)
+
+    def _nav(self, glyph: str, tip: str, slot) -> QPushButton:
+        button = icon_button(glyph, tip, self)
         button.clicked.connect(lambda _checked=False: slot())
         return button
+
+    def _list_sites(self) -> None:
+        """The switch: each saved shop by name, then PostOne and DPD; plain
+        Shopify while no shop is saved."""
+        saved = shops.saved_shops(self.config)
+        self._shops = {shop["address"]: shop for shop in saved}
+        fixed = [s for s in client_sites.SITES if not (saved and s[0] == "shopify")]
+        self.switch.set_entries(
+            [(address, shop["name"]) for address, shop in self._shops.items()] + fixed
+        )
+        self.switch.set_current(self._site)
+
+    def refresh_sites(self) -> None:
+        """The shops were saved, here or on another PC: list them again."""
+        fresh = self.profile_manager.load_client_config(self.client_id)
+        if self._released or not fresh:
+            return
+        # Only the shops: a changed address is handled by the Addresses dialog.
+        self.config = {**self.config, shops.CONFIG_KEY: fresh.get(shops.CONFIG_KEY)}
+        before = set(self._shops)
+        self._list_sites()
+        self._fit_bar()
+        gone = before - set(self._shops)  # removed, or given a new address
+        for key in gone & set(self._views):
+            self._destroy_view(self._views.pop(key))
+        # Plain Shopify leaves the switch with the first shop: move off its
+        # empty page, but never off a page someone may be signing in on.
+        if self._site in gone or (
+            self._site == "shopify" and self._shops and self.current_view() is None
+        ):
+            self.show_site(self.switch.entries[0][0])
+
+    def _home(self, site: str) -> str | None:
+        """Where `site` of the switch starts."""
+        shop = self._shops.get(site)
+        if shop is None:
+            return client_sites.site_url(self.config, site)
+        if shop["type"] == "shopify":
+            return shop["address"]
+        return shops.orders_urls(shop)[0]
+
+    def _name(self, site: str) -> str:
+        return dict(self.switch.entries).get(site, site)
+
+    def _set_address(self, url: str) -> None:
+        self.address.set_url(url)
+        self.status.set_note(
+            _(
+                "Proton Pass passkeys don't work in this window. Sign in with your "
+                "password. Sign-ins stay on this PC."
+            )
+            if url and shops.is_sign_in_url(url)
+            else ""
+        )
+
+    def _enable(self, on: bool) -> None:
+        for button in (
+            self.back_button,
+            self.forward_button,
+            self.reload_button,
+            self.external_button,
+        ):
+            button.setEnabled(on)
+
+    def _fit_bar(self) -> None:
+        width = self.width()
+        self.external_button.setText(
+            "" if width < _NARROW_PX else _("Normal browser")
+        )
+        others = [self.back_button] * 3 + [self.external_button, self.more_button]
+        if not self.panel_button.isHidden():
+            others.append(self.panel_button)
+        taken = sum(w.sizeHint().width() for w in others)
+        taken += 6 * self.bar.spacing() + 24  # the bar's gaps and side margins
+        self.switch.fit(
+            max(120, min(int(width * _SWITCH_SHARE), width - taken - _ADDRESS_PX))
+        )
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self._fit_bar()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._fit_bar()  # fonts are only final once shown
 
     def current_view(self) -> QWebEngineView | None:
         return self._views.get(self._site)
 
+    def set_side_panel(self, panel: QWidget) -> None:
+        """The order panel, on the right of the page."""
+        self.order_panel = panel
+        self.body.addWidget(panel)
+        panel.foldedChanged.connect(lambda _folded: self._offer_panel())
+        panel.installEventFilter(self)
+        self._offer_panel()
+
+    def _offer_panel(self) -> None:
+        panel = self.order_panel
+        self.panel_button.setVisible(panel.folded and not panel.isHidden())
+        self._fit_bar()
+
+    def eventFilter(self, watched, event) -> bool:
+        if watched is self.order_panel and event.type() in (
+            QEvent.Type.ShowToParent,
+            QEvent.Type.HideToParent,
+        ):
+            self._offer_panel()
+        return super().eventFilter(watched, event)
+
     def show_address(self, url: str) -> None:
         """A shop's admin page, to sign in to it (ADR 0026)."""
-        if not client_sites.is_valid_url(url):
+        if client_sites.is_valid_url(url):
+            # Mark the shop when only one signs in there.
+            at = [a for a, shop in self._shops.items() if admin_address(shop) == url]
+            self.open_url(at[0] if len(at) == 1 else url, url)
+
+    def open_url(self, key: str, url: str) -> None:
+        """`url` in the view called `key`: a site's own, or one kept for it."""
+        if self._released or not client_sites.is_valid_url(url):
             return
-        self._site = url
-        for button in self.site_buttons.values():
-            set_button_role(button, "secondary")
+        self._site = key
+        self.switch.set_current(key)
         self.status.clear()
-        view = self._views.get(url)
+        view = self._views.get(key)
         if view is None:
-            view = self._make_view(url, url)
+            view = self._make_view(key, url)
         else:
             view.setProperty("recovered", False)
             view.load(QUrl(url))  # afresh, not wherever it was left
         self.stack.setCurrentWidget(view)
-        self.address.setText(view.url().toString() or url)
-        for button in (
-            self.back_button,
-            self.forward_button,
-            self.reload_button,
-            self.external_button,
-        ):
-            button.setEnabled(True)
+        self._set_address(url)
+        self._enable(True)
 
     def show_site(self, site: str) -> None:
         self._site = site
-        for key, button in self.site_buttons.items():
-            set_button_role(button, "primary" if key == site else "secondary")
+        self.switch.set_current(site)
         self.status.clear()
         view = self._views.get(site)
-        url = client_sites.site_url(self.config, site)
+        url = self._home(site)
         if view is None and url:
             view = self._make_view(site, url)
         if view is None:
             self.empty_label.setText(
-                _(
-                    "No address for {site} yet. Click Addresses… to add it.",
-                    site=dict(client_sites.SITES)[site],
-                )
+                _("No address for {site} yet.", site=self._name(site))
             )
-            self.stack.setCurrentWidget(self.empty_label)
-            self.address.clear()
+            self.stack.setCurrentWidget(self.empty_page)
+            self._set_address("")
         else:
             self.stack.setCurrentWidget(view)
-            self.address.setText(view.url().toString() or url or "")
-        for button in (
-            self.back_button,
-            self.forward_button,
-            self.reload_button,
-            self.external_button,
-        ):
-            button.setEnabled(view is not None)
+            self._set_address(view.url().toString() or url or "")
+        self._enable(view is not None)
 
     def _make_page(self, view: QWebEngineView) -> QWebEnginePage:
         page = SitePage(self.profile, view, self.status.setText)
@@ -458,16 +623,18 @@ class SiteBrowserWindow(QWidget):
 
     def _on_url(self, site: str, url: QUrl) -> None:
         if site == self._site:
-            self.address.setText(url.toString())
-            self.address.setCursorPosition(0)
+            self._set_address(url.toString())
 
     def _on_loading(self, view: QWebEngineView, info) -> None:
         """Shopify's sign-in can end on "page could not be found", with an
         address that Reload only asks for again. Go to its front page, once."""
         if info.status() == QWebEngineLoadingInfo.LoadStatus.LoadStartedStatus:
             return
-        if urlsplit(info.url().toString()).hostname not in _SHOPIFY_HOSTS:
+        address = urlsplit(info.url().toString())
+        if address.hostname not in _SHOPIFY_HOSTS:
             return
+        if "/orders" in address.path:
+            return  # an order that isn't there: say so, don't jump elsewhere
         missing = (
             info.errorDomain() == QWebEngineLoadingInfo.ErrorDomain.HttpStatusCodeDomain
             and info.errorCode() == 404
@@ -503,12 +670,12 @@ class SiteBrowserWindow(QWidget):
         url = view.url() if view is not None else QUrl()
         if url.scheme() not in ("http", "https"):
             fallback = (
-                client_sites.site_url(self.config, self._site)
-                if self._site in dict(client_sites.SITES)
+                self._home(self._site)
+                if self._site in dict(self.switch.entries)
                 else self._site
             )
             url = QUrl(fallback or "")
-        if url.isValid() and not QDesktopServices.openUrl(url):
+        if url.scheme() in ("http", "https") and not QDesktopServices.openUrl(url):
             self.status.setText(_("The normal browser didn't open."))
 
     def _open_popup(self, request) -> None:
@@ -551,7 +718,12 @@ class SiteBrowserWindow(QWidget):
     def edit_addresses(self) -> None:
         # Read again: another PC may have saved since this window opened.
         fresh = self.profile_manager.load_client_config(self.client_id) or self.config
-        dialog = AddressDialog(self, self.client_name, client_sites.saved_links(fresh))
+        sites = tuple(
+            s for s in client_sites.SITES if not (self._shops and s[0] == "shopify")
+        )
+        dialog = AddressDialog(
+            self, self.client_name, client_sites.saved_links(fresh), sites
+        )
         # The window can be released while a dialog is open (lost connection).
         if not dialog.exec() or self._released:
             return
@@ -571,16 +743,20 @@ class SiteBrowserWindow(QWidget):
         fixed = dict(client_sites.SITES)
         old = {s: client_sites.site_url(self.config, s) for s in self._views if s in fixed}
         self.config = updated
+        self._list_sites()
+        self._fit_bar()
         for site, url in old.items():
             if client_sites.site_url(self.config, site) != url:
                 self._destroy_view(self._views.pop(site))
         self._show_again()
 
     def _show_again(self) -> None:
-        if self._site in dict(client_sites.SITES):
+        if self._site in dict(self.switch.entries):
             self.show_site(self._site)
-        else:
+        elif client_sites.is_valid_url(self._site):
             self.show_address(self._site)
+        else:  # gone from the switch: a shop or plain Shopify, since replaced
+            self.show_site(self.switch.entries[0][0])
 
     def sign_out(self) -> None:
         confirmed = ConfirmDialog.ask(

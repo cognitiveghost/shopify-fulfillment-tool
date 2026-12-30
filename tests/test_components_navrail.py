@@ -181,3 +181,14 @@ def test_the_checked_sidebar_item_is_bold_on_the_surface_plane(qapp):
     assert f"background-color: {tokens.surface};" in checked
     assert f"border: 1px solid {tokens.border_subtle};" in checked
     assert "font-weight: bold;" in checked
+
+
+def test_after_draws_the_item_below_another_and_keeps_indexes(qapp):
+    rail = NavRail()
+    first = rail.add_item(icon("package"), "Orders")
+    last = rail.add_item(icon("settings"), "Settings")
+    added = rail.add_item(icon("package"), "Reports", after=first)
+
+    assert added == 2
+    drawn = [rail.layout().indexOf(rail.button(i)) for i in (first, added, last)]
+    assert drawn == sorted(drawn)

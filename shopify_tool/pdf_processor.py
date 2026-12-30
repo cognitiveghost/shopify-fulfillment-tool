@@ -603,7 +603,7 @@ def match_barcodes(values: list[str], mapping: dict) -> dict | None:
     """
     Match decoded barcode texts to a REF. A value equal to a PostOne key gives
     its REF; a tracking key (8+ chars) standing alone as a token inside a value
-    gives its REF (Packeta's "40858732093-14008" carries "40858732093").
+    gives its REF (Packeta's "40000000001-14008" carries "40000000001").
     One REF across all hits matches, anything else does not.
     """
     refs = set()
@@ -686,7 +686,7 @@ def extract_postone_number(text: str) -> str | None:
         match = re.search(r'[RP]\d{10}', text)
         if match:
             return match.group(0)
-        # Rotated label text (InPost) can extract as "P\n8732810087".
+        # Rotated label text (InPost) can extract as "P\n0000000003".
         match = re.search(r'([RP])\s+(\d{10})', text)
         return match.group(1) + match.group(2) if match else None
     except Exception:

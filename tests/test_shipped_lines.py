@@ -3,6 +3,7 @@
 import pandas as pd
 import pytest
 
+from gui.order_desk import OrderDesk
 from gui.orders_view import classify_columns, order_payload
 from gui.results_bridge import checks_view
 from shopify_tool import core, preflight
@@ -220,3 +221,12 @@ def test_a_rerun_from_stock_memory_does_not_give_shipped_units_back(tmp_path):
     core.write_memory_baseline(session, config["_memory_baseline_new"]["skus"], {})
     result.final_df.to_pickle(session / "analysis" / "current_state.pkl")
     assert core._draw_shipped_from_baseline(shipped, dict(config), session) is None
+
+
+def test_the_panel_beside_the_shop_says_what_already_went():
+    result = run(orders(("#1", "TEE", 1, "fulfilled"), ("#1", "CAP", 2, "partial")))
+    desk = OrderDesk.__new__(OrderDesk)
+    desk._note, desk._stale = "", False
+    note = desk._note_for(order_payload(result.final_df)[0])
+    assert "TEE ×1" in note
+    assert "Some units already sent: CAP" in note

@@ -27,6 +27,7 @@ from gui.file_handler import FileHandler
 from gui.log_buffer import ACTIVITY, EXECUTION
 from gui.log_entry import LogEntry
 from gui.log_handler import QtLogHandler
+from gui.order_desk import OrderDesk
 from gui.order_finder import FindOrderDialog, OrderFinder
 from gui.results_bridge import normalize_column_settings, normalize_views
 from gui.selection_helper import SelectionHelper
@@ -240,6 +241,7 @@ class MainWindow(QMainWindow):
 
         # Initialize selection helper for bulk operations
         self.selection_helper = SelectionHelper(main_window=self)
+        self.order_desk = OrderDesk(self)
 
         # Initialize handlers
         self.ui_manager = UIManager(self)
@@ -277,6 +279,8 @@ class MainWindow(QMainWindow):
         index = self.main_tabs.currentIndex()
         if index == UIManager.TODAY_PAGE:
             bridge = self.today_page.bridge
+        elif index == UIManager.REPORTS_PAGE:
+            bridge = self.reports_page.bridge
         elif index == 2:
             bridge = getattr(getattr(self, "session_browser", None), "bridge", None)
         elif index == 3:
@@ -598,9 +602,11 @@ class MainWindow(QMainWindow):
         self.open_client_session(hit.session.client_id, path, then=show)
 
     def _refresh_browse(self):
-        """F5: reload the sessions, when Today or Browse is the screen showing."""
+        """F5: reload the sessions, when Today, Browse or Reports is showing."""
         if self.main_tabs.currentIndex() == UIManager.TODAY_PAGE:
             self.today_page.refresh()
+        elif self.main_tabs.currentIndex() == UIManager.REPORTS_PAGE:
+            self.reports_page.refresh()
         elif self.main_tabs.currentIndex() == 2:
             self.session_browser.refresh_sessions()
 
@@ -1579,6 +1585,7 @@ class MainWindow(QMainWindow):
             self.undo_manager.reset_for_session()
         if hasattr(self, "results_bridge"):
             self.results_bridge.forget_view()
+        self.order_desk.forget()
         if hasattr(self, "actions_handler"):
             self.actions_handler.close_export()
         self._update_all_views()
@@ -1650,6 +1657,10 @@ class MainWindow(QMainWindow):
         self.main_tabs.setCurrentIndex(1)
         self.actions_handler.close_export()  # opening an open panel would shut it
         self.actions_handler.open_export_panel()
+
+    def open_from_reports(self, client_id: str, session_path: str) -> None:
+        """A Reports row: open that session."""
+        self.open_client_session(client_id, session_path)
 
     def new_session_from_today(self) -> None:
         if self.current_client_id and self.current_client_id != self._loaded_client_id:
@@ -1829,6 +1840,10 @@ class MainWindow(QMainWindow):
         except Exception:
             logger.exception("Failed to refresh the results document")
         try:
+            self.order_desk.orders_changed()
+        except Exception:
+            logger.exception("Failed to refresh the order panel")
+        try:
             if hasattr(self, "actions_handler"):
                 self.actions_handler.refresh_export()
         except Exception:
@@ -1923,6 +1938,7 @@ class MainWindow(QMainWindow):
         # A closed window must not leave the cursor overridden or input blocked app-wide.
         self._end_session_job()
         self.today_page.stop()
+        self.reports_page.stop()
         if self._order_finder is not None:
             self._order_finder.stop()
         self.ui_manager.shutdown_site_browser()

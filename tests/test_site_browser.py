@@ -90,7 +90,7 @@ def test_a_site_without_an_address_says_so(open_window):
     window = open_window()
     window.show_site("dpd")
     assert window.current_view() is None
-    assert window.stack.currentWidget() is window.empty_label
+    assert window.stack.currentWidget() is window.empty_page
     assert "DPD" in window.empty_label.text()
     assert not window.reload_button.isEnabled()
     assert not window.external_button.isEnabled()
@@ -365,6 +365,188 @@ def test_a_second_copy_of_the_app_is_refused(open_window, tmp_path, pm):
         open_window()
     assert refused.value.what_to_do
     held.unlock()
+
+
+# --- the bar ---------------------------------------------------------------
+
+SHOPS = [
+    {"name": "Alma & Co", "type": "shopify", "address": "https://admin.shopify.com/store/alma", "counts": []},
+    {"name": "Alma RO", "type": "woocommerce", "address": "https://ro.invalid", "counts": []},
+]
+
+
+def _save_shops(pm, shops_list):
+    pm.modify_client_config("M", lambda c: {**c, "shops": shops_list})
+
+
+@pytest.fixture
+def no_loading(monkeypatch):
+    """Views are made with the address they would load, and load nothing."""
+    asked = []
+    monkeypatch.setattr(
+        site_browser.QWebEngineView, "load", lambda _view, url: asked.append(url.toString())
+    )
+    return asked
+
+
+def test_without_a_shop_the_switch_says_shopify(open_window):
+    window = open_window()
+    assert [name for _key, name in window.switch.entries] == ["Shopify", "PostOne", "DPD"]
+    assert window.switch.buttons["shopify"].isChecked()
+    window.switch.buttons["dpd"].click()
+    assert window.switch.buttons["dpd"].isChecked()
+    assert not window.switch.buttons["shopify"].isChecked()
+    window.switch.buttons["dpd"].click()  # a second press leaves it chosen
+    assert window.switch.buttons["dpd"].isChecked()
+
+
+def test_each_saved_shop_is_in_the_switch_by_name(open_window, pm, no_loading):
+    _save_shops(pm, SHOPS)
+    window = open_window()
+    assert [name for _key, name in window.switch.entries] == [
+        "Alma & Co", "Alma RO", "PostOne", "DPD"]
+    assert window.switch.buttons[SHOPS[0]["address"]].text() == "Alma && Co"
+    assert no_loading == [SHOPS[0]["address"]]
+    window.switch.buttons[SHOPS[1]["address"]].click()
+    assert no_loading[-1].startswith("https://ro.invalid/wp-admin/")
+
+
+def test_shops_saved_while_open_are_listed(open_window, pm, no_loading):
+    window = open_window()
+    _save_shops(pm, SHOPS[:1])
+    window.refresh_sites()
+    assert [name for _key, name in window.switch.entries] == ["Alma & Co", "PostOne", "DPD"]
+
+
+def test_a_shops_sign_in_page_marks_the_shop(open_window, pm, no_loading):
+    _save_shops(pm, SHOPS)
+    window = open_window()
+    window.show_address(site_browser.admin_address(window._shops[SHOPS[1]["address"]]))
+    assert window.switch.buttons[SHOPS[1]["address"]].isChecked()
+
+
+def test_the_switch_becomes_a_list_when_too_wide(open_window, pm, no_loading):
+    _save_shops(
+        pm,
+        [{**SHOPS[0], "name": f"A very long shop name {i}",
+          "address": f"https://admin.shopify.com/store/s{i}"} for i in range(5)],
+    )
+    window = open_window()
+    window.resize(900, 600)
+    window.show()
+    QApplication.processEvents()
+    assert window.switch.segments.isHidden() and not window.switch.combo.isHidden()
+    window.switch.combo.setCurrentIndex(2)
+    window.switch.combo.activated.emit(2)
+    assert window._site == "https://admin.shopify.com/store/s2"
+    window.resize(3000, 600)
+    QApplication.processEvents()
+    assert window.switch.combo.isHidden() and not window.switch.segments.isHidden()
+
+
+def test_the_sign_in_note_only_shows_on_a_sign_in_page(open_window):
+    window = open_window()
+    assert window.status.isHidden()
+    window._on_url("shopify", QUrl("https://accounts.shopify.com/lookup"))
+    assert "Proton Pass" in window.status.shown_text() and not window.status.isHidden()
+    window.status.close_button.click()
+    assert window.status.isHidden()
+    window._on_url("shopify", QUrl("https://accounts.shopify.com/password"))
+    assert window.status.isHidden()  # closed stays closed for this sign-in
+    window._on_crash("shopify")
+    assert "Reload" in window.status.shown_text()
+    window.status.close_button.click()
+    window._on_url("shopify", QUrl(SHOP))
+    window._on_url("shopify", QUrl("https://ro.invalid/wp-login.php"))
+    assert not window.status.isHidden()
+
+
+def test_the_address_is_read_only_and_whole(open_window):
+    window = open_window()
+    long = SHOP + "?" + "q=1&" * 200
+    window._on_url("shopify", QUrl(long))
+    assert window.address.text() == long
+    assert window.address.edit.isReadOnly()
+
+
+def test_the_empty_page_offers_to_add_the_address(open_window, pm, monkeypatch):
+    window = open_window()
+    window.show_site("postone")
+    _answer(monkeypatch, {"postone": POST})
+    window.add_address_button.click()
+    assert window.current_view() is not None
+    assert pm.load_client_config("M")["site_links"] == {"postone": POST}
+
+
+def test_with_shops_the_addresses_leave_the_shopify_one_alone(open_window, pm, monkeypatch, no_loading):
+    pm.modify_client_config("M", lambda c: {**c, "site_links": {"shopify": SHOP}})
+    _save_shops(pm, SHOPS[:1])
+    window = open_window()
+    seen = []
+
+    def run(dialog):
+        seen.extend(dialog.fields)
+        dialog.fields["dpd"].setText(POST)
+        dialog.accept()
+        return dialog.result()
+
+    monkeypatch.setattr(site_browser.AddressDialog, "exec", run)
+    window.addresses_action.trigger()
+    assert seen == ["postone", "dpd"]
+    assert pm.load_client_config("M")["site_links"] == {"shopify": SHOP, "dpd": POST}
+
+
+def test_the_address_shows_no_user_name_or_lookalike_letters(open_window):
+    window = open_window()
+    window._on_url("shopify", QUrl("https://admin.shopify.com:443@evil.invalid/a"))
+    assert window.address.text() == "https://evil.invalid/a"
+    window._on_url("shopify", QUrl("https://xn--80ak6aa92e.com/"))
+    assert window.address.text() == "https://xn--80ak6aa92e.com/"
+
+
+def test_a_narrow_window_keeps_room_for_the_host(open_window, pm, no_loading):
+    _save_shops(pm, SHOPS)
+    window = open_window()
+    window.resize(900, 600)
+    window.show()
+    QApplication.processEvents()
+    assert window.external_button.text() == ""
+    assert window.address.width() >= 280
+    window.resize(1400, 800)
+    QApplication.processEvents()
+    assert window.external_button.text() == "Normal browser"
+
+
+def test_the_wheel_does_not_change_the_site(open_window):
+    class Wheel:
+        ignored = False
+
+        def ignore(self):
+            self.ignored = True
+
+    event = Wheel()
+    open_window().switch.combo.wheelEvent(event)
+    assert event.ignored
+
+
+def test_a_shop_removed_elsewhere_takes_its_page_along(open_window, pm, no_loading):
+    _save_shops(pm, SHOPS)
+    window = open_window()
+    view = window.current_view()
+    _save_shops(pm, SHOPS[1:])
+    window.refresh_sites()
+    assert not shiboken6.isValid(view)
+    assert window._site == SHOPS[1]["address"]
+
+
+def test_the_first_shop_replaces_an_empty_shopify_page(open_window, pm, monkeypatch, no_loading):
+    monkeypatch.setattr(client_sites, "DEFAULT_URLS", {})
+    window = open_window()
+    assert window.current_view() is None
+    _save_shops(pm, SHOPS[:1])
+    window.refresh_sites()
+    assert window._site == SHOPS[0]["address"]
+    assert window.current_view() is not None
 
 
 # --- the main window -------------------------------------------------------

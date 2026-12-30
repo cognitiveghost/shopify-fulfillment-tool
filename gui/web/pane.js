@@ -135,7 +135,7 @@ function renderPane() {
   const o = hit.o;
   const body = el("div", "pane-body");
   if (state.add && state.add.order !== str(o.Order_Number)) state.add = null;
-  body.append(paneMeta(o, hit.index), paneVerdict(o));
+  body.append(paneMeta(o, hit.index), ...paneShop(o), paneVerdict(o));
   const shipped = paneShipped(o);
   if (shipped) body.append(shipped);
   body.append(paneLines(o), paneAdd(o), paneTags(o), paneNotes(o));
@@ -199,6 +199,38 @@ function paneShipped(o) {
       { items: partial.join(", ") })));
   }
   return box;
+}
+
+// The way to the order's own page, and its parcels with the courier's page.
+function paneShop(o) {
+  const order = str(o.Order_Number);
+  const parts = [];
+  if (o._open) {
+    const open = paneButton("secondary compact", t("Open in shop"));
+    open.id = "pane-open-shop";
+    open.addEventListener("click", () => openInShop(order));
+    parts.push(open);
+  }
+  for (const parcel of o._tracking || []) {
+    const row = el("div", "pane-track");
+    row.append(el("span", "pane-courier", str(parcel.courier) || DASH));
+    if (parcel.url) {
+      const link = el("button", "track-link", str(parcel.tracking));
+      link.type = "button";
+      link.title = t("Open the courier's tracking page");
+      link.addEventListener("click", () =>
+        state.bridge && state.bridge.openTracking(order, str(parcel.tracking), walkList()));
+      row.append(link);
+    } else {
+      row.append(el("span", "track-number", str(parcel.tracking)), el("span", "track-none", t("No link")));
+    }
+    const copy = paneButton("ghost icon compact track-copy", undefined, t("Copy tracking number"));
+    copy.innerHTML = svg(COPY, "glyph");
+    copy.addEventListener("click", () => state.bridge && state.bridge.copyText(str(parcel.tracking)));
+    row.append(copy);
+    parts.push(row);
+  }
+  return parts;
 }
 
 // Who the order is for, and where it sits in the list: "‹ 3 of 60 ›".

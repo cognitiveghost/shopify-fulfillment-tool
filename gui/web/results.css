@@ -657,3 +657,17 @@
 .in-test #pane .pane-tags,
 .in-test #pane #pane-add-product { display: none; }
 .badge.part-shipped { margin-left: 4px; }
+
+/* --- the order in its shop: open, parcels, ticks ------------------------- */
+
+#pane-open-shop { align-self: stretch; justify-content: center; }
+.pane-track { flex: none; display: flex; align-items: center; gap: var(--spacing-sm); min-width: 0; }
+.pane-courier { min-width: 56px; }
+.track-link, .track-number { font-family: var(--font-family-mono); min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.track-link { border: 0; background: none; padding: 0; font-size: inherit; cursor: pointer;
+  color: var(--selection-border); text-decoration: underline; text-underline-offset: 2px; }
+.track-none { color: var(--text-secondary); font-size: var(--type-caption-size); white-space: nowrap; }
+.track-copy { margin-left: auto; }
+.order-tick .glyph { margin-left: 4px; vertical-align: -2px; color: var(--status-success); }
+.row-menu { position: fixed; top: auto; left: auto; }
