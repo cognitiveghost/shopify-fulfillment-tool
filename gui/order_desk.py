@@ -329,7 +329,12 @@ class OrderDesk(QObject):
 
     def _on_order_read(self, key: tuple, outcome: shops.Outcome) -> None:
         """An answer for another order, or one no longer wanted, is dropped."""
-        if key != self._compare_key or outcome.error == shops.CANCELLED:
+        if key != self._compare_key:
+            return
+        if outcome.error == shops.CANCELLED:  # signed out meanwhile
+            self._compare_key, self._compared = None, {}
+            if self.panel is not None and self._still_open():
+                self._redraw()
             return
         if self.panel is None or not self._still_open() or key != self._key():
             self._compare_key, self._compared = None, {}
@@ -340,7 +345,7 @@ class OrderDesk(QObject):
     def _against(self, shop_order: dict) -> dict:
         lines = (self._order(self._current()) or {}).get("lines", [])
         try:
-            sets = (self._config() or {}).get("set_decoders") or {}
+            sets = self.mw.profile_manager.get_set_decoders(self.mw.current_client_id)
             return {"result": order_compare.compare(shop_order, lines, sets)}
         except Exception:
             logger.exception("Comparing %s with the shop", self._current())

@@ -367,3 +367,22 @@ def test_no_compare_without_an_id(env):
     window, _session, _loaded = env
     panel = _open(window, "#3")
     assert panel.compare_button is None
+
+
+def test_sets_come_from_the_clients_set_list(env):
+    window, _session, _loaded = env
+    window.profile_manager.save_set_decoders(
+        "DESK", {"SET-1": [{"sku": "A", "quantity": 3}, {"sku": "B", "quantity": 2}]}
+    )
+    panel, reader = _comparing(window)
+    reader.asked[0][3](_shop_order(("SET-1", 1)))
+    window.profile_manager.save_set_decoders("DESK", {})
+    assert _box(panel) == "Same items"
+
+
+def test_a_cancelled_read_frees_the_button(env):
+    window, _session, _loaded = env
+    panel, reader = _comparing(window)
+    reader.asked[0][3](shops.Outcome(error=shops.CANCELLED))
+    assert panel.compare_button.isEnabled()
+    assert panel.compare_box is None

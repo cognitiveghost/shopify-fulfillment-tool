@@ -360,12 +360,15 @@ def _words(result) -> tuple[str, str, list]:
         order_compare.FULFILLED: _("The shop says this order is already fulfilled."),
         order_compare.PARTLY: _("Partly fulfilled: only what is left is compared."),
         order_compare.CANCELLED: _("The shop says this order is cancelled."),
+        order_compare.NOT_WAITING: _("The shop shows units already sent or held."),
     }
     texts.extend((notes[note], "") for note in result.notes)
     if result.state == order_compare.SAME:
         title = _("Same items")
     elif result.state == order_compare.DIFFERS:
         title = _n("{n} difference", "{n} differences", len(result.rows))
+    elif result.notes == [order_compare.FULFILLED] and not result.no_sku:
+        title = _("Same items, but check it wasn't sent")
     else:
         title = _("Can't say they match")
     return result.state, title, texts

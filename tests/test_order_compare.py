@@ -108,7 +108,7 @@ def test_counted_shipped_lines_compare_every_unit():
 def test_fulfilled_and_cancelled_are_said():
     fulfilled = _order(_item("A", 1, fulfillable_quantity=0), fulfillment_status="fulfilled")
     found = _compare(fulfilled, _ours(("A", 1)))
-    assert (found.state, found.notes) == (order_compare.SAME, [order_compare.FULFILLED])
+    assert (found.state, found.notes) == (order_compare.UNSURE, [order_compare.FULFILLED])
     cancelled = _order(_item("A", 1), cancelled_at="2026-01-01T00:00:00Z")
     found = _compare(cancelled, _ours(("A", 1)))
     assert (found.state, found.notes) == (order_compare.UNSURE, [order_compare.CANCELLED])
@@ -144,3 +144,15 @@ def test_sets_are_split_as_the_session_splits_them():
 def test_skus_are_read_as_the_analysis_reads_them():
     found = _compare(_order(_item(" 5170 ", 1), _item("07", 1)), _ours(("5170", 1), ("07", 1)))
     assert found.state == order_compare.SAME
+
+
+def test_units_the_shop_no_longer_waits_to_send_are_a_doubt():
+    found = _compare(_order(_item("A", 2, fulfillable_quantity=1)), _ours(("A", 2)))
+    assert (found.state, found.notes) == (order_compare.UNSURE, [order_compare.NOT_WAITING])
+
+
+def test_a_line_sent_after_the_export_is_a_doubt_even_when_shipped_lines_count():
+    order = _order(_item("A", 1, fulfillable_quantity=0), _item("B", 1, fulfillable_quantity=0),
+                   fulfillment_status="partial")
+    found = _compare(order, _ours(("A", 1)) + _ours(("B", 1), Already_Shipped=True))
+    assert (found.state, found.notes) == (order_compare.UNSURE, [order_compare.NOT_WAITING])

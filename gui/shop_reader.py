@@ -178,12 +178,12 @@ class ShopReader(QObject):
     def _on_loading(self, job: _Job, info: QWebEngineLoadingInfo) -> None:
         if job is self._job and info.errorDomain() == QWebEngineLoadingInfo.ErrorDomain.HttpStatusCodeDomain:
             job.status = info.errorCode()
+            # This can come after loadFinished(False): don't wait out the time.
+            if job.order and job.status == 404:
+                self._finish(job, shops.Outcome(error=order_compare.NOT_FOUND))
 
     def _on_loaded(self, job: _Job, ok: bool) -> None:
         if job is not self._job:
-            return
-        if job.order and job.status == 404:
-            self._finish(job, shops.Outcome(error=order_compare.NOT_FOUND))
             return
         if not ok:
             # WooCommerce's older screen: the new one is refused with a 403,

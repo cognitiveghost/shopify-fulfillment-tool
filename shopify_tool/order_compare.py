@@ -25,8 +25,9 @@ NOT_FOUND = "not_found"
 
 SAME, DIFFERS, UNSURE = "same", "differs", "unsure"
 
-# Notes on a result.
-FULFILLED, PARTLY, CANCELLED = "fulfilled", "partly", "cancelled"
+# Notes on a result. All but PARTLY keep it from being SAME.
+FULFILLED, PARTLY, CANCELLED, NOT_WAITING = "fulfilled", "partly", "cancelled", "not_waiting"
+_DOUBTS = {FULFILLED, CANCELLED, NOT_WAITING}
 
 
 def order_json_url(shop: dict, order_id: str) -> str:
@@ -89,7 +90,7 @@ def _kept(data, order_id: str, number: str) -> dict | None:
 class Comparison:
     state: str  # SAME, DIFFERS or UNSURE
     rows: list = field(default_factory=list)  # (sku, shop units, our units)
-    notes: list = field(default_factory=list)  # FULFILLED, PARTLY, CANCELLED
+    notes: list = field(default_factory=list)  # FULFILLED, PARTLY, CANCELLED, NOT_WAITING
     no_sku: list = field(default_factory=list)  # names of lines that couldn't be counted
 
 
@@ -97,15 +98,18 @@ def compare(order: dict, ours: list, set_decoders: dict) -> Comparison:
     """`order` is read_order's; `ours` are the Results lines of the order.
 
     The units on the order are compared. A partly fulfilled order is compared
-    by what is left to send, unless the session counts shipped lines.
+    by what is left to send, unless the session counts shipped lines. Units the
+    shop no longer waits to send, and that we didn't know went, are a doubt.
     """
-    counted = any(line.get("Already_Shipped") is True for line in ours)
-    partly = order["status"] == "partial" and not counted
+    shipped = [line for line in ours if line.get("Already_Shipped") is True]
+    partly = order["status"] == "partial" and not shipped
     notes = []
     if order["status"] == "fulfilled":
         notes.append(FULFILLED)
     elif partly:
         notes.append(PARTLY)
+    elif _sent_unknown(order, shipped, set_decoders):
+        notes.append(NOT_WAITING)
     if order["cancelled"]:
         notes.append(CANCELLED)
 
@@ -141,11 +145,29 @@ def compare(order: dict, ours: list, set_decoders: dict) -> Comparison:
     ]
     if rows:
         state = DIFFERS
-    elif uncounted or order["cancelled"]:
+    elif uncounted or _DOUBTS.intersection(notes):
         state = UNSURE
     else:
         state = SAME
     return Comparison(state, rows, notes, uncounted)
+
+
+def _sent_unknown(order: dict, shipped: list, set_decoders: dict) -> bool:
+    """The shop waits to send fewer units than are on the order, by more than
+    our lines marked already shipped account for."""
+    gone = [
+        (line["sku"], line["current"] - line["left"])
+        for line in order["lines"] if line["left"] < line["current"]
+    ]
+    if not gone:
+        return False
+    known = _totals(
+        (normalize_sku(line.get("SKU")), line.get("Quantity") or 0) for line in shipped
+    )
+    return any(
+        units > known.get(sku, 0)
+        for sku, units in _totals(_split_sets(gone, set_decoders)).items()
+    )
 
 
 def _split_sets(lines: list, set_decoders: dict) -> list:

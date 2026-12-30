@@ -5,7 +5,9 @@ so the same checks run as on a real one. Every address is on a reserved domain.
 """
 
 import json
+import threading
 from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 import shiboken6
@@ -666,3 +668,33 @@ def test_one_order_is_read_from_its_json(qtbot, monkeypatch, body, lands_on, err
     if not error:
         assert got[0].order["lines"] == [{"sku": "A", "name": "Thing", "current": 2, "left": 2}]
     reader.cancel()
+
+
+def test_a_missing_order_is_said_at_once(qtbot, monkeypatch):
+    """A real 404, from a server on this PC."""
+
+    class NotFound(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(404)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"errors": "Not Found"}')
+
+        def log_message(self, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), NotFound)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(
+        shop_reader.ShopReader, "_load", lambda r, job: r._page.load(QUrl(job.urls[0]))
+    )
+    reader, got = shop_reader.ShopReader(timeout_ms=60_000), []
+    shop = {**SHOPIFY, "address": f"http://127.0.0.1:{server.server_port}"}
+    try:
+        reader.read_order("order-404", shop, "601", "#1001", got.append)
+        qtbot.waitUntil(lambda: bool(got), timeout=10_000)
+    finally:
+        reader.cancel()
+        server.shutdown()
+        server.server_close()
+    assert got[0].error == "not_found"

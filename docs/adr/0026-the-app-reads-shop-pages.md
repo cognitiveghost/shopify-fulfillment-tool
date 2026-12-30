@@ -28,8 +28,10 @@ shops. There are no API keys, and Client sites (the window) only shows pages.
   no timer, nothing on next or previous. The admin page's own text was too poor
   to read (seen 2026-12-30). The answer also holds the customer's details:
   only each line's SKU, name and units and two order flags are kept
-  (`shopify_tool/order_compare.py`), and none of it is logged or saved. A match
-  is only said when every line on both sides could be counted. Shopify only;
+  (`shopify_tool/order_compare.py`), and the app logs and saves none of it (the
+  browser profile on this PC may cache the answer, as it does any admin page).
+  A match is only said when every line on both sides could be counted, and the
+  order is neither fulfilled nor cancelled. Shopify only;
   WooCommerce waits until a real order page has been seen.
 - **A Shopify 0 is checked.** The admin answers 0, not an error, to a filter it
   doesn't understand (`financial_status=any` did). So "any" filters are left
