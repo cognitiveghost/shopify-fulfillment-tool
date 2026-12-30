@@ -486,14 +486,19 @@ class FileHandler:
             file_type, folder_path, valid_files, invalid_files, parts, Path(folder_path).name
         )
 
-    def load_export_files(self, paths: list[str]) -> None:
+    def load_export_files(self, paths: list[str], skipped: int = 0) -> None:
         """Order exports taken from Downloads (gui/downloaded_exports.py).
 
         One goes the way a picked file does. Several are merged as a folder
         is, but without the folder's question: they were picked by name.
+        `skipped` counts CSVs of a zip that couldn't be taken; the card says so.
         """
         if len(paths) == 1:
             self.load_file("orders", paths[0])
+            slot = self.mw.orders_slot
+            if skipped and slot.is_valid:
+                slot.note = _n("{n} file skipped", "{n} files skipped", skipped)
+                slot.on_change()
             return
         if not self.mw.session_path:
             self.log.warning("load_export_files() called with no session open")
@@ -511,6 +516,8 @@ class FileHandler:
                 "orders", paths[0], _("The files weren't merged"), _("Details are in Logs.")
             )
             return
+        # A zip's unread files count with the ones that failed just now.
+        invalid_files = invalid_files + [("", [])] * skipped
         self._merge_into_slot(
             "orders", folder, valid_files, invalid_files, parts, "Downloads"
         )

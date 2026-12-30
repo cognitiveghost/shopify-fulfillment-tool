@@ -4,6 +4,8 @@ import os
 import time
 import zipfile
 
+import pytest
+
 from shopify_tool import downloads
 
 COLUMNS = {"Name": "Order_Number", "Lineitem sku": "SKU", "Lineitem quantity": "Quantity"}
@@ -33,8 +35,10 @@ def test_other_files_are_not_exports(tmp_path):
     note.write_text(HEADER + "#1,A1,1\n")
     broken = tmp_path / "broken.zip"
     broken.write_bytes(b"not a zip")
-    for path in (stock, header_only, cp1251, note, broken, tmp_path / "gone.csv"):
+    for path in (stock, header_only, cp1251, note, broken):
         assert downloads.read_export(path, COLUMNS) == [], path.name
+    with pytest.raises(OSError):  # "not just now", which is not "not an export"
+        downloads.read_export(tmp_path / "gone.csv", COLUMNS)
 
 
 def test_a_mapping_without_the_quantity_recognises_nothing(tmp_path):
@@ -82,3 +86,23 @@ def test_looking_again_does_not_read_again(tmp_path, monkeypatch):
     first = downloads.newest_export(tmp_path, COLUMNS, cache=cache)
     monkeypatch.setattr(downloads, "read_export", lambda *a: 1 / 0)
     assert downloads.newest_export(tmp_path, COLUMNS, cache=cache) == first
+
+
+def test_a_zip_says_how_many_of_its_files_were_not_read(tmp_path):
+    zipped = tmp_path / "orders.zip"
+    with zipfile.ZipFile(zipped, "w") as archive:
+        archive.writestr("a.csv", HEADER + "#1,A1,1\n")
+        archive.writestr("b.csv", HEADER.encode() + "#2,Щ,1\n".encode("cp1251"))
+        archive.writestr("empty.csv", HEADER)
+    [found] = downloads.read_export(zipped, COLUMNS, unpack_to=tmp_path / "out")
+    assert (found.orders, found.skipped) == (1, 1)
+
+
+def test_a_file_held_for_a_moment_is_read_at_the_next_look(tmp_path, monkeypatch):
+    path = _csv(tmp_path / "o.csv", "#1")
+    cache = {}
+    read = downloads.read_export
+    monkeypatch.setattr(downloads, "read_export", lambda *a: (_ for _ in ()).throw(PermissionError()))
+    assert downloads.newest_export(tmp_path, COLUMNS, cache=cache) == []
+    monkeypatch.setattr(downloads, "read_export", read)
+    assert [e.path for e in downloads.newest_export(tmp_path, COLUMNS, cache=cache)] == [path]

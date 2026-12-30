@@ -748,7 +748,8 @@ class SiteBrowserWindow(QWidget):
         files = [(e.digest, e.name, e.orders) for e in self.downloaded]
         action = self.exports.action_label(len(files)) if files else ""
         reason = self.exports.blocked() if files else ""
-        self.download_strip.show_files(files, action, reason)
+        warning = self.exports.skipped_text(self.downloaded)
+        self.download_strip.show_files(files, action, reason or warning, bool(reason))
 
     def _use_downloads(self) -> None:
         if self.exports is None or self.exports.blocked():
@@ -763,7 +764,8 @@ class SiteBrowserWindow(QWidget):
                 # An owned window stays over its owner: out of Setup's way.
                 self.hide()
 
-        self.exports.start([str(e.path) for e in self.downloaded], used)
+        skipped = sum({e.source: e.skipped for e in self.downloaded}.values())
+        self.exports.start([str(e.path) for e in self.downloaded], used, skipped)
 
     def _leave_out(self, digest: str) -> None:
         self.downloaded = [e for e in self.downloaded if e.digest != digest]

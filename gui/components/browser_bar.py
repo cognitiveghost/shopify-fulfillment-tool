@@ -362,13 +362,14 @@ class DownloadStrip(QFrame):
         )
         self.glyph.setPixmap(icon("download", t.text_secondary).pixmap(16, 16))
 
-    def show_files(self, files: list, action: str, reason: str) -> None:
-        """`files` as (key, name, orders); hidden when there are none."""
+    def show_files(self, files: list, action: str, note: str, blocked: bool) -> None:
+        """`files` as (key, name, orders); hidden when there are none. `note`
+        stands beside the button: why it is off, or what was left out."""
         self.button.setText(action.replace("&", "&&"))
-        self.button.setEnabled(not reason)
-        self.button.setToolTip(reason)
-        self.reason.setText(reason)
-        self.reason.setVisible(bool(reason))
+        self.button.setEnabled(not blocked)
+        self.button.setToolTip(note)
+        self.reason.setText(note)
+        self.reason.setVisible(bool(note))
         if files != self._shown:
             self._shown = list(files)
             self._list(files)

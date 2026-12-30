@@ -118,6 +118,7 @@ function newestLine(newest, locked) {
     <div class="newest-file">
       <span class="newest-title">${esc(newest.title)}</span>
       <span><span class="newest-name">${esc(newest.name)}</span> · ${esc(newest.orders)}</span>
+      ${newest.warning ? `<span class="newest-title">${esc(newest.warning)}</span>` : ""}
     </div>
     <button class="btn secondary compact" type="button" data-act="use-newest" data-key="use-newest"${off(locked)}>${esc(newest.use)}</button>
   </div>`;

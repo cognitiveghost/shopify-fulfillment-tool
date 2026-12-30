@@ -16,7 +16,7 @@ import shutil
 import tempfile
 import time
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from shopify_tool import core
@@ -44,6 +44,7 @@ class Export:
     modified: float  # when the file arrived in Downloads
     digest: str  # the same content twice is one export
     source: Path  # the file in Downloads: the CSV itself, or the zip
+    skipped: int = 0  # CSVs in the same zip that couldn't be taken
 
 
 def unpack_folder() -> Path:
@@ -58,36 +59,42 @@ def unpack_folder() -> Path:
 def _read_csv_export(
     path: Path, columns: dict, setting: str | None, source: Path, modified: float
 ) -> Export | None:
+    """The export in `path`, or None when it isn't one. One with no orders
+    comes back with `orders` 0: nothing to load, but nothing lost either."""
     wanted = {name: column for column, name in columns.items() if name in _NEEDED}
-    if len(wanted) < len(_NEEDED) or not core.is_utf8_text(path):
+    if len(wanted) < len(_NEEDED):
         return None
-    delimiter = resolve_delimiter(str(path), setting, "orders")
-    with open(path, encoding="utf-8-sig", newline="") as handle:
-        header = next(csv.reader(handle, delimiter=delimiter), [])
-    if not set(wanted.values()) <= set(header):
+    try:
+        delimiter = resolve_delimiter(str(path), setting, "orders")
+        with open(path, encoding="utf-8-sig", newline="") as handle:
+            header = next(csv.reader(handle, delimiter=delimiter), [])
+    except (UnicodeDecodeError, csv.Error):
+        return None
+    # The header first: a big file of something else is not read to the end.
+    if not set(wanted.values()) <= set(header) or not core.is_utf8_text(path):
         return None
     _rows, orders = core.csv_row_stats(path, delimiter, wanted["Order_Number"])
-    if not orders:
-        return None
-    return Export(path, path.name, orders, modified, file_sha256(path), source)
+    return Export(path, path.name, orders or 0, modified, file_sha256(path), source)
 
 
-def _unzip(path: Path, unpack_to: Path) -> list[Path]:
-    """The zip's CSVs, written flat under `unpack_to`. Member paths are never
-    followed: only the file name is used."""
+def _unzip(path: Path, unpack_to: Path) -> tuple[list[Path], int]:
+    """The zip's CSVs, written flat under `unpack_to`, and how many were left
+    in it. Member paths are never followed: only the file name is used."""
     out: list[Path] = []
     with zipfile.ZipFile(path) as archive:
-        members = [
+        every = [
             m
             for m in archive.infolist()
             if not m.is_dir()
             and m.filename.lower().endswith(".csv")
             and not m.filename.startswith("__MACOSX")
-            and not m.flag_bits & 1  # asks for a password
-        ][:_MOST_MEMBERS]
+        ]
+        members = [m for m in every if not m.flag_bits & 1][:_MOST_MEMBERS]  # 1: password
+        if not members:
+            return [], len(every)
         if sum(m.file_size for m in members) > _MOST_UNPACKED:
             logger.warning("%s unpacks to too much; left alone", path.name)
-            return []
+            return [], len(every)
         folder = unpack_to / file_sha256(path)[:16]
         folder.mkdir(parents=True, exist_ok=True)
         stamp = path.stat().st_mtime
@@ -97,12 +104,15 @@ def _unzip(path: Path, unpack_to: Path) -> list[Path]:
             if target in out:
                 target = folder / f"{number}_{name}"
             if not target.is_file() or target.stat().st_size != member.file_size:
-                with archive.open(member) as src, open(target, "wb") as dst:
+                # Whole or not at all: two readers can unpack the same zip.
+                part, part_name = tempfile.mkstemp(dir=folder, suffix=".part")
+                with archive.open(member) as src, os.fdopen(part, "wb") as dst:
                     shutil.copyfileobj(src, dst)
+                os.replace(part_name, target)
             # The export check asks how old the file is: as old as the download.
             os.utime(target, (stamp, stamp))
             out.append(target)
-    return out
+    return out, len(every) - len(members)
 
 
 def read_export(
@@ -115,6 +125,10 @@ def read_export(
 
     `columns` is the client's orders mapping (CSV column -> internal name) and
     `setting` its orders delimiter setting.
+
+    Raises:
+        OSError: the file can't be read just now (another program holds it);
+            asking again later can work.
     """
     path = Path(path)
     kind = path.suffix.lower()
@@ -122,13 +136,21 @@ def read_export(
         return []
     try:
         modified = path.stat().st_mtime
-        files = [path] if kind == ".csv" else _unzip(path, unpack_to or unpack_folder())
+        if kind == ".csv":
+            files, left = [path], 0
+        else:
+            files, left = _unzip(path, unpack_to or unpack_folder())
         found = [_read_csv_export(f, columns, setting, path, modified) for f in files]
+    except OSError:
+        raise
     except Exception:
         # A download is anyone's file: whatever is wrong with it, it isn't an export.
         logger.exception("Could not read the downloaded file %s", path.name)
         return []
-    return [export for export in found if export is not None]
+    left += sum(export is None for export in found)
+    return [
+        replace(export, skipped=left) for export in found if export is not None and export.orders
+    ]
 
 
 def newest_export(
@@ -158,8 +180,14 @@ def newest_export(
     cache = cache if cache is not None else {}
     for mtime, _name, size, path in sorted(recent, reverse=True)[:_MOST_LOOKED_AT]:
         key = (str(path), mtime, size, tuple(sorted(columns.items())), setting)
-        if key not in cache:
-            cache[key] = read_export(path, columns, setting, unpack_to)
-        if cache[key]:
-            return cache[key]
+        found = cache.get(key)
+        if found is None:
+            try:
+                found = read_export(path, columns, setting, unpack_to)
+            except OSError:
+                logger.warning("Could not read %s just now", path.name)
+                continue  # not remembered: the next look tries again
+            cache[key] = found
+        if found:
+            return found
     return []

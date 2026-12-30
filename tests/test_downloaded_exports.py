@@ -145,3 +145,36 @@ def test_setup_offers_nothing_without_a_fresh_export(main_window, qtbot):
     _open_session(main_window)
     qtbot.waitUntil(lambda: not main_window.downloaded_exports._looking, timeout=5000)
     assert main_window.setup_bridge.state["files"]["orders"]["newest"] == {}
+
+
+def test_an_analysed_session_is_offered_nothing(main_window, export, qtbot):
+    export("a.csv", "#1")
+    _open_session(main_window)
+    cards = lambda: main_window.setup_bridge.state["files"]["orders"]
+    qtbot.waitUntil(lambda: bool(cards().get("newest")), timeout=5000)
+    main_window._interrupted_run = str(main_window.session_path)
+    main_window.setup_bridge.useNewest()
+    assert main_window.orders_slot.path is None
+    main_window.update_ui_state()
+    assert cards()["newest"] == {}
+
+
+def test_another_clients_download_is_not_offered(main_window, export, qtbot):
+    path = export("a.csv", "#1")
+    main_window.downloaded_exports.read(path, lambda _found: None)
+    qtbot.waitUntil(lambda: bool(main_window.downloaded_exports._owner), timeout=5000)
+    main_window.downloaded_exports._owner = dict.fromkeys(
+        main_window.downloaded_exports._owner, "other"
+    )
+    _open_session(main_window)
+    qtbot.waitUntil(lambda: not main_window.downloaded_exports._looking, timeout=5000)
+    assert main_window.setup_bridge.state["files"]["orders"]["newest"] == {}
+
+
+def test_nothing_starts_while_a_client_or_a_session_is_loading(main_window):
+    exports = main_window.downloaded_exports
+    main_window._session_job = object()
+    assert exports.blocked() == "The app is busy."
+    main_window._session_job = None
+    main_window._loaded_client_id = "someone-else"
+    assert exports.blocked() == "The client is still loading."

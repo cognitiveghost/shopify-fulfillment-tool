@@ -1171,6 +1171,7 @@
   "The analysis finished for a session that's no longer open. Open it to see the results.": "Анализът приключи за сесия, която вече не е отворена. Отворете я, за да видите резултатите.",
   "The analysis finished with a problem": "Анализът приключи с проблем",
   "The analysis mode wasn't saved. Details are in Logs.": "Режимът на анализ не беше запазен. Подробностите са в дневника.",
+  "The app is busy.": "Приложението е заето.",
   "The barcode PDF wasn't created": "PDF файлът с баркодове не беше създаден",
   "The barcode for REF {refs} doesn't read back. Check those labels before printing.": "Баркодът за REF {refs} не се разчита. Проверете тези етикети преди печат.",
   "The boxes orders are packed in. The analysis picks the smallest one an order fits.": "Кутиите, в които се опаковат поръчките. Анализът избира най-малката, в която се събира поръчката.",
@@ -1644,6 +1645,10 @@
   "{n} entry": [
     "{n} запис",
     "{n} записа"
+  ],
+  "{n} file in the zip wasn't read": [
+    "{n} файл в zip архива не беше прочетен",
+    "{n} файла в zip архива не бяха прочетени"
   ],
   "{n} file skipped": [
     "{n} файл е пропуснат",

@@ -817,6 +817,7 @@ class MainWindow(QMainWindow):
         # Held until `finished` (see _start_tracked): the job ends at result, and
         # dropping the worker there would free its signals before finished is emitted.
         self._start_tracked(worker)
+        self.ui_manager.refresh_download_offer()
         return True
 
     def _on_session_job_result(self, payload) -> None:
@@ -835,6 +836,7 @@ class MainWindow(QMainWindow):
         if job is None:
             return None
         self._session_job = None
+        self.ui_manager.refresh_download_offer()
         self._job_overlay.releaseKeyboard()
         self._job_overlay.hide()
         for shortcut in self._held_shortcuts:
