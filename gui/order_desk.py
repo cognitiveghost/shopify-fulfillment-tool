@@ -17,7 +17,7 @@ from gui.components.error_banner import show_error
 from shared import i18n
 from shared.file_lock import FileLockError
 from shared.i18n import _, _n
-from shopify_tool import order_panel, shipments, shops
+from shopify_tool import client_sites, order_compare, order_panel, shipments, shops
 from shopify_tool.session_manager import session_input_path
 from shopify_tool.shipments import order_key
 
@@ -45,6 +45,11 @@ class OrderDesk(QObject):
         self._refs_read: tuple = (None, None)  # (file stamp, refs)
         self._configs: dict[str, dict] = {}  # client -> config
         self._stale = False
+        # Compare: the order it is for, what to show, and the hidden reader.
+        self._reader = None
+        self._order_id = ""  # of the order drawn, when the shop can be compared
+        self._compare_key: tuple | None = None
+        self._compared: dict = {}
 
     # --- the marks Results shows -----------------------------------------
 
@@ -244,6 +249,7 @@ class OrderDesk(QObject):
             panel.untickRequested.connect(self.untick)
             panel.courierRequested.connect(self.open_courier)
             panel.shopRequested.connect(self.change_shop)
+            panel.compareRequested.connect(self.compare)
             window.set_side_panel(panel)
         self.panel = window.order_panel
         self.panel.show()
@@ -265,6 +271,8 @@ class OrderDesk(QObject):
         if window is None:
             return
         url, exact = order_panel.order_url(shop, number, ref) if shop else ("", False)
+        # Only Shopify answers with an order's lines, and only by its Id.
+        self._order_id = ref["shopify"] if exact and shop["type"] == "shopify" else ""
         if config is None:
             self._note = _("Couldn't read the client's settings. Check the server connection.")
         elif not shop_list:
@@ -288,6 +296,12 @@ class OrderDesk(QObject):
         meta = [str(order.get(k) or "").strip() for k in ("Customer", "Destination_Country")]
         meta.append(_age(order.get("Created_At")))
         self._shop_shown, self._several = shop, several
+        # A result is for one order as it was: anything else drops it.
+        if self._compare_key is not None and self._compare_key != self._key():
+            self._drop_compare()
+        compare = None
+        if order and shop and self._order_id:
+            compare = self._compared if self._compare_key else {}
         self.panel.show_order(
             {
                 "number": number,
@@ -302,6 +316,7 @@ class OrderDesk(QObject):
                 ],
                 "units": order.get("Units", 0),
                 "tracking": order.get("_tracking", []),
+                "compare": compare,
                 "checked": order.get("_checked", False),
                 "position": self._index + 1,
                 "total": len(self._walk),
@@ -340,6 +355,66 @@ class OrderDesk(QObject):
 
     def _redraw(self) -> None:
         self._draw(self._shop_shown, self._several)
+
+    # --- comparing with the shop ------------------------------------------
+
+    def _key(self) -> tuple:
+        """What a comparison is about: this order, in this shop, holding this."""
+        number = self._current()
+        lines = (self._order(number) or {}).get("lines")
+        address = (self._shop_shown or {}).get("address")
+        return (self._session, number, address, self._order_id, order_panel.fingerprint(lines))
+
+    def _drop_compare(self) -> None:
+        busy = self._compared.get("busy")
+        self._compare_key, self._compared = None, {}
+        if busy:
+            self._reader.cancel()
+
+    def compare(self) -> None:
+        """Read the order shown from its shop, once, on this press."""
+        if not self._still_open() or not self._order_id or self._compared.get("busy"):
+            return
+        if self._order(self._current()) is None:
+            return
+        if self._reader is None:
+            from gui.shop_reader import ShopReader
+
+            self._reader = ShopReader(self)
+        key = self._compare_key = self._key()
+        self._compared = {"busy": True}
+        self._redraw()
+        self._reader.read_order(
+            client_sites.profile_key(self.mw.current_client_id, self._config()),
+            self._shop_shown,
+            self._order_id,
+            self._current(),
+            lambda outcome: self._on_order_read(key, outcome),
+        )
+
+    def _on_order_read(self, key: tuple, outcome: shops.Outcome) -> None:
+        """An answer for another order, or one no longer wanted, is dropped."""
+        if key != self._compare_key:
+            return
+        if outcome.error == shops.CANCELLED:  # signed out meanwhile
+            self._compare_key, self._compared = None, {}
+            if self.panel is not None and self._still_open():
+                self._redraw()
+            return
+        if self.panel is None or not self._still_open() or key != self._key():
+            self._compare_key, self._compared = None, {}
+            return
+        self._compared = {"error": outcome.error} if outcome.error else self._against(outcome.order)
+        self._redraw()
+
+    def _against(self, shop_order: dict) -> dict:
+        lines = (self._order(self._current()) or {}).get("lines", [])
+        try:
+            sets = self.mw.profile_manager.get_set_decoders(self.mw.current_client_id)
+            return {"result": order_compare.compare(shop_order, lines, sets)}
+        except Exception:
+            logger.exception("Comparing %s with the shop", self._current())
+            return {"error": order_compare.UNREADABLE}
 
     # --- what the panel asks for -----------------------------------------
 
@@ -442,6 +517,7 @@ class OrderDesk(QObject):
         """The panel goes with the window that held it."""
         self.panel = None
         self._listed = []
+        self._drop_compare()
 
     def hide_panel(self) -> None:
         if self.panel is not None:
@@ -451,6 +527,7 @@ class OrderDesk(QObject):
         """Another session, client or a test: the panel's order is gone."""
         self.hide_panel()
         self.panel = None
+        self._drop_compare()
         self._walk = []
         self._listed = []
         self._session = None

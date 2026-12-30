@@ -123,7 +123,7 @@ To add a product to an order:
 
 #### Compare with the client's sites
 
-Click ⋯, then **Client sites…**. The window shows the chosen client's sites, next to the app: each shop set up in **Shops…** by name (or Shopify while there is none), then PostOne and DPD. This window only shows the sites; the app reads shop pages only for the counts below.
+Click ⋯, then **Client sites…**. The window shows the chosen client's sites, next to the app: each shop set up in **Shops…** by name (or Shopify while there is none), then PostOne and DPD. This window only shows the sites; the app reads a shop only for the counts below, and for one order when you press **Compare with the page**.
 
 1. The first time, click **⋯** in the window, then **Addresses…**, and enter the client's site addresses. Every PC sees them.
 2. Sign in on the site. Each client has its own sign-ins, saved on this PC only.
@@ -137,6 +137,7 @@ This needs the shop to be set up in ⋯ → **Shops…**.
 1. On **Results**, click the order, then click **Open in shop** (or right-click the row). The shop opens on that order, with our items and tracking numbers in a panel beside it.
 2. If the client has several shops, choose the one the order is from. The app asks once for each orders file.
 3. Compare, then click **Checked, next**. Results shows a tick by each checked order, and **Filters → Not checked** leaves the rest. If the order's items change later, the tick goes away.
+   On a Shopify order, **Compare with the page** reads that one order from the shop and shows where the SKUs or units differ. It needs the sign-in from this window. It never ticks **Checked** for you.
 4. Click a tracking number to open the courier's page. PostOne numbers that start with R have no page.
 
 The order's own page opens when the orders file has the shop's **Id** column (**Order ID** for WooCommerce). Without it, the app opens the shop's search.
