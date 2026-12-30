@@ -25,6 +25,7 @@ from shopify_tool.shipments import order_key
 TABS = (
     ("sessions", N_("Sessions")),
     ("check", N_("To check")),
+    ("compare", N_("Compare with shop")),
     ("clients", N_("Clients")),
     ("products", N_("Products")),
     ("days", N_("Busy days")),
@@ -649,11 +650,13 @@ def reports_state(
     lost: bool,
     unreadable_clients: int = 0,
     pending: frozenset = frozenset(),  # paths being read again
+    compare: dict | None = None,  # compare_state.state(), for that tab
 ) -> dict:
     """The map the page draws."""
     today = now.date()
     now_span, before_span = ranges(q, today)
-    wanted = needed(q, sessions, today)
+    # Compare reads for itself and has no dates.
+    wanted = [] if q.tab == "compare" else needed(q, sessions, today)
     read = sum(s.path in details and s.path not in pending for s in wanted)
     complete = listing is None and read == len(wanted)
 
@@ -681,7 +684,14 @@ def reports_state(
         "foot": "",
         "foot_right": "",
         "show_them": "",
+        "compare": None,
     }
+    if q.tab == "compare":
+        state["clients"] = [o for o in state["clients"] if o["key"]]
+        for option in state["clients"]:
+            option["on"] = bool(compare) and option["label"] == compare.get("client_label")
+        state.update(compare or {})
+        return state
     if listing is not None:
         state["reading"] = _("Reading clients: {n} of {total}", n=listing[0], total=listing[1])
     elif read < len(wanted):
@@ -751,6 +761,8 @@ def export_rows(state: dict, decimal: str = ".") -> list[list]:
     def value(cell: dict):
         if cell.get("blank"):
             return ""
+        if "export" in cell:
+            return cell["export"]
         text = cell["t"]
         if isinstance(cell["v"], (int, float)):
             # A plain count or a one-decimal figure is written as a number.
@@ -771,10 +783,11 @@ def export_rows(state: dict, decimal: str = ".") -> list[list]:
     table = state["table"]
     if not table:
         return []
-    rows = [[c["title"] for c in table["columns"]]]
-    rows += [[value(c) for c in row["cells"]] for row in table["rows"]]
+    kept = [i for i, c in enumerate(table["columns"]) if not c.get("skip")]
+    rows = [[table["columns"][i]["title"] for i in kept]]
+    rows += [[value(row["cells"][i]) for i in kept] for row in table["rows"]]
     if table["total"]:
-        rows.append([value(c) for c in table["total"]])
+        rows.append([value(table["total"][i]) for i in kept])
     return rows
 
 

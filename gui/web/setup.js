@@ -111,6 +111,19 @@ function dropzone(kind, locked) {
   </div>`;
 }
 
+// Under the empty orders card: an export waiting in this PC's Downloads.
+function newestLine(newest, locked) {
+  if (!newest || !newest.name) return "";
+  return `<div class="newest">
+    <div class="newest-file">
+      <span class="newest-title">${esc(newest.title)}</span>
+      <span><span class="newest-name">${esc(newest.name)}</span> · ${esc(newest.orders)}</span>
+      ${newest.warning ? `<span class="newest-title">${esc(newest.warning)}</span>` : ""}
+    </div>
+    <button class="btn secondary compact" type="button" data-act="use-newest" data-key="use-newest"${off(locked)}>${esc(newest.use)}</button>
+  </div>`;
+}
+
 function fileBody(kind, card, locked) {
   const parts = card.parts.length
     ? `<div class="parts">${card.parts
@@ -170,7 +183,7 @@ function warningsBlock(kind, card, locked) {
 function fileCard(kind, card, locked) {
   const body =
     card.state === "missing"
-      ? dropzone(kind, locked)
+      ? dropzone(kind, locked) + newestLine(card.newest, locked)
       : fileBody(kind, card, locked) +
         (card.state === "problem" ? problemBlock(kind, card.problem) : "") +
         (card.state === "loaded" ? warningsBlock(kind, card, locked) : "");
@@ -387,6 +400,7 @@ function onClick(event) {
     case "fix": bridge.fixProblem(kind); break;
     case "accept-warnings": bridge.acceptWarnings(kind); break;
     case "memory": bridge.setMemory(el.getAttribute("aria-checked") !== "true"); break;
+    case "use-newest": bridge.useNewest(); break;
     case "shipped": bridge.setIncludeShipped(el.getAttribute("aria-checked") !== "true"); break;
     case "strategy": bridge.setStrategy(el.dataset.value); break;
     case "run": bridge.runAnalysis(); break;

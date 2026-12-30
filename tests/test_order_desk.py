@@ -6,12 +6,12 @@ Every address is on the reserved .invalid domain or never loaded.
 import pandas as pd
 import pytest
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QLabel
 from test_results_bridge import _eval, _until_js
 
 from gui import order_desk, site_browser
 from gui import order_panel as panel_widget
-from shopify_tool import client_sites, order_panel
+from shopify_tool import client_sites, order_panel, shops
 from shopify_tool.shipments import upsert_shipments
 
 SHOPS = [
@@ -268,3 +268,121 @@ def test_an_orders_file_that_cant_be_read_asks_nothing(env, monkeypatch):
     assert "orders file" in panel.note_label.text()
     assert loaded == []
     assert not (session / order_panel.SHOPS_FILE).exists()
+
+
+class FakeReader:
+    """Keeps what was asked; the test answers."""
+
+    def __init__(self):
+        self.asked, self.cancelled = [], 0
+
+    def read_order(self, profile_key, shop, order_id, number, done):
+        self.asked.append((shop["address"], order_id, number, done))
+
+    def cancel(self, profile_key=None):
+        self.cancelled += 1
+
+
+def _shop_order(*lines):
+    return shops.Outcome(
+        order={
+            "status": None,
+            "cancelled": False,
+            "lines": [{"sku": s, "name": s, "current": q, "left": q} for s, q in lines],
+        }
+    )
+
+
+def _comparing(window):
+    window.order_desk._reader = FakeReader()
+    panel = _open(window)
+    panel.compare_button.click()
+    return panel, window.order_desk._reader
+
+
+def _box(panel):
+    return " | ".join(label.text() for label in panel.compare_box.findChildren(QLabel))
+
+
+def test_compare_reads_the_one_order_on_a_press(env):
+    window, session, _loaded = env
+    window.order_desk._reader = FakeReader()
+    _open(window)
+    assert window.order_desk._reader.asked == []  # nothing until the press
+    panel, reader = _comparing(window)
+    assert [a[:3] for a in reader.asked] == [(SHOPS[0]["address"], "601", "#1")]
+    assert not panel.compare_button.isEnabled()
+    panel.compare_button.click()
+    assert len(reader.asked) == 1
+    reader.asked[0][3](_shop_order(("A", 4), ("B", 2)))
+    assert panel.compare_button.isEnabled()
+    assert _box(panel) == "1 difference | A | Shop 4, ours 3"
+    assert order_panel.read_checked(session) == {}  # never ticks
+
+
+def test_a_result_goes_with_its_order(env):
+    window, _session, _loaded = env
+    panel, reader = _comparing(window)
+    reader.asked[0][3](_shop_order(("A", 3), ("B", 2)))
+    assert _box(panel) == "Same items"
+    panel.next_button.click()
+    panel.previous_button.click()
+    assert not panel.compare_box is not None
+    assert len(reader.asked) == 1  # stepping reads nothing
+
+
+def test_an_answer_for_another_order_is_dropped(env):
+    window, _session, _loaded = env
+    panel, reader = _comparing(window)
+    panel.next_button.click()
+    assert reader.cancelled == 1
+    reader.asked[0][3](_shop_order(("A", 3), ("B", 2)))
+    assert not panel.compare_box is not None
+    assert panel.compare_button.isEnabled()
+
+
+def test_a_changed_order_drops_its_result(env):
+    window, _session, _loaded = env
+    panel, reader = _comparing(window)
+    reader.asked[0][3](_shop_order(("A", 3), ("B", 2)))
+    df = window.analysis_results_df.copy()
+    df.loc[0, "Quantity"] = 9
+    window.analysis_results_df = df
+    window._update_all_views()
+    assert not panel.compare_box is not None
+
+
+@pytest.mark.parametrize(
+    ("error", "says"),
+    [(shops.SIGN_IN, "Sign in"), (shops.NO_PAGE, "Couldn't read"), ("not_found", "didn't find")],
+)
+def test_a_failed_read_says_why_and_never_same(env, error, says):
+    window, _session, _loaded = env
+    panel, reader = _comparing(window)
+    reader.asked[0][3](shops.Outcome(error=error))
+    assert says in _box(panel)
+
+
+def test_no_compare_without_an_id(env):
+    window, _session, _loaded = env
+    panel = _open(window, "#3")
+    assert panel.compare_button is None
+
+
+def test_sets_come_from_the_clients_set_list(env):
+    window, _session, _loaded = env
+    window.profile_manager.save_set_decoders(
+        "DESK", {"SET-1": [{"sku": "A", "quantity": 3}, {"sku": "B", "quantity": 2}]}
+    )
+    panel, reader = _comparing(window)
+    reader.asked[0][3](_shop_order(("SET-1", 1)))
+    window.profile_manager.save_set_decoders("DESK", {})
+    assert _box(panel) == "Same items"
+
+
+def test_a_cancelled_read_frees_the_button(env):
+    window, _session, _loaded = env
+    panel, reader = _comparing(window)
+    reader.asked[0][3](shops.Outcome(error=shops.CANCELLED))
+    assert panel.compare_button.isEnabled()
+    assert panel.compare_box is None

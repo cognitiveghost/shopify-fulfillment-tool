@@ -20,7 +20,16 @@
       <button class="btn secondary" type="button" data-menu="client"><span class="k" data-i18n>Client</span> <b id="client-label"></b></button>
       <div class="menu" id="menu-client" role="menu" hidden></div>
     </div>
-    <div class="pick">
+    <div class="pick" id="pick-file" hidden>
+      <button class="btn secondary" type="button" data-menu="file"><span class="k" data-i18n>File</span> <b id="file-label"></b> <span class="k" id="file-span"></span></button>
+      <div class="menu" id="menu-file" role="menu" hidden>
+        <div id="files"></div>
+        <div class="menu-separator"></div>
+        <button class="menu-item" type="button" role="menuitem" data-act="choose" data-i18n>Choose file…</button>
+        <button class="menu-item" type="button" role="menuitem" data-act="shop" data-i18n>Open the shop</button>
+      </div>
+    </div>
+    <div class="pick" id="pick-period">
       <button class="btn secondary" type="button" data-menu="period"><span class="k" data-i18n>Dates</span> <b id="period-label"></b> <span class="k" id="period-text"></span></button>
       <div class="menu" id="menu-period" role="menu" hidden>
         <div id="periods"></div>
@@ -37,6 +46,7 @@
     <button id="export" class="btn secondary" type="button" data-i18n>Export to CSV</button>
   </header>
   <p id="offline" class="offline" role="alert" hidden></p>
+  <div id="warnings" class="warnings"></div>
   <div id="tabs" class="tabs" role="tablist"></div>
   <section class="card view">
     <div id="tools" class="tools">
@@ -46,7 +56,9 @@
         <div class="menu" id="menu-status" role="menu" hidden></div>
       </div>
       <button id="only-never" class="btn secondary" type="button" hidden></button>
+      <label class="switch-line" id="waits" hidden><input type="checkbox" id="waits-box"> <span id="waits-label"></span></label>
       <span class="spacer" id="tools-gap"></span>
+      <button id="action" class="btn secondary" type="button" data-act="new_session" hidden></button>
       <div class="pick" id="pick-courier" hidden>
         <button class="btn secondary" type="button" data-menu="courier"><span class="k" data-i18n>Courier</span> <b id="courier-label"></b></button>
         <div class="menu" id="menu-courier" role="menu" hidden></div>

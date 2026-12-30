@@ -123,7 +123,7 @@ To add a product to an order:
 
 #### Compare with the client's sites
 
-Click ⋯, then **Client sites…**. The window shows the chosen client's sites, next to the app: each shop set up in **Shops…** by name (or Shopify while there is none), then PostOne and DPD. This window only shows the sites; the app reads shop pages only for the counts below.
+Click ⋯, then **Client sites…**. The window shows the chosen client's sites, next to the app: each shop set up in **Shops…** by name (or Shopify while there is none), then PostOne and DPD. This window only shows the sites; the app reads a shop only for the counts below, and for one order when you press **Compare with the page**.
 
 1. The first time, click **⋯** in the window, then **Addresses…**, and enter the client's site addresses. Every PC sees them.
 2. Sign in on the site. Each client has its own sign-ins, saved on this PC only. They stay after the app is closed, until you sign out or the site ends them. Anyone using this Windows account can then open the site.
@@ -137,6 +137,7 @@ This needs the shop to be set up in ⋯ → **Shops…**.
 1. On **Results**, click the order, then click **Open in shop** (or right-click the row). The shop opens on that order, with our items and tracking numbers in a panel beside it.
 2. If the client has several shops, choose the one the order is from. The app asks once for each orders file.
 3. Compare, then click **Checked, next**. Results shows a tick by each checked order, and **Filters → Not checked** leaves the rest. If the order's items change later, the tick goes away.
+   On a Shopify order, **Compare with the page** reads that one order from the shop and shows where the SKUs or units differ. It needs the sign-in from this window. It never ticks **Checked** for you.
 4. Click a tracking number to open the courier's page. PostOne numbers that start with R have no page.
 
 The order's own page opens when the orders file has the shop's **Id** column (**Order ID** for WooCommerce). Without it, the app opens the shop's search.
@@ -180,6 +181,16 @@ A SKU that is not in the stock file blocks its orders until you type a number fo
 The packing lists are saved in the session's `packing_lists` folder. Stock exports are saved in its `stock_exports` folder. Packing Tool reads the packing lists from that folder.
 
 > **Note:** If the orders change after a packing list is made, make the list again. The new list replaces the old one.
+
+#### Compare with the shop's orders
+
+Click **Reports** → **Compare with shop**, choose the client, then the shop's orders export (**Choose file…**, drop it on the page, or **Compare** on a download in Client sites).
+
+The orders that don't agree are in five lists: **Missed**, **Cancelled**, **Changed**, **Packed, still open** and **Sent, not packed**. The line under the table counts the rest.
+
+- In **Missed**, tick the orders and click **New session with … orders**. An order that is already Ready in a session can't be ticked: pack it from that session.
+- If the client's shop marks orders fulfilled before they are packed, tick **Fulfilled orders may not be sent yet**.
+- A click on a row opens the order in its session; the arrow opens it in the shop.
 
 ### 8. Open an earlier session in Browse
 
