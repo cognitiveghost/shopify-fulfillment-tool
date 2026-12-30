@@ -10,6 +10,7 @@ for a slow share.
 
 import csv
 import logging
+import queue
 import threading
 import time
 from dataclasses import replace
@@ -41,8 +42,12 @@ logger = logging.getLogger(__name__)
 
 # Showing the page again reads again only after this long. F5 always does.
 REFRESH_AFTER_S = 30
-# How many sessions are read between two redraws.
+# A redraw after this many sessions, or this long with anything new to show.
 BATCH = 20
+FLUSH_S = 0.5
+# Sessions read at once. A slow share costs a round trip per file, so the
+# waiting overlaps; more would only crowd the share the other PCs work on.
+WORKERS = 8
 
 
 class _Reads(QObject):
@@ -56,6 +61,7 @@ class _Reads(QObject):
 
 def list_all(profile_manager, session_manager, reads, run: int, stop: threading.Event) -> None:
     """Every client's session list, one signal per client. Runs off the GUI thread."""
+    started = time.perf_counter()
     lost = True
     try:
         base = profile_manager.base_path
@@ -83,46 +89,84 @@ def list_all(profile_manager, session_manager, reads, run: int, stop: threading.
     except Exception:
         logger.warning("Reports: the sessions couldn't be listed", exc_info=True)
     finally:
+        logger.info("Reports: listed the sessions in %s ms", round((time.perf_counter() - started) * 1000))
         if not stop.is_set():
             reads.list_done.emit(run, lost)
 
 
+def _read_one(path: str, have: tuple | None) -> tuple[tuple, bool]:
+    """((stamp, Details), whether the files had to be read)."""
+    stamp = session_reports.stamp(path)
+    if have is not None and have[0] == stamp and not have[1].failed:
+        return have, False
+    return (stamp, session_reports.read_details(path)), True
+
+
+def _read_worker(todo: queue.SimpleQueue, done: queue.SimpleQueue, known: dict, stop: threading.Event) -> None:
+    while not stop.is_set():
+        try:
+            path = todo.get_nowait()
+        except queue.Empty:
+            return
+        try:
+            done.put((path, _read_one(path, known.get(path))))
+        except Exception as error:
+            done.put((path, error))
+
+
 def read_sessions(base, wanted: list, known: dict, reads, run: int, stop: threading.Event) -> None:
-    """Read the sessions whose files changed. `known` is path -> (stamp, Details)."""
+    """Read the sessions whose files changed. `known` is path -> (stamp, Details).
+
+    WORKERS threads read, in the order of `wanted`; this one hands the results
+    on in batches.
+    """
     started = time.perf_counter()
     batch: dict = {}
     count = 0
     lost = False
+    todo: queue.SimpleQueue = queue.SimpleQueue()
+    done: queue.SimpleQueue = queue.SimpleQueue()
+    quit_workers = threading.Event()
     try:
         for path in wanted:
+            todo.put(path)
+        for number in range(min(WORKERS, len(wanted))):
+            threading.Thread(
+                target=_read_worker, args=(todo, done, known, quit_workers),
+                daemon=True, name=f"reports-read-{number}",
+            ).start()
+        left = len(wanted)
+        flushed = time.monotonic()
+        while left:
             if stop.is_set():
                 return
-            stamp = session_reports.stamp(path)
-            have = known.get(path)
-            if have is not None and have[0] == stamp and not have[1].failed:
-                batch[path] = have
+            try:
+                path, found = done.get(timeout=0.1)
+            except queue.Empty:
+                pass
             else:
-                batch[path] = (stamp, session_reports.read_details(path))
-                count += 1
-            if len(batch) >= BATCH:
+                left -= 1
+                if isinstance(found, Exception):
+                    raise found
+                batch[path], was_read = found
+                count += was_read
+            if batch and (not left or len(batch) >= BATCH or time.monotonic() - flushed >= FLUSH_S):
                 # A share that dropped reads as empty sessions: don't keep those.
                 if not _reachable(base):
                     lost = True
                     return
                 reads.read.emit(run, batch)
                 batch = {}
-        if batch:
-            if not _reachable(base):
-                lost = True
-                return
-            reads.read.emit(run, batch)
+                flushed = time.monotonic()
     except Exception:
         logger.exception("Reports: reading the sessions failed")
         lost = True
     finally:
+        quit_workers.set()
         logger.info(
-            "Reports: read %s of %s sessions in %s ms", count, len(wanted),
+            "Reports: read %s of %s sessions in %s ms%s", count, len(wanted),
             round((time.perf_counter() - started) * 1000),
+            " (stopped)" if stop.is_set() else "",
         )
         if not stop.is_set():
             reads.read_done.emit(run, lost)
@@ -289,6 +333,9 @@ class ReportsPage(QWidget):
             self._push()
             return
         wanted = [s.path for s in needed(self.query, self._all(), date.today()) if s.path not in self._checked]
+        if wanted and set(wanted) == self._pending:
+            self._push()  # the running read is already on exactly these
+            return
         self._read_stop.set()
         self._read_run += 1
         self._pending = set(wanted)

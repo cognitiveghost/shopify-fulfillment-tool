@@ -96,10 +96,10 @@ def _order(row: dict) -> Order | None:
 
 def _read_orders(analysis: Path) -> tuple:
     """The session's orders as Results has them, or as the run wrote them."""
-    state = analysis / session_state.STATE_FILE
-    if state.exists():
-        rows = build_packing_orders(pd.read_pickle(state))
-    else:
+    try:
+        # No exists() first: that is one more round trip to the share.
+        rows = build_packing_orders(pd.read_pickle(analysis / session_state.STATE_FILE))
+    except FileNotFoundError:
         try:
             with open(analysis / "analysis_data.json", encoding="utf-8-sig") as f:
                 data = json.load(f)
@@ -145,25 +145,40 @@ def _read_list(path: Path) -> tuple[PackingList | None, bool]:
     return PackingList(max(seconds, 0.0), tuple(orders)), False
 
 
-def stamp(session_path) -> tuple:
-    """Changes when any file read_details reads has changed."""
-    root = Path(session_path)
-    paths = [
-        root / "analysis" / session_state.STATE_FILE,
-        root / "analysis" / "analysis_data.json",
-        root / SHIPMENTS_FILE,
-    ]
+def _listed(folder) -> dict:
+    """{name: entry} of one folder; empty when it can't be listed."""
     try:
-        paths += _summary_paths(root)
+        with os.scandir(folder) as entries:
+            return {os.path.normcase(e.name): e for e in entries}
     except OSError:
-        pass
+        return {}
+
+
+def stamp(session_path) -> tuple:
+    """Changes when any file read_details reads has changed.
+
+    Sizes and times come from folder listings: on the share a listing costs less
+    than one stat, and Windows sends every file's size and time with it.
+    """
+    root = _listed(session_path)
+    analysis = _listed(root["analysis"].path) if "analysis" in root else {}
+    lists = _listed(root["packing"].path) if "packing" in root else {}
+    entries = [analysis.get(os.path.normcase(name)) for name in (session_state.STATE_FILE, "analysis_data.json")]
+    entries.append(root.get(os.path.normcase(SHIPMENTS_FILE)))
+    entries += [
+        _listed(lists[name].path).get(os.path.normcase(SUMMARY_FILE))
+        for name in sorted(lists)
+        if lists[name].is_dir()
+    ]
     found = []
-    for path in paths:
+    for entry in entries:
+        if entry is None:
+            continue
         try:
-            info = os.stat(path)
+            info = entry.stat()
         except OSError:
             continue
-        found.append((str(path), info.st_mtime_ns, info.st_size))
+        found.append((entry.path, info.st_mtime_ns, info.st_size))
     return tuple(found)
 
 
