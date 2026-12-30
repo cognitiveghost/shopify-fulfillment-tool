@@ -136,7 +136,7 @@ def test_the_setup_view_has_the_head_two_cards_options_and_summary(qtbot, page):
     assert _text(qtbot, view, ".page-head .code") == "2026-09-30_1"
     assert _text(qtbot, view, ".page-meta") == "ACME · opened 14:02"
     assert _count(qtbot, view, "section[data-card]") == 2
-    assert _count(qtbot, view, ".form-row") == 2
+    assert _count(qtbot, view, ".form-row") == 3
     assert _style(qtbot, view, ".summary", "width") == "300px"
 
 

@@ -199,6 +199,17 @@ def _coverage(ready_frame, filtered: list) -> dict | None:
     return {"text": head, "complete": not off, "show": off, "notes": notes}
 
 
+def _fulfilled_warning(ready) -> str:
+    """Ready orders with items Shopify already calls fulfilled: said, never held back."""
+    if ready is None or "Already_Shipped" not in ready.columns:
+        return ""
+    count = len(_keys(ready[ready["Already_Shipped"].eq(True)]))
+    if not count:
+        return ""
+    return _("Ready orders with items already fulfilled in Shopify: {count}. "
+             "Check they were not sent.", count=count)
+
+
 def panel_payload(panel: ExportPanel, df, busy: bool) -> dict:
     """Everything the page draws."""
     ready = fulfillable_only(df)
@@ -237,6 +248,7 @@ def panel_payload(panel: ExportPanel, df, busy: bool) -> dict:
         "lists": sections[LISTS],
         "stock": sections[STOCK],
         "coverage": _coverage(ready, filtered),
+        "warning": _fulfilled_warning(ready),
         "writeoff": panel.writeoff,
         "labels": panel.labels,
         "button": _("Exporting…") if busy

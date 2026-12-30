@@ -230,6 +230,7 @@ class MainWindow(QMainWindow):
         self._analysis_running = False  # Guard against duplicate analysis runs
         self._analysis_step = 0  # index into core.ANALYSIS_STEPS while a run is going
         self._analysis_cancelling = False
+        self._include_shipped: bool | None = None  # see include_shipped
         # The open session's name and times, read by update_session_chips.
         self.session_facts = None
 
@@ -427,6 +428,30 @@ class MainWindow(QMainWindow):
         trial = getattr(self, "trial", None)
         return trial is not None and trial.active
 
+    @property
+    def include_shipped(self) -> bool:
+        """Whether this session counts items the export marks shipped.
+
+        The switch if it was touched; else on in a test session, and in a
+        session whatever its last run did.
+        """
+        if self._include_shipped is not None:
+            return self._include_shipped
+        if self.in_test:
+            return True
+        self_check = (self.analysis_stats or {}).get("self_check") or {}
+        df = self.analysis_results_df
+        # The frame too: a session opened from its report has no saved choice.
+        return bool(self_check.get("include_shipped")) or (
+            df is not None and core.counts_shipped(df)
+        )
+
+    def _on_include_shipped_toggled(self, on: bool) -> None:
+        if self._analysis_running:
+            return
+        self._include_shipped = bool(on)
+        self.ui_manager.refresh_setup()
+
     def connect_signals(self):
         """Connects all UI widget signals to their corresponding slots.
 
@@ -482,6 +507,7 @@ class MainWindow(QMainWindow):
         setup.fixRequested.connect(self._fix_file_problem)
         setup.warningsAccepted.connect(lambda kind: getattr(self, f"{kind}_slot").acknowledge())
         setup.memoryToggled.connect(self._on_inventory_memory_toggled)
+        setup.includeShippedToggled.connect(self._on_include_shipped_toggled)
         setup.strategyChosen.connect(self._on_analysis_mode_changed)
         setup.newestRequested.connect(lambda: self.downloaded_exports.use_newest())
         self.main_tabs.currentChanged.connect(self._on_setup_shown)
@@ -1588,6 +1614,7 @@ class MainWindow(QMainWindow):
             self.trial.end()
         self.analysis_results_df = None
         self.analysis_stats = None
+        self._include_shipped = None
         self.lot_table = None
         self._state_stamp = None
         self._unsaved_change = None

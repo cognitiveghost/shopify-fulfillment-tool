@@ -37,10 +37,13 @@ class Inputs:
     ample: core.AnalysisResult | None = None  # every SKU in plenty
 
 
-def load(orders_path, stock_path, client_id, profile_manager, session_manager) -> Inputs:
+def load(
+    orders_path, stock_path, client_id, profile_manager, session_manager, include_shipped=True
+) -> Inputs:
     """Read the files, the client's settings and history, and run once unchanged."""
     config = copy.deepcopy(profile_manager.load_shopify_config(client_id) or {})
     config["_client_config"] = profile_manager.load_client_config(client_id)
+    config["_include_shipped"] = include_shipped
     settings = config.get("settings") or {}
     memory = config.get("inventory_memory") or {}
     source = FILE

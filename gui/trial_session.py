@@ -105,16 +105,21 @@ class TrialSession(QObject):
             and (stock.path is None or stock.is_valid)
         )
         # The versions, too: a merged folder is written under the same name each time.
+        include = self.mw.include_shipped
         key = (
-            (self.mw.orders_file_path, self.mw.stock_file_path, orders.version, stock.version)
+            (self.mw.orders_file_path, self.mw.stock_file_path, orders.version, stock.version, include)
             if ready
             else None
         )
         if key == self._files_key:
             return
+        # Only the shipped switch moved: the same files, so typed numbers stay.
+        old = self._files_key
+        typed = dict(self.typed) if key and old and key[:4] == old[:4] else {}
         self._files_key = key
         self._generation += 1
         self.inputs, self.rows, self.typed, self.changes = None, [], {}, {}
+        self.typed = typed
         self.error, self.busy, self.ran = "", "", False
         if self.mw.analysis_results_df is not None:
             self.mw.analysis_results_df = None
@@ -125,7 +130,7 @@ class TrialSession(QObject):
             return
         self.busy = "loading"
         client, pm, sm = self.mw.current_client_id, self.mw.profile_manager, self.mw.session_manager
-        self._start(lambda: trial_run.load(key[0], key[1], client, pm, sm), self._loaded)
+        self._start(lambda: trial_run.load(key[0], key[1], client, pm, sm, include), self._loaded)
 
     def _start(self, fn, done) -> None:
         generation = self._generation
@@ -230,6 +235,7 @@ class TrialSession(QObject):
             error=self.error,
             can_run=self.can_run(),
             now=datetime.now().astimezone(),
+            include_shipped=mw.include_shipped,
         )
 
     def banner(self) -> tuple[str, str]:

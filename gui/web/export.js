@@ -134,6 +134,7 @@ function renderExportPanel() {
   const body = el("div", "pane-body");
   if (data.results.length) body.append(resultList(data.results));
   exportList(body, t("Packing lists"), "packing_lists", data.lists);
+  if (data.warning) body.append(el("p", "export-note", data.warning));
   if (data.coverage) body.append(...coverageBlock(data.coverage));
   exportList(body, t("Stock exports"), "stock_exports", data.stock);
   if (data.stock.length) body.append(el("div", "export-heading", t("Packaging")), writeoffSwitch(data.writeoff));

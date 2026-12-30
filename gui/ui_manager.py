@@ -756,6 +756,7 @@ class UIManager:
                 updated=_parse_time(memory.get("last_updated")),
             ),
             strategy=config.get("analysis_mode", "multi_first"),
+            include_shipped=mw.include_shipped,
             run=RunFacts(
                 mw._analysis_running, mw._analysis_step, mw._analysis_cancelling
             ),

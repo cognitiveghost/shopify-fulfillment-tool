@@ -235,7 +235,21 @@ function optionsCard(s) {
       <span class="form-label" id="strategy-label">${t("Allocation strategy")}</span>
       <div class="strategies" role="radiogroup" aria-labelledby="strategy-label">${radios}</div>
     </div>
+    ${shippedRow(s.shipped, locked)}
   </section>`;
+}
+
+function shippedRow(shipped, locked) {
+  return `<div class="form-row">
+      <span class="form-label" id="shipped-label">${t("Count already shipped items")}</span>
+      <div class="memory">
+        <div class="memory-toggle">
+          <button class="switch" type="button" role="switch" aria-checked="${shipped.on}" aria-labelledby="shipped-label" data-act="shipped" data-key="shipped"${off(locked)}><span class="switch-knob"></span></button>
+          <span class="memory-state">${shipped.on ? t("On") : t("Off")}</span>
+        </div>
+        <span class="memory-text">${esc(shipped.text)}</span>
+      </div>
+    </div>`;
 }
 
 // --- run summary -------------------------------------------------------------
@@ -314,6 +328,7 @@ function testView(s) {
     <div class="test-side">
       ${fileCard("orders", s.files.orders, s.run.locked)}
       ${fileCard("stock", s.files.stock, s.run.locked)}
+      <section class="card options">${shippedRow(s.shipped, s.run.locked)}</section>
       <section class="card test-run">
         <span class="summary-label">${t("Run")}</span>
         <span>${esc(s.hand)}</span>
@@ -386,6 +401,7 @@ function onClick(event) {
     case "accept-warnings": bridge.acceptWarnings(kind); break;
     case "memory": bridge.setMemory(el.getAttribute("aria-checked") !== "true"); break;
     case "use-newest": bridge.useNewest(); break;
+    case "shipped": bridge.setIncludeShipped(el.getAttribute("aria-checked") !== "true"); break;
     case "strategy": bridge.setStrategy(el.dataset.value); break;
     case "run": bridge.runAnalysis(); break;
     case "cancel": bridge.cancelRun(); break;
