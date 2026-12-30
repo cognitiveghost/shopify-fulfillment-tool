@@ -2,8 +2,8 @@
 
 import json
 import pickle
-import threading
-import warnings
+import subprocess
+import sys
 from datetime import date, datetime
 from pathlib import Path
 
@@ -336,13 +336,24 @@ def test_the_stamp_sees_each_file_read_details_reads(tmp_path):
 
 def test_reading_in_several_threads_leaves_the_warning_filters_alone(tmp_path):
     _write_session(tmp_path)
-    before = list(warnings.filters)
-    threads = [
-        threading.Thread(target=lambda: [session_reports.read_details(str(tmp_path)) for _ in range(50)])
-        for _ in range(8)
-    ]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
-        thread.join()
-    assert warnings.filters == before
+    # Its own process: the filters are one list for the whole interpreter, and a
+    # thread left by an earlier test changes it while this one is looking.
+    code = """
+import sys, threading, warnings
+from shopify_tool import session_reports
+before = list(warnings.filters)
+threads = [
+    threading.Thread(target=lambda: [session_reports.read_details(sys.argv[1]) for _ in range(50)])
+    for _ in range(8)
+]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join()
+assert warnings.filters == before, warnings.filters
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", code, str(tmp_path)],
+        cwd=Path(__file__).parent.parent, capture_output=True, text=True, timeout=120, check=False,
+    )
+    assert done.returncode == 0, done.stderr[-2000:]
