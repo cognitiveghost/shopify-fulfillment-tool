@@ -184,7 +184,7 @@ def render(window, out: Path, lang: str) -> None:
     orders = [o for entry in box.finder.index._entries.values() for o in entry["orders"]]
     box.field.setText(max(orders).lstrip("#")[:-2])  # several rows
     pump(800)
-    grab(window, out, "find-order", ((box, None),))
+    grab(window, out, "find-order")  # a child of the window: it is in the grab
     box.reject()
     window.main_tabs.setCurrentIndex(0)
     settle(window, 1200)

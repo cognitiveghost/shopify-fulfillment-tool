@@ -563,18 +563,18 @@ def main_window(pm, monkeypatch):
     win.close()
 
 
-def _menu_item(win):
-    win.ui_manager._refresh_overflow()
-    return win.ui_manager._client_sites_item
-
-
-def test_the_menu_item_needs_a_client(main_window):
-    main_window.current_client_id = None
-    assert not _menu_item(main_window).isEnabled()
+def test_the_sites_button_needs_a_client(main_window, qapp):
+    """The globe button in the bar; it is not in the "..." menu any more."""
+    bar = main_window.command_bar
+    main_window.main_tabs.setCurrentIndex(0)  # Today covers every client, so no globe there
+    assert not bar.sites_button.isEnabled()
     main_window.ui_manager._open_client_sites()
     assert main_window.ui_manager._site_browser is None
-    main_window.current_client_id = "M"
-    assert _menu_item(main_window).isEnabled()
+    main_window.profile_manager.create_client_profile("M", "Client M")
+    bar.set_clients(["M"])
+    bar.set_current_client("M")
+    qapp.processEvents()
+    assert bar.sites_button.isEnabled()
 
 
 def test_the_window_opens_once_and_closes_on_client_change(main_window):

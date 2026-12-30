@@ -18,8 +18,8 @@ Packing Tool packs the packing lists that Fulfilment made. The steps are:
 
 1. Open **Fulfilment Tool**.
 2. Look at the bottom of the left sidebar. **Server connected** means this PC can reach the server. If it says **Server unreachable**, see section 11.
-3. To change the language, click **EN** or **BG** at the bottom of the sidebar. To switch the theme, click **Light** or **Dark**.
-4. Click ⋯ at the top right. The menu has **User guide**, **Server connection…**, **Check for updates…** and **Keyboard shortcuts…**.
+3. To change the language, click **EN** or **BG** at the bottom of the sidebar. To switch the theme, click the sun or moon icon beside them.
+4. Click ⋯ at the top right. The menu has **Client settings** and **Shops…** for the chosen client, then **User guide**, **Keyboard shortcuts…**, **Server connection…** and **Check for updates…** (with this PC's version).
 
 ![Setup with client ALMA chosen and no session open](img/en/start.png)
 
@@ -51,7 +51,9 @@ The app opens on **Today**. It needs no client chosen. It lists the open session
 
 #### Find an order
 
-Press **Ctrl+K**, or **Find an order** in the top bar, and type the order number. The box lists every session of every client that has it, with Ready or Blocked and the tracking number. The chosen client comes first, then the newest.
+Press **Ctrl+K**, or click **Find an order in any session** in the middle of the top bar (on a narrow window, the search icon), and type the order number. The list under it shows every session of every client that has it, with Ready or Blocked and the tracking number. The chosen client comes first, then the newest. **Esc** clears and closes it.
+
+The left end of the top bar shows the client and the open session. Click the session to open one of the client's newest five, **Browse all sessions** or **Open folder**. On Today and Reports it says **All clients**: picking a client there opens its sessions in Browse, and **New session** asks which client it is for.
 
 ![The Find an order box listing the sessions that have an order](img/en/find-order.png)
 
@@ -123,7 +125,7 @@ To add a product to an order:
 
 #### Compare with the client's sites
 
-Click ⋯, then **Client sites…**. The window shows the chosen client's sites, next to the app: each shop set up in **Shops…** by name (or Shopify while there is none), then PostOne and DPD. This window only shows the sites; the app reads a shop only for the counts below, and for one order when you press **Compare with the page**.
+Click the globe icon at the top right. The window shows the chosen client's sites, next to the app: each shop set up in **Shops…** by name (or Shopify while there is none), then PostOne and DPD. This window only shows the sites; the app reads a shop only for the counts below, and for one order when you press **Compare with the page**.
 
 1. The first time, click **⋯** in the window, then **Addresses…**, and enter the client's site addresses. Every PC sees them.
 2. Sign in on the site. Each client has its own sign-ins, saved on this PC only. They stay after the app is closed, until you sign out or the site ends them. Anyone using this Windows account can then open the site.
@@ -156,7 +158,7 @@ The card **Shops** then stands beside the sessions on Today. Every PC sees the n
 
 #### Test session: try other stock numbers
 
-Use it to check an orders file, or to see what more stock would free. Choose a client, click **▾** beside **New session**, then **Test session**.
+Use it to check an orders file, or to see what more stock would free. Choose a client, click the arrow beside **New session**, then **Test session**.
 
 1. Load the orders file. The stock file is optional.
 2. In **Stock in test**, type the numbers to try. **Enough for all orders** raises every short SKU; **Back to the stock file** undoes what you typed.

@@ -1,31 +1,17 @@
 """Quickfix: the bar announces a client only when it changed (spec §4.1)."""
 
 import pytest
-from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication
 
-from gui.components.commandbar import ROW_ACTION, CommandBar
+from gui.components.commandbar import CommandBar
+
+FOOTER_BUTTONS = ("new_button", "manage_button", "refresh_button")
 
 
-def _activate_action(bar, label):
-    """What a click on an action row does: the box lands on it, then activated()."""
-    model = bar.client_selector.model()
-    for i in range(model.rowCount()):
-        item = model.item(i)
-        if item.data(Qt.UserRole) == ROW_ACTION and item.data(Qt.UserRole + 1) == label:
-            bar.client_selector.setCurrentIndex(i)
-            bar.client_selector.activated.emit(i)
-            return
-    raise AssertionError(f"no action row {label!r}")
-
-
-def _action_labels(bar):
-    model = bar.client_selector.model()
-    return [
-        model.item(i).data(Qt.UserRole + 1)
-        for i in range(model.rowCount())
-        if model.item(i).data(Qt.UserRole) == ROW_ACTION
-    ]
+def _press_footer(bar, button):
+    """What a click on the client list's footer does: the list opens, then the button is pressed."""
+    bar.client_selector.showPopup()
+    getattr(bar.client_selector.popup, button).click()
 
 
 @pytest.fixture
@@ -36,11 +22,11 @@ def bar(qapp):
     return bar
 
 
-def test_an_action_row_does_not_re_announce_the_client(bar):
+def test_a_footer_button_does_not_re_announce_the_client(bar):
     seen = []
     bar.clientChanged.connect(seen.append)
-    for label in _action_labels(bar):
-        _activate_action(bar, label)
+    for button in FOOTER_BUTTONS:
+        _press_footer(bar, button)
     assert seen == []
     assert bar.current_client() == "A"
 
@@ -89,8 +75,8 @@ def test_an_open_session_survives_the_client_menu(main_window, qtbot, monkeypatc
     monkeypatch.setattr(win.client_directory, "open_create_client_dialog", lambda _p: None)
     monkeypatch.setattr(win, "open_manage_clients", lambda: None)
 
-    for label in _action_labels(win.command_bar):
-        _activate_action(win.command_bar, label)
+    for button in FOOTER_BUTTONS:
+        _press_footer(win.command_bar, button)
     win.client_directory.loaded.emit(win.client_directory.gather())
     QApplication.processEvents()
     qtbot.wait(200)  # a wrongly-started client load would land in here
@@ -120,7 +106,7 @@ def test_the_sidebar_theme_button_takes_the_synchronised_path(main_window, qtbot
 
     manager = get_theme_manager()
     assert manager.get_current_theme_name() == "light"
-    main_window.sidebar.dark_button.click()
+    main_window.sidebar.theme_toggle.click()
     # set_theme directly would already be dark: the chrome waits for the page.
     assert manager.get_current_theme_name() == "light"
     qtbot.waitUntil(lambda: manager.get_current_theme_name() == "dark", timeout=2000)

@@ -58,7 +58,8 @@ def _box(win, text):
 
 
 def _row(dialog, row):
-    return [dialog.table.item(row, c).text() for c in range(dialog.table.columnCount())]
+    d = dialog.rows.item(row).data(Qt.UserRole)
+    return [d["order"], d["client"], d["session"], d["day"], d["state"], d["tracking"]]
 
 
 def test_nothing_is_read_before_the_box_is_opened(main_window):
@@ -77,7 +78,7 @@ def test_rows_show_client_session_state_and_tracking(main_window):
     dialog.field.setText("1043")
     assert _row(dialog, 0)[4] == "Blocked"
     dialog.field.setText("999")
-    assert dialog.table.rowCount() == 0
+    assert dialog.rows.count() == 0
     assert dialog.status.text() == "No order found"
     dialog.reject()
     assert main_window._find_dialog is None
@@ -222,3 +223,24 @@ def test_the_page_puts_the_cursor_on_the_order_through_a_filter(qtbot):
     bridge.focus_order("#1150")
     _until_js(qtbot, view, "(document.querySelector('.row.cursor') || {}).dataset?.order === '#1150'")
     assert _eval(qtbot, view, "document.getElementById('search').value") == ""
+
+
+def test_escape_empties_the_field_and_closes(main_window):
+    dialog = _box(main_window, "1")
+    search = main_window.command_bar.search
+    QTest.keyClick(search, Qt.Key_Escape)
+    assert main_window._find_dialog is None and search.text() == ""
+    assert not dialog.isVisible()
+
+
+def test_a_click_outside_closes_the_search(main_window):
+    dialog = _box(main_window, "1")
+    QTest.mouseClick(dialog.catcher, Qt.LeftButton, pos=dialog.catcher.rect().bottomRight())
+    assert main_window._find_dialog is None
+
+
+def test_typing_in_the_bar_opens_the_search(main_window):
+    QTest.keyClicks(main_window.command_bar.search, "7")
+    assert main_window._find_dialog is not None
+    assert main_window.command_bar.search.text() == "7"
+    main_window.close_find_order()

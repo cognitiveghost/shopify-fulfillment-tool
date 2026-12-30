@@ -57,7 +57,8 @@ def test_sidebar_language_click_is_forwarded(qtbot):
 def test_main_window_has_update_flow_and_overflow_item(main_window):
     assert main_window.update_flow is not None
     main_window.ui_manager._populate_overflow(main_window.command_bar)
-    labels = [a.text() for a in main_window.command_bar.overflow.actions()]
+    # The label carries a tab and the version after it.
+    labels = [a.text().split("\t")[0] for a in main_window.command_bar.overflow.actions()]
     assert "Check for updates…" in labels
 
 

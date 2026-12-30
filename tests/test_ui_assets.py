@@ -16,6 +16,7 @@ EXPECTED_ICONS = [
     "toggle-off", "toggle-on",
     "panel-left-close", "panel-left-open", "sun", "moon", "server",
     "circle-alert", "scan-barcode", "download",
+    "search", "globe", "flask-conical",
 ]
 
 

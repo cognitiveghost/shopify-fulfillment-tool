@@ -48,7 +48,7 @@ def test_session_label_keeps_its_name_so_its_writer_needs_no_edit(main_window):
 
     main_window.command_bar.set_state(BarState.SESSION)
     main_window.session_info_label.setText("SESSION_7")
-    assert main_window.command_bar.session_chip.text() == "SESSION_7"
+    assert main_window.command_bar.session_button.text() == "SESSION_7"
 
 
 def test_choosing_a_client_in_the_dropdown_drives_on_client_changed(main_window):
@@ -246,10 +246,10 @@ def test_resuming_a_past_session_reaches_the_session_state(main_window, tmp_path
     wait_session_jobs(qtbot, main_window)
 
     assert main_window.command_bar._state is BarState.SESSION
-    menu = main_window.command_bar.overflow
-    menu.aboutToShow.emit()
-    item = next(a for a in menu.actions() if a.text() == "Open session folder")
-    assert item.isEnabled()
+    # The session's folder is in the session list's footer now, not the "..." menu.
+    main_window.main_tabs.setCurrentIndex(0)
+    main_window.command_bar.open_sessions()
+    assert main_window.command_bar._session_popup.folder_button.isEnabled()
 
 
 def test_new_session_is_reachable_from_the_bar_with_a_session_open(main_window, qtbot):
@@ -263,6 +263,8 @@ def test_new_session_is_reachable_from_the_bar_with_a_session_open(main_window, 
     # A client switch disables the session buttons until its settings load (spec B1).
     qtbot.waitUntil(lambda: not main_window.command_bar._client_loading, timeout=5000)
     main_window.command_bar.set_state(BarState.SESSION)
+    # Today is the all-clients page, where New session asks which client: a client's page here.
+    main_window.main_tabs.setCurrentIndex(0)
 
     button = main_window.command_bar.new_session_button
     assert button.isVisible()
@@ -420,22 +422,22 @@ def test_client_settings_needs_a_client(main_window):
 
 def test_the_overflow_keeps_only_what_the_sidebar_does_not(main_window):
     menu = main_window.command_bar.overflow
-    texts = [a.text() for a in menu.actions() if not a.isSeparator()]
+    # A tab separates a shortcut or a version from the label; compare the labels.
+    texts = [a.text().split("\t")[0] for a in menu.actions() if not a.isSeparator()]
     assert texts == [
         "No client",
-        "Open session folder",
-        "Client sites…",
+        "Client settings",
         "Shops…",
         "THIS PC",
         "User guide",
+        "Keyboard shortcuts…",
         "Server connection…",
         "Check for updates…",
-        "Keyboard shortcuts…",
     ]
     assert not any(a.isCheckable() for a in menu.actions())
     menu.aboutToShow.emit()
-    folder = next(a for a in menu.actions() if a.text() == "Open session folder")
-    assert not folder.isEnabled()  # no session is open
+    settings = next(a for a in menu.actions() if a.text() == "Client settings")
+    assert not settings.isEnabled()  # no client is open
 
 
 def test_overflow_has_user_guide(main_window, monkeypatch):
@@ -444,10 +446,10 @@ def test_overflow_has_user_guide(main_window, monkeypatch):
     calls = []
     monkeypatch.setattr(ui, "open_guide", lambda *args: calls.append(args))
     menu = main_window.command_bar.overflow
-    texts = [a.text() for a in menu.actions() if not a.isSeparator()]
-    assert texts[texts.index("User guide") + 1] == "Server connection…"
+    texts = [a.text().split("\t")[0] for a in menu.actions() if not a.isSeparator()]
+    assert texts[texts.index("User guide") + 1] == "Keyboard shortcuts…"
 
-    item = next(a for a in menu.actions() if a.text() == "User guide")
+    item = next(a for a in menu.actions() if a.text().split("\t")[0] == "User guide")
     item.trigger()
     assert calls == [(main_window, str(main_window.profile_manager.base_path), "fulfilment")]
 
@@ -572,15 +574,21 @@ def test_tools_takes_the_page_area_to_its_edges(main_window):
     assert main_window.main_tabs.width() == 1166
 
 
-def test_the_bar_leaves_the_session_chip_to_the_setup_and_tools_page_heads(main_window):
+def test_the_bar_hides_the_session_part_on_the_all_clients_pages(main_window):
     from gui.components import BarState
 
-    main_window.command_bar.set_state(BarState.SESSION)
-    main_window.command_bar.set_session_text("2026-09-30_1")
-    for index, shown in ((0, False), (1, True), (2, True), (3, True), (4, False)):
+    bar = main_window.command_bar
+    bar.set_state(BarState.SESSION)
+    bar.set_session_text("2026-09-30_1")
+    # Today and Reports cover every client, so the path has no session part.
+    for index, shown in ((0, True), (1, True), (2, True), (3, True), (4, True), (5, False), (6, False)):
         main_window.main_tabs.setCurrentIndex(index)
         QApplication.processEvents()
-        assert main_window.command_bar.session_chip.isVisible() is shown, index
+        assert bar.session_button.isVisible() is shown, index
+    # Setup and Tools name the session in their page heads instead.
+    for index in (0, 4):
+        main_window.main_tabs.setCurrentIndex(index)
+        assert bar.session_button.text() == "Other sessions", index
 
 
 def test_a_session_change_reaches_the_tools_page(main_window, tmp_path):

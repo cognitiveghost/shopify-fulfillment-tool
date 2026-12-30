@@ -29,7 +29,7 @@ from gui.log_entry import LogEntry
 from gui.log_handler import QtLogHandler
 from gui.manage_clients_dialog import ManageClientsDialog
 from gui.order_desk import OrderDesk
-from gui.order_finder import FindOrderDialog, OrderFinder
+from gui.order_finder import FindOrderPanel, OrderFinder
 from gui.results_bridge import normalize_column_settings, normalize_views
 from gui.selection_helper import SelectionHelper
 from gui.session_write_queue import (
@@ -490,6 +490,14 @@ class MainWindow(QMainWindow):
 
         # Session setup card
         self.command_bar.sessionChosen.connect(self.on_session_selected)
+        self.command_bar.sessionsWanted.connect(
+            lambda: self.ui_manager.refresh_recent_sessions(self.current_client_id, keep=True)
+        )
+        self.command_bar.newSessionForRequested.connect(self.new_session_for)
+        self.command_bar.clientPicked.connect(self._on_client_picked)
+        self.command_bar.clientSitesRequested.connect(self.ui_manager._open_client_sites)
+        self.command_bar.openFolderRequested.connect(self.ui_manager._open_session_folder)
+        self.main_tabs.currentChanged.connect(lambda _i: self.close_find_order())
         self.command_bar.findOrderRequested.connect(self.open_find_order)
         self.command_bar.browseAllRequested.connect(
             lambda: self.main_tabs.setCurrentIndex(2)
@@ -590,17 +598,32 @@ class MainWindow(QMainWindow):
                 self.profile_manager, self.session_manager, self
             )
         finder.refresh()
+        search = self.command_bar.search
         focused = QApplication.focusWidget()
-        dialog = self._find_dialog = FindOrderDialog(finder, self.current_client_id, self)
-        dialog.picked.connect(self.open_found_order)
+        if focused is search:
+            focused = None
+        self.command_bar.set_search_open(True)
+        panel = self._find_dialog = FindOrderPanel(
+            finder, self.current_client_id, search, self, self.command_bar.client_colour
+        )
+        panel.picked.connect(self.open_found_order)
 
-        def closed(_result):
+        def closed():
             self._find_dialog = None
-            if focused is not None and shiboken6.isValid(focused):
-                focused.setFocus()
+            self.command_bar.set_search_open(False)
+            # Unless the click that closed it went somewhere else.
+            now = QApplication.focusWidget()
+            if now is None or now is search:
+                search.clearFocus()
+                if focused is not None and shiboken6.isValid(focused):
+                    focused.setFocus()
 
-        dialog.finished.connect(closed)
-        dialog.open()
+        panel.finished.connect(closed)
+        panel.open()
+
+    def close_find_order(self) -> None:
+        if self._find_dialog is not None:
+            self._find_dialog.reject()
 
     def open_found_order(self, hit) -> None:
         """Open the hit's session and put the cursor on its order in Results."""
@@ -1124,12 +1147,7 @@ class MainWindow(QMainWindow):
                 f"total {round((now - started[1]) * 1000)} ms"
             )
             self._switch_started = None
-        self.command_bar.set_recent_sessions(
-            [
-                (info.get("session_name", "?"), info.get("session_path"))
-                for info in sessions[:5]
-            ]
-        )
+        self.command_bar.set_recent_sessions(sessions)
 
     def _on_client_data_load_error(self, client_id: str, error):
         _exctype, value, _tb = error
@@ -1761,6 +1779,27 @@ class MainWindow(QMainWindow):
         self.reports_page.show_compare(client_id, paths)
         self.raise_()
         self.activateWindow()
+
+    def _on_client_picked(self, _client_id: str) -> None:
+        """A client chosen on a screen that covers them all opens its sessions."""
+        if self.main_tabs.currentIndex() in (UIManager.TODAY_PAGE, UIManager.REPORTS_PAGE):
+            self.main_tabs.setCurrentIndex(2)
+
+    def new_session_for(self, client_id: str) -> None:
+        """A new session of the client picked beside New session."""
+        create = self.actions_handler.create_new_session
+        if client_id == self.current_client_id and client_id == self._loaded_client_id:
+            create()
+            return
+        if self.in_test:
+            toast(self, _("That is off in a test. Close the test first."), role="info")
+            return
+        if not self.confirm_leaving_unsaved():
+            return
+        self._pending_open = (client_id, None, create)
+        self.command_bar.revert_to(client_id)
+        self._switch_client(client_id)
+        self.ui_manager._populate_overflow(self.command_bar)
 
     def new_session_from_today(self) -> None:
         if self.current_client_id and self.current_client_id != self._loaded_client_id:

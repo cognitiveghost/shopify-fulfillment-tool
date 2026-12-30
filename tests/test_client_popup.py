@@ -1,8 +1,9 @@
 """The client list filters as you type (spec A2)."""
 
+import pytest
 from PySide6.QtCore import Qt
 
-from gui.components.commandbar import ROW_ACTION, ROW_CLIENT, ROW_SECTION, CommandBar
+from gui.components.commandbar import ROW_CLIENT, ROW_SECTION, CommandBar
 
 DATA = {
     "special_groups": {},
@@ -48,7 +49,7 @@ def test_typing_keeps_matching_clients_and_their_section(qtbot):
     assert (ROW_CLIENT, "Acme Ltd") in rows
     assert (ROW_CLIENT, "Beta") not in rows
     assert (ROW_SECTION, "All Clients") not in rows  # its only client, Zed, is hidden
-    assert any(k == ROW_ACTION for k, _t in rows)
+    assert popup.new_button.isVisible()  # the footer stays while filtering
 
 
 def test_the_filter_matches_the_id_too(qtbot):
@@ -67,14 +68,16 @@ def test_enter_picks_the_first_visible_client(qtbot):
     assert not popup.isVisible()
 
 
-def test_a_filter_matching_nothing_keeps_the_actions_and_enter_does_nothing(qtbot):
+def test_a_filter_matching_nothing_keeps_the_footer_and_enter_does_nothing(qtbot):
     bar, popup = _open(qtbot)
     seen = []
     bar.clientChanged.connect(seen.append)
     popup.filter_edit.setText("qqq")
     rows = _visible(popup)
     assert not any(k == ROW_CLIENT for k, _t in rows)
-    assert sum(k == ROW_ACTION for k, _t in rows) == 3
+    assert popup.new_button.isVisible()
+    assert popup.manage_button.isVisible()
+    assert popup.refresh_button.isVisible()
     qtbot.keyClick(popup.filter_edit, Qt.Key_Return)
     assert seen == []
 
@@ -83,7 +86,7 @@ def test_down_skips_sections(qtbot):
     _bar, popup = _open(qtbot)
     qtbot.keyClick(popup.filter_edit, Qt.Key_Down)
     current = popup.list_view.currentIndex()
-    assert current.data(Qt.UserRole) in (ROW_CLIENT, ROW_ACTION)
+    assert current.data(Qt.UserRole) == ROW_CLIENT
 
 
 def test_escape_closes_without_a_change(qtbot):
@@ -95,15 +98,22 @@ def test_escape_closes_without_a_change(qtbot):
     assert seen == []
 
 
-def test_an_action_row_still_works_from_the_popup(qtbot):
+@pytest.mark.parametrize(
+    ("button", "signal"),
+    [
+        ("new_button", "createClientRequested"),
+        ("manage_button", "manageClientsRequested"),
+        ("refresh_button", "refreshRequested"),
+    ],
+)
+def test_a_footer_button_still_works_from_the_popup(qtbot, button, signal):
     bar, popup = _open(qtbot)
-    asked = []
-    bar.createClientRequested.connect(lambda: asked.append(True))
+    fired = []
+    getattr(bar, signal).connect(lambda: fired.append(True))
     popup.filter_edit.setText("zzz")
-    proxy = popup.proxy
-    row = next(r for r in range(proxy.rowCount()) if proxy.index(r, 0).data(Qt.DisplayRole) == "New client…")
-    popup.pick(proxy.index(row, 0))
-    assert asked == [True]
+    getattr(popup, button).click()
+    assert fired == [True]
+    assert not popup.isVisible()
 
 
 def test_a_right_click_on_a_client_row_in_the_popup_asks_for_its_menu(qtbot):

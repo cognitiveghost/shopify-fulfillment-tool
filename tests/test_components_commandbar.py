@@ -2,7 +2,6 @@ from PySide6.QtCore import Qt
 
 from gui.components.commandbar import (
     ROLE_CLIENT_ID,
-    ROW_ACTION,
     ROW_CLIENT,
     ROW_SECTION,
     BarState,
@@ -51,8 +50,8 @@ def test_session_id_is_shown_verbatim(qapp):
     bar = CommandBar()
     bar.set_session_text("PL-2026-08-27-004")
     bar.set_state(BarState.SESSION)
-    bar.set_screen(chip=True, meta=False)
-    assert bar.session_chip.text() == "PL-2026-08-27-004"
+    bar.set_screen(meta=False)
+    assert bar.session_button.text() == "PL-2026-08-27-004"
 
 
 DATA = {
@@ -76,31 +75,14 @@ def test_the_dropdown_is_pinned_then_groups_then_the_rest(qapp):
         (ROW_CLIENT, "B"),
         (ROW_SECTION, "All Clients"),
         (ROW_CLIENT, "Q"),
-        (ROW_SECTION, ""),
-        (ROW_ACTION, "Refresh clients"),
-        (ROW_ACTION, "New client…"),
-        (ROW_ACTION, "Manage clients…"),
     ]
 
 
-def test_a_separator_precedes_the_action_rows(qapp):
-    # No QComboBox.insertSeparator() (see _add_action's own comment) -- the
-    # separator is a ROW_SECTION row, the mechanism this popup already has.
-    bar = CommandBar()
-    bar.set_clients_from(DATA)
-    rows = _rows(bar)
-
-    first_action = next(i for i, (k, _p, _t) in enumerate(rows) if k == ROW_ACTION)
-    assert rows[first_action - 1][0] == ROW_SECTION
-
-
-def test_no_clients_means_no_separator_above_the_actions(qapp):
-    """With nothing above them, the separator is just a gap over the actions."""
+def test_no_clients_means_no_rows(qapp):
+    """The footer buttons hold the actions, so the list is empty."""
     bar = CommandBar()
     bar.set_clients_from({"groups": [], "special_groups": {}, "all_clients": []})
-    rows = _rows(bar)
-
-    assert [kind for kind, _p, _t in rows] == [ROW_ACTION] * 3
+    assert _rows(bar) == []
 
 
 def test_the_popup_scrollbar_is_themed_not_native(qapp):
@@ -154,7 +136,7 @@ def test_rebuilding_does_not_duplicate_rows_or_emit(qapp):
     assert seen == []
 
 
-def test_choosing_an_action_row_does_not_change_the_client(qapp):
+def test_choosing_a_footer_button_does_not_change_the_client(qapp):
     bar = CommandBar()
     bar.set_clients_from(DATA)
     bar.set_current_client("Q")
@@ -163,13 +145,7 @@ def test_choosing_an_action_row_does_not_change_the_client(qapp):
     opened = []
     bar.manageClientsRequested.connect(lambda: opened.append(True))
 
-    rows = _rows(bar)
-    action_row = next(
-        i
-        for i, (k, _p, t) in enumerate(rows)
-        if k == ROW_ACTION and t == "Manage clients…"
-    )
-    bar.client_selector.activated.emit(action_row)
+    _footer(bar, "manage_button").click()
 
     assert opened == [True]
     assert bar.current_client() == "Q"
@@ -185,19 +161,19 @@ def test_set_current_client_selects_the_first_matching_row(qapp):
     assert bar.current_client() == "B"
 
 
-def _action_row(bar, label):
-    return next(
-        i for i, (k, _p, t) in enumerate(_rows(bar)) if k == ROW_ACTION and t == label
-    )
+def _footer(bar, name):
+    """Open the client list and return one of its footer buttons."""
+    bar.client_selector.showPopup()
+    return getattr(bar.client_selector.popup, name)
 
 
-def test_the_refresh_row_asks_for_a_refresh(qapp):
+def test_the_refresh_button_asks_for_a_refresh(qapp):
     bar = CommandBar()
     bar.set_clients_from(DATA)
     seen = []
     bar.refreshRequested.connect(lambda: seen.append(True))
 
-    bar.client_selector.activated.emit(_action_row(bar, "Refresh clients"))
+    _footer(bar, "refresh_button").click()
 
     assert seen == [True]
 
@@ -234,8 +210,8 @@ def test_a_wheel_notch_never_changes_the_client_or_fires_an_action(qapp):
     assert created == []
 
 
-def test_arrow_keys_on_a_closed_box_step_over_the_action_rows(qapp):
-    """Down from the last client used to land on "New client…" and open it."""
+def test_arrow_keys_on_a_closed_box_step_over_the_section_rows(qapp):
+    """Down from the last client goes nowhere: no caption or footer is a choice."""
     from PySide6.QtCore import QEvent
     from PySide6.QtGui import QKeyEvent
 
@@ -329,13 +305,12 @@ def test_two_clients_with_one_name_still_switch(qapp):
     assert seen == ["A1", "A2"]
 
 
-def test_the_manage_clients_row_asks_for_the_window(qapp):
+def test_the_manage_clients_button_asks_for_the_window(qapp):
     bar = CommandBar()
     bar.set_clients_from(_data(ACME="Acme"))
     asked = []
     bar.manageClientsRequested.connect(lambda: asked.append(True))
-    row = next(i for i, (k, _p, t) in enumerate(_rows(bar)) if t == "Manage clients…")
-    bar.client_selector.activated.emit(row)
+    _footer(bar, "manage_button").click()
     assert asked == [True]
 
 

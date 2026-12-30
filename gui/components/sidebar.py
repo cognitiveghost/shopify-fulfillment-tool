@@ -10,7 +10,6 @@ shared/.
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import (
-    QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -21,8 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gui.components.commandbar import BAR_HEIGHT
 from shared import i18n
+from shared.components.bar import BAR_HEIGHT
 from shared.components.language_segment import LanguageSegment
 from shared.i18n import _
 from shared.icons import icon
@@ -106,37 +105,26 @@ class Sidebar(QWidget):
         self.settings_button.clicked.connect(self.settingsRequested.emit)
         footer.addWidget(self.settings_button)
 
-        self.theme_segment = QFrame(self.footer)
-        self.theme_segment.setObjectName("ThemeSegment")
-        segment = QHBoxLayout(self.theme_segment)
-        segment.setContentsMargins(2, 2, 2, 2)
-        segment.setSpacing(2)
-        self.light_button = self._segment_button(_("Light"))
-        self.dark_button = self._segment_button(_("Dark"))
-        group = QButtonGroup(self.theme_segment)
-        group.setExclusive(True)
-        for button, name in ((self.light_button, "light"), (self.dark_button, "dark")):
-            group.addButton(button)
-            segment.addWidget(button)
-            button.clicked.connect(lambda _c=False, n=name: self.themeRequested.emit(n))
-        footer.addWidget(self.theme_segment)
-
-        self.language_segment = LanguageSegment(self.footer)
-        self.language_segment.set_language(i18n.language())
-        self.language_segment.languageRequested.connect(self.languageRequested.emit)
-        footer.addWidget(self.language_segment)
-
+        # One row: the theme's icon, then EN | BG. Collapsed, the icon alone.
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
         self.theme_toggle = self._icon_button("", 40, 32)
         self.theme_toggle.clicked.connect(
             lambda: self.themeRequested.emit(
                 "light" if self._theme_name == "dark" else "dark"
             )
         )
-        footer.addWidget(self.theme_toggle)
+        row.addWidget(self.theme_toggle)
+        self.language_segment = LanguageSegment(self.footer)
+        self.language_segment.set_language(i18n.language())
+        self.language_segment.languageRequested.connect(self.languageRequested.emit)
+        row.addWidget(self.language_segment, 1)
+        footer.addLayout(row)
 
         self.connection_box = QFrame(self.footer)
         self.connection_box.setObjectName("ConnectionBox")
-        self.connection_box.setMinimumHeight(44)
+        self.connection_box.setMinimumHeight(28)
         box = QHBoxLayout(self.connection_box)
         box.setContentsMargins(8, 6, 8, 6)
         box.setSpacing(8)
@@ -191,15 +179,6 @@ class Sidebar(QWidget):
         button.setFixedSize(width, height)
         return button
 
-    def _segment_button(self, text: str) -> QToolButton:
-        button = QToolButton(self.theme_segment)
-        button.setText(text)
-        button.setCheckable(True)
-        button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
-        button.setFixedHeight(24)
-        button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        return button
-
     # -- public API -------------------------------------------------------------
 
     def set_expanded(self, expanded: bool) -> None:
@@ -207,9 +186,9 @@ class Sidebar(QWidget):
         self.setFixedWidth(SIDEBAR_WIDTH if expanded else RAIL_WIDTH)
         self.rail.set_expanded(expanded)
         for widget in (self.mark, self.title, self.collapse_button,
-                       self.theme_segment, self.language_segment, self.connection_box):
+                       self.language_segment, self.connection_box):
             widget.setVisible(expanded)
-        for widget in (self.expand_button, self.theme_toggle, self.connection_icon):
+        for widget in (self.expand_button, self.connection_icon):
             widget.setVisible(not expanded)
         for button in (self.settings_button, self.update_button):
             button.setToolButtonStyle(
@@ -233,6 +212,9 @@ class Sidebar(QWidget):
             metrics.elidedText(server_path, Qt.ElideMiddle, _PATH_WIDTH)
         )
         self.path_label.setToolTip(server_path)
+        # Connected, the line is enough: the path is in its tooltip.
+        self.path_label.setVisible(not connected)
+        self.connection_box.setToolTip(server_path)
         self.connection_icon.setToolTip(
             _("{label} · {server_path}", label=label, server_path=server_path)
         )
@@ -241,7 +223,6 @@ class Sidebar(QWidget):
 
     def set_theme_name(self, name: str) -> None:
         self._theme_name = name
-        (self.dark_button if name == "dark" else self.light_button).setChecked(True)
         self.theme_toggle.setToolTip(
             _("Switch to Light") if name == "dark" else _("Switch to Dark")
         )
@@ -276,11 +257,11 @@ class Sidebar(QWidget):
             f" background-color: {t.hover}; }}"
             f"#SidebarFooter QToolButton:disabled {{ color: {t.text_disabled}; }}"
             f"#SidebarFooter > QToolButton {{ padding-left: {pad}px; }}"
-            f"#ThemeSegment, #LanguageSegment {{ background-color: {t.surface_sunken};"
+            f"#LanguageSegment {{ background-color: {t.surface_sunken};"
             f" border: 1px solid {t.border}; border-radius: 8px; }}"
-            f"#ThemeSegment QToolButton, #LanguageSegment QToolButton {{ border-radius: 6px;"
+            f"#LanguageSegment QToolButton {{ border-radius: 6px;"
             f" {font_css('caption')} }}"
-            f"#ThemeSegment QToolButton:checked, #LanguageSegment QToolButton:checked {{"
+            f"#LanguageSegment QToolButton:checked {{"
             f" background-color: {t.surface}; border: 1px solid {t.border_subtle};"
             f" color: {t.text}; font-weight: bold; }}"
             f"#UpdateButton {{ background-color: {t.accent_fill}; color: {t.on_accent};"
@@ -294,8 +275,6 @@ class Sidebar(QWidget):
         self.collapse_button.setIcon(icon("panel-left-close"))
         self.expand_button.setIcon(icon("panel-left-open"))
         self.settings_button.setIcon(icon("settings"))
-        self.light_button.setIcon(icon("sun"))
-        self.dark_button.setIcon(icon("moon"))
         self.connection_icon.setPixmap(icon("server").pixmap(18, 18))
         self.set_theme_name(t.name)
         self._style_connection(t)
