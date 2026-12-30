@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QDialog
 
 import gui.client_settings_dialog as module
 from gui.client_settings_dialog import ClientCreationDialog
+from gui.components import swatches
 from shopify_tool.groups_manager import GroupsManager
 from shopify_tool.profile_manager import ProfileManagerError
 
@@ -48,7 +49,7 @@ def test_the_id_is_checked_as_you_type(qtbot, profile_manager):
     assert "CLIENT_SRC already exists." in d.client_id_error.text()
     assert not d.create_button.isEnabled()
     d.client_id_input.setText("old")
-    assert "CLIENT_OLD is archived. Restore it from Archived clients." in d.client_id_error.text()
+    assert "CLIENT_OLD is archived. Restore it from Manage clients." in d.client_id_error.text()
     d.client_id_input.setText("bad id!")
     assert d.client_id_error.text()  # validate_client_id's own message
     assert not d.create_button.isEnabled()
@@ -82,7 +83,7 @@ def test_creation_without_groups_disables_the_group_choice(qtbot, profile_manage
 @pytest.mark.parametrize(
     ("client_id", "name", "field", "message"),
     [
-        ("", "Acme", "client_id_error", "Enter a client ID."),
+        ("", "Чай", "client_id_error", "Enter a client ID."),
         ("ACME", "", "client_name_error", "Enter a client name."),
         ("A B", "Acme", "client_id_error", "Client ID can only contain letters, numbers, and underscore"),
         ("X" * 21, "Acme", "client_id_error", "Client ID too long (max 20 characters)"),
@@ -100,8 +101,8 @@ def test_creation_refuses_bad_input_inline(qtbot, profile_manager, client_id, na
 
 def test_creation_stores_the_client_with_its_appearance(qtbot, profile_manager, groups, monkeypatch):
     dialog = _creation(qtbot, profile_manager, groups)
-    monkeypatch.setattr(module.QColorDialog, "getColor", staticmethod(lambda *a, **k: QColor("#123456")))
-    dialog._choose_color()
+    monkeypatch.setattr(swatches.QColorDialog, "getColor", staticmethod(lambda *a, **k: QColor("#123456")))
+    dialog.swatches.other_button.click()
     dialog.client_id_input.setText(" acme ")
     dialog.client_name_input.setText("Acme Ltd")
     dialog.group_combo.setCurrentIndex(1)
@@ -120,8 +121,8 @@ def test_creation_stores_the_client_with_its_appearance(qtbot, profile_manager, 
 def test_a_cancelled_colour_prompt_keeps_the_colour(qtbot, profile_manager, monkeypatch):
     dialog = _creation(qtbot, profile_manager)
     before = dialog.current_color
-    monkeypatch.setattr(module.QColorDialog, "getColor", staticmethod(lambda *a, **k: QColor()))
-    dialog._choose_color()
+    monkeypatch.setattr(swatches.QColorDialog, "getColor", staticmethod(lambda *a, **k: QColor()))
+    dialog.swatches.other_button.click()
     assert dialog.current_color == before
 
 
@@ -154,3 +155,31 @@ def test_typing_clears_an_inline_message(qtbot, profile_manager):
     assert dialog.client_id_error.text() == "Enter a client ID."
     dialog.client_id_input.setText("A")
     assert dialog.client_id_error.text() == ""
+
+
+@pytest.mark.parametrize(
+    ("name", "suggested"),
+    [("Nordic Tea", "NORDIC"), ("Src Tea", "SRC_TEA"), ("Чай", ""), ("", "")],
+)
+def test_the_id_is_suggested_from_the_name(qtbot, profile_manager, name, suggested):
+    dialog = _creation(qtbot, profile_manager)
+    dialog.client_name_input.setText(name)
+    assert dialog.client_id_input.text() == suggested
+
+
+def test_a_typed_id_is_not_replaced_by_the_name(qtbot, profile_manager):
+    dialog = _creation(qtbot, profile_manager)
+    dialog.client_name_input.setText("Nor")
+    dialog.client_id_input.setText("NT")
+    dialog.client_name_input.setText("Nordic Tea")
+    assert dialog.client_id_input.text() == "NT"
+    dialog.client_id_input.setText("")
+    dialog.client_name_input.setText("Nordic Teas")
+    assert dialog.client_id_input.text() == "NORDIC"
+
+
+def test_a_swatch_picks_the_colour(qtbot, profile_manager):
+    dialog = _creation(qtbot, profile_manager)
+    dialog.swatches.swatches[0].click()
+    assert dialog.current_color == swatches.CLIENT_SWATCHES[0]
+    assert [s.isChecked() for s in dialog.swatches.swatches].count(True) == 1

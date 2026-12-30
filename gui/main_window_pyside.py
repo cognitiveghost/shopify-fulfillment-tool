@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from gui.actions_handler import ActionsHandler
-from gui.client_settings_dialog import ArchivedClientsDialog
 from gui.components import ConfirmDialog, ErrorBanner, show_error, toast
 from gui.components.commandbar import BarState
 from gui.downloaded_exports import DownloadedExports
@@ -28,6 +27,7 @@ from gui.file_handler import FileHandler
 from gui.log_buffer import ACTIVITY, EXECUTION
 from gui.log_entry import LogEntry
 from gui.log_handler import QtLogHandler
+from gui.manage_clients_dialog import ManageClientsDialog
 from gui.order_desk import OrderDesk
 from gui.order_finder import FindOrderDialog, OrderFinder
 from gui.results_bridge import normalize_column_settings, normalize_views
@@ -481,10 +481,7 @@ class MainWindow(QMainWindow):
         self.command_bar.createClientRequested.connect(
             lambda: self.client_directory.open_create_client_dialog(self)
         )
-        self.command_bar.manageGroupsRequested.connect(
-            lambda: self.client_directory.open_groups_dialog(self)
-        )
-        self.command_bar.archivedClientsRequested.connect(self.open_archived_clients)
+        self.command_bar.manageClientsRequested.connect(self.open_manage_clients)
         # The sidebar's refresh button is now a dropdown row: on the shared
         # file server a client added from another PC has no other way in
         # short of restarting the app.
@@ -941,22 +938,28 @@ class MainWindow(QMainWindow):
             logger.error(headline, exc_info=value)
             show_error(self, shown, _("Details are in Logs."))
 
-    def open_archived_clients(self) -> None:
+    def open_manage_clients(self) -> None:
+        """The archived list is read off the GUI thread before the window opens."""
         worker = Worker(self.profile_manager.list_archived_clients)
-        worker.signals.result.connect(self._show_archived_clients)
+        worker.signals.result.connect(self._show_manage_clients)
         worker.signals.error.connect(self._on_archived_list_error)
         self._start_tracked(worker)
 
-    def _show_archived_clients(self, clients) -> None:
-        self._archived_dialog = ArchivedClientsDialog(
-            clients, restore=self._restore_client_from_dialog, parent=self
+    def _show_manage_clients(self, archived) -> None:
+        self._manage_dialog = ManageClientsDialog(
+            self.groups_manager,
+            self.profile_manager,
+            archived,
+            restore=self._restore_client_from_dialog,
+            parent=self,
         )
-        self._archived_dialog.exec()
+        self._manage_dialog.exec()
+        self.client_directory.refresh()
 
     def _on_archived_list_error(self, error) -> None:
         _exctype, value, _tb = error
         logger.error("Archived clients couldn't be listed", exc_info=value)
-        show_error(self, _("Archived clients couldn't be listed"), _("Details are in Logs."))
+        self._show_manage_clients(None)
 
     def _restore_client_from_dialog(self, client_id: str) -> None:
         worker = Worker(self.profile_manager.restore_client, client_id)
@@ -969,7 +972,7 @@ class MainWindow(QMainWindow):
         self._start_tracked(worker)
 
     def _on_client_restored(self, client_id: str) -> None:
-        self._archived_dialog.remove_row(client_id)
+        self._manage_dialog.remove_archived(client_id)
         toast(self, _("CLIENT_{client_id} restored.", client_id=client_id))
         self.client_directory.refresh()
 

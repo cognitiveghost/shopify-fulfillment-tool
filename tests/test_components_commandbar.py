@@ -79,8 +79,7 @@ def test_the_dropdown_is_pinned_then_groups_then_the_rest(qapp):
         (ROW_SECTION, ""),
         (ROW_ACTION, "Refresh clients"),
         (ROW_ACTION, "New client…"),
-        (ROW_ACTION, "Manage groups…"),
-        (ROW_ACTION, "Archived clients…"),
+        (ROW_ACTION, "Manage clients…"),
     ]
 
 
@@ -101,7 +100,7 @@ def test_no_clients_means_no_separator_above_the_actions(qapp):
     bar.set_clients_from({"groups": [], "special_groups": {}, "all_clients": []})
     rows = _rows(bar)
 
-    assert [kind for kind, _p, _t in rows] == [ROW_ACTION] * 4
+    assert [kind for kind, _p, _t in rows] == [ROW_ACTION] * 3
 
 
 def test_the_popup_scrollbar_is_themed_not_native(qapp):
@@ -162,13 +161,13 @@ def test_choosing_an_action_row_does_not_change_the_client(qapp):
     chosen = []
     bar.clientChanged.connect(chosen.append)
     opened = []
-    bar.manageGroupsRequested.connect(lambda: opened.append(True))
+    bar.manageClientsRequested.connect(lambda: opened.append(True))
 
     rows = _rows(bar)
     action_row = next(
         i
         for i, (k, _p, t) in enumerate(rows)
-        if k == ROW_ACTION and t == "Manage groups…"
+        if k == ROW_ACTION and t == "Manage clients…"
     )
     bar.client_selector.activated.emit(action_row)
 
@@ -330,12 +329,12 @@ def test_two_clients_with_one_name_still_switch(qapp):
     assert seen == ["A1", "A2"]
 
 
-def test_the_archived_clients_row_asks_for_the_list(qapp):
+def test_the_manage_clients_row_asks_for_the_window(qapp):
     bar = CommandBar()
     bar.set_clients_from(_data(ACME="Acme"))
     asked = []
-    bar.archivedClientsRequested.connect(lambda: asked.append(True))
-    row = next(i for i, (k, _p, t) in enumerate(_rows(bar)) if t == "Archived clients…")
+    bar.manageClientsRequested.connect(lambda: asked.append(True))
+    row = next(i for i, (k, _p, t) in enumerate(_rows(bar)) if t == "Manage clients…")
     bar.client_selector.activated.emit(row)
     assert asked == [True]
 

@@ -67,7 +67,7 @@ Each session, stock file and report belongs to one client.
 2. To find a client, type in **Filter clients**.
 3. Click the client you need.
 
-![The client menu open, listing the clients with Refresh clients, New client…, Manage groups… and Archived clients… below](img/en/client-menu.png)
+![The client menu open, listing the clients with Refresh clients, New client… and Manage clients… below](img/en/client-menu.png)
 
 ### 4. Start a session and load the files
 
@@ -274,24 +274,24 @@ When you add a product, the list can offer a SKU marked **Not in the stock file*
 ### Create a client
 
 1. Open the client menu and click **New client…**.
-2. In **Client ID:**, type the client ID. Use letters, numbers and underscores only. In **Client Name:**, type the name.
-3. In **Copy settings from:**, choose **Defaults** or another client.
-4. Choose a **Group** and a **Color:** if you need them. Tick **Pinned:** to pin the client to the top of the sidebar.
-5. Click **OK**. The new client starts with the default Shopify settings. You can change them later on the **Profile** page.
+2. In **Name**, type the client's name. The **ID** is suggested from it. Change it if you need to: letters, numbers and underscores only, and it can't be changed later.
+3. In **Copy settings from**, choose **Defaults** or another client.
+4. Choose a **Group** and a **Colour** if you need them. Tick **Pin to the top of the client list** to list the client first.
+5. Click **Create client**. The new client starts with the default Shopify settings. You can change them later on the **Profile** page.
 
-![The New client window with fields for client ID, name, settings to copy, group, colour and pinned](img/en/client-new.png)
+![The New client window with fields for name, ID, group, settings to copy, colour and pin](img/en/client-new.png)
 
 ### Archive, restore or delete a client
 
 1. To hide a client, open its **Profile** page in **Client settings** and click **Archive client…**. The client is hidden in Fulfilment and in Packing Tool. Its sessions are kept.
-2. To show an archived client again, open the client menu and click **Archived clients…**. Select the client and click **Restore**.
+2. To show an archived client again, open the client menu, click **Manage clients…** and open **Archived**. Click **Restore** beside the client.
 3. **Delete client…** removes the client and its folders for good. A client that has sessions can only be archived.
 
-![The Archived clients window listing HERBAR with its archive date and a Restore button](img/en/client-archived.png)
+![The Manage clients window on Archived, listing HERBAR with its archive date and a Restore button](img/en/client-archived.png)
 
 ### Groups and pins
 
-1. To make, rename or remove a group, open the client menu and click **Manage groups…**. Use **Create Group**, **Edit Group** or **Delete Group**.
+1. To make, rename or remove a group, open the client menu and click **Manage clients…**. Type a name under **Groups** and click **Add**. Use the pencil to rename, the bin to delete, and the coloured dot to change the colour.
 2. To put a client in a group, open its **Profile** page and choose the **Group**.
 3. A pinned client is listed first, under **Pinned**, in the client menu.
 

@@ -47,7 +47,7 @@ from PySide6.QtWidgets import (
 )
 
 from gui.theme_manager import font_css, get_theme_manager, set_button_role
-from shared.components.overflow import OverflowMenu, overflow_button
+from shared.components.overflow import OverflowMenu, overflow_button, round_menu
 from shared.i18n import N_, _
 from shared.icons import icon
 from shared.theme import on_theme_changed
@@ -80,10 +80,9 @@ ROLE_CLIENT_ID = Qt.UserRole + 2
 _DOT_PX = 10  # matches StatusDot's default diameter
 # The action rows' raw values are compared by _on_row_activated; the text shown is _()'d.
 _NEW_CLIENT = N_("New client…")
-_MANAGE_GROUPS = N_("Manage groups…")
-_ARCHIVED = N_("Archived clients…")
+_MANAGE_CLIENTS = N_("Manage clients…")
 _REFRESH = N_("Refresh clients")
-_ACTIONS = (_REFRESH, _NEW_CLIENT, _MANAGE_GROUPS, _ARCHIVED)
+_ACTIONS = (_REFRESH, _NEW_CLIENT, _MANAGE_CLIENTS)
 _PINNED_NAME = N_("Pinned")
 _ALL_CLIENTS_NAME = N_("All Clients")
 
@@ -330,8 +329,7 @@ class CommandBar(QWidget):
     clientChanged = Signal(str)
     clientMenuRequested = Signal(str, QPoint)
     createClientRequested = Signal()
-    manageGroupsRequested = Signal()
-    archivedClientsRequested = Signal()
+    manageClientsRequested = Signal()
     refreshRequested = Signal()
     newSessionRequested = Signal()
     testSessionRequested = Signal()
@@ -404,7 +402,7 @@ class CommandBar(QWidget):
         self.new_menu_button.setText("▾")
         self.new_menu_button.setToolTip(_("Other ways to start"))
         self.new_menu_button.setAccessibleName(_("Other ways to start"))
-        self.new_menu = QMenu(self.new_menu_button)
+        self.new_menu = round_menu(QMenu(self.new_menu_button))
         self.test_action = self.new_menu.addAction(_("Test session"))
         self.test_action.triggered.connect(self.testSessionRequested.emit)
         self.new_menu_button.setMenu(self.new_menu)
@@ -417,7 +415,7 @@ class CommandBar(QWidget):
         self.session_button.setPopupMode(QToolButton.InstantPopup)
         self.session_button.setToolButtonStyle(Qt.ToolButtonTextOnly)
         self.session_button.setText(_("Open recent"))
-        self.session_menu = QMenu(self.session_button)
+        self.session_menu = round_menu(QMenu(self.session_button))
         self.session_button.setMenu(self.session_menu)
         layout.addWidget(self.session_button)
 
@@ -710,10 +708,8 @@ class CommandBar(QWidget):
             self.set_current_client(self._restore_client)
         if label == _NEW_CLIENT:
             self.createClientRequested.emit()
-        elif label == _MANAGE_GROUPS:
-            self.manageGroupsRequested.emit()
-        elif label == _ARCHIVED:
-            self.archivedClientsRequested.emit()
+        elif label == _MANAGE_CLIENTS:
+            self.manageClientsRequested.emit()
         else:
             self.refreshRequested.emit()
 

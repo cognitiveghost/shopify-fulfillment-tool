@@ -1090,7 +1090,14 @@ def restore_window_geometry(window, settings, key: str = "window_geometry") -> b
 
 # A QPushButton with no `role` property is secondary. Primary is opt-in via
 # set_button_role -- see build_stylesheet's bare QPushButton rule.
-BUTTON_ROLES = ("primary", "secondary", "ghost", "danger")
+BUTTON_ROLES = ("primary", "secondary", "ghost", "danger", "critical")
+
+
+# The ten ready colours for a client or a group (New client, Manage clients).
+CLIENT_SWATCHES = (
+    "#c62828", "#e67e22", "#c9a400", "#4caf50", "#009688",
+    "#2196f3", "#5c6bc0", "#a64dff", "#d81b60", "#8d6e63",
+)
 
 
 def set_button_role(button, role: str) -> None:
@@ -1185,6 +1192,12 @@ def theme_css_vars(theme: ThemeTokens) -> str:
     return f":root {{\n{body}\n}}\n"
 
 
+def _tint(color: str, alpha: float) -> str:
+    """`color` at `alpha`, so a hover shows on any surface in both themes."""
+    c = QColor(color)
+    return f"rgba({c.red()}, {c.green()}, {c.blue()}, {round(alpha * 255)})"
+
+
 def build_stylesheet(theme: ThemeTokens) -> str:
     """Build the global Qt stylesheet (QSS) for one theme.
 
@@ -1266,6 +1279,15 @@ def build_stylesheet(theme: ThemeTokens) -> str:
         }}
         QPushButton[role="danger"]:hover {{ background-color: {theme.status_danger_bg}; }}
         QPushButton[role="danger"]:pressed {{ background-color: {theme.status_danger_bg}; }}
+
+        /* critical is the one red fill: the button that deletes, in a confirm. */
+        QPushButton[role="critical"] {{
+            background-color: {theme.critical_fill};
+            color: {theme.on_critical};
+            border: 1px solid {theme.critical_fill};
+            font-weight: bold;
+        }}
+        QPushButton[role="critical"]:focus {{ border: 2px solid {theme.border_strong}; }}
 
         /* Focus keeps the box: each ring takes 1px from the padding that the
            2px border adds, so a focused button is the same size as an unfocused one. */
@@ -1516,12 +1538,34 @@ def build_stylesheet(theme: ThemeTokens) -> str:
 
         QMenuBar {{ background-color: {theme.surface}; color: {theme.text}; }}
         QMenuBar::item:selected {{ background-color: {theme.hover}; }}
+        /* One look for every menu. Only a menu passed to round_menu() can
+           have round corners: without a translucent window they show square. */
         QMenu {{
-            background-color: {theme.surface_raised};
+            background-color: {theme.surface_overlay};
             color: {theme.text};
-            border: 1px solid {theme.border};
+            border: 1px solid {theme.border_subtle};
+            padding: 6px;
+            {font_css("body")}
         }}
-        QMenu::item:selected {{ background-color: {theme.accent_fill}; color: {theme.on_accent}; }}
+        QMenu[rounded="true"] {{ border-radius: 12px; }}
+        QMenu::item {{
+            background-color: transparent;
+            border-radius: 6px;
+            padding: 0 24px 0 10px;
+            height: 32px;
+        }}
+        QMenu::item:selected {{ background-color: {_tint(theme.text, 0.09)}; color: {theme.text}; }}
+        QMenu::item:disabled {{ background-color: transparent; color: {theme.text_disabled}; }}
+        /* A disabled row of the overflow menu is a section heading. */
+        OverflowMenu::item:disabled {{ {font_css("caption")} font-weight: bold; color: {theme.text_secondary}; }}
+        QMenu::indicator {{ width: 16px; height: 16px; left: 6px; }}
+        QMenu::separator {{ height: 1px; background-color: {theme.border_subtle}; margin: 6px 0; }}
+
+        /* The small windows (shared/components/dialog.py). */
+        DialogFrame QPushButton {{ border-radius: 8px; padding: 7px 14px; }}
+        DialogFrame QPushButton:focus {{ padding: 6px 13px; }}
+        DialogFrame QPushButton[role="ghost"]:focus {{ padding: 5px 12px; }}
+        DialogFrame QLineEdit, DialogFrame QComboBox {{ border-radius: 8px; min-height: 22px; }}
 
         QToolBar {{
             background-color: {theme.surface_raised};

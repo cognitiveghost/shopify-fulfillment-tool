@@ -904,7 +904,7 @@ class SettingsWindow(QDialog):
                 title=_("Archive {label}?", label=label),
                 body=_(
                     "It disappears from the client list in Fulfilment and Packing on every PC. "
-                    "Sessions are kept. Restore it from Archived clients. {lost}",
+                    "Sessions are kept. Restore it from Manage clients. {lost}",
                     lost=lost,
                 ).rstrip(),
                 verb=_("Archive"),
@@ -913,6 +913,7 @@ class SettingsWindow(QDialog):
             ok = ConfirmDialog.ask(
                 self,
                 title=_("Delete {label} for good?", label=label),
+                destructive=True,
                 body=_(
                     "Its settings and empty session folder are removed. This can't be undone. {lost}",
                     lost=lost,

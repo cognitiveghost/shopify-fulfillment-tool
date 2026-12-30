@@ -25,6 +25,7 @@ from gui.shortcuts_dialog import ShortcutsDialog
 from gui.trial_banner import TrialBanner
 from gui.worker import Worker
 from shared.components.language_segment import switch_language
+from shared.components.overflow import round_menu
 from shared.guide.help import open_guide
 from shared.i18n import N_, _
 from shared.icons import icon
@@ -324,7 +325,7 @@ class UIManager:
         self._refresh_nav()
 
         # The selector is not just empty while disconnected, it is disabled:
-        # its "New client..." and "Manage groups..." rows are appended by the
+        # its "New client..." and "Manage clients..." rows are appended by the
         # component itself and would still write to the unreachable share.
         self.mw.command_bar.client_selector.setEnabled(connected)
         self.mw.command_bar.set_connected(connected)
@@ -1088,7 +1089,7 @@ class UIManager:
         from PySide6.QtGui import QAction
         from PySide6.QtWidgets import QMenu
 
-        menu = QMenu(parent)
+        menu = round_menu(QMenu(parent))
         # Off by default in Qt, which would silently swallow every setToolTip
         # below -- including the undo tooltip actions_handler recomputes.
         menu.setToolTipsVisible(True)

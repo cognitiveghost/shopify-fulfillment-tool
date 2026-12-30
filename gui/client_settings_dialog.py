@@ -1,30 +1,23 @@
-"""Client creation, and the list of archived clients. Editing a client's profile
-is the Client settings window's Profile page (gui/settings/window.py)."""
+"""Client creation. Editing a client's profile is the Client settings window's
+Profile page (gui/settings/window.py)."""
 
 import logging
-from collections.abc import Callable
+import re
 
-from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
-    QAbstractItemView,
     QCheckBox,
-    QColorDialog,
     QComboBox,
-    QDialog,
     QDialogButtonBox,
-    QFormLayout,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QPushButton,
-    QTableWidget,
-    QTableWidgetItem,
-    QVBoxLayout,
 )
 
-from gui.components import InlineMessage, show_error, toast
-from gui.theme_manager import apply_dialog_button_roles, font_css, get_theme_manager
+from gui.components import DialogFrame, InlineMessage, field, show_error, toast
+from gui.components.swatches import ColorSwatches
+from gui.theme_manager import apply_dialog_button_roles
 from shared.i18n import _
+from shared.theme import CLIENT_SWATCHES
 from shopify_tool.groups_manager import GroupsManager
 from shopify_tool.profile_manager import (
     ProfileManager,
@@ -34,8 +27,10 @@ from shopify_tool.profile_manager import (
 
 logger = logging.getLogger(__name__)
 
+_DEFAULT_COLOR = CLIENT_SWATCHES[3]  # green
 
-class ClientCreationDialog(QDialog):
+
+class ClientCreationDialog(DialogFrame):
     """Dialog for creating a new client profile."""
 
     def __init__(
@@ -46,44 +41,37 @@ class ClientCreationDialog(QDialog):
         clients: list[tuple[str, str]] | None = None,
         archived_ids: list[str] | None = None,
     ):
-        super().__init__(parent)
+        super().__init__(parent, title=_("New client"), width=500)
         self.profile_manager = profile_manager
         self.groups_manager = groups_manager
         self._live = {cid.upper() for cid, _name in clients or []}
         self._archived = {cid.upper() for cid in archived_ids or []}
-        self.setWindowTitle(_("Create New Client"))
-        self.setModal(True)
-        self.setMinimumWidth(400)
-
-        # Create layout
-        layout = QVBoxLayout(self)
-
-        # Form layout for inputs
-        form_layout = QFormLayout()
+        self.client_name_input = QLineEdit()
+        self.client_name_input.setPlaceholderText(_("e.g., M Cosmetics"))
+        self.body.addLayout(field(_("Name"), self.client_name_input))
+        self.client_name_error = InlineMessage(self)
+        self.body.addWidget(self.client_name_error)
 
         self.client_id_input = QLineEdit()
         self.client_id_input.setPlaceholderText(_("e.g., M, A, B"))
-        self.client_id_input.setToolTip(
-            _(
-                "Client ID (letters, numbers, underscore only)\n"
-                "Max 20 characters\n"
-                "Don't include 'CLIENT_' prefix"
-            )
-        )
-        form_layout.addRow(_("Client ID:"), self.client_id_input)
-
+        self.body.addLayout(field(
+            _("ID"),
+            self.client_id_input,
+            _("Names the folder on the server. Letters, numbers and _, up to 20. "
+              "It can't be changed later."),
+        ))
         self.client_id_error = InlineMessage(self)
-        form_layout.addRow("", self.client_id_error)
+        self.body.addWidget(self.client_id_error)
+        # The ID follows the name until it is typed by hand.
+        self._suggested = ""
         self.client_id_input.textChanged.connect(self._check_id)
+        self.client_name_input.textChanged.connect(self._on_name)
 
-        self.client_name_input = QLineEdit()
-        self.client_name_input.setPlaceholderText(_("e.g., M Cosmetics"))
-        self.client_name_input.setToolTip(_("Full name of the client"))
-        form_layout.addRow(_("Client Name:"), self.client_name_input)
-
-        self.client_name_error = InlineMessage(self)
-        form_layout.addRow("", self.client_name_error)
-        self.client_name_input.textChanged.connect(self.client_name_error.clear)
+        row = QHBoxLayout()
+        row.setSpacing(12)
+        self.group_combo = QComboBox()
+        self.group_combo.addItem(_("(No group)"), None)
+        row.addLayout(field(_("Group"), self.group_combo), 1)
 
         # Copy settings from: Defaults, then every live client
         self.copy_combo = QComboBox()
@@ -91,63 +79,43 @@ class ClientCreationDialog(QDialog):
         for cid, name in clients or []:
             label = f"{name}  ({cid})" if name and name != cid else cid
             self.copy_combo.addItem(label, cid)
-        self.copy_combo.setToolTip(_("Start from another client's settings"))
-        form_layout.addRow(_("Copy settings from:"), self.copy_combo)
+        self.copy_combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.copy_combo.setMinimumContentsLength(14)
+        row.addLayout(field(_("Copy settings from"), self.copy_combo), 1)
+        self.body.addLayout(row)
 
-        # Group dropdown
-        self.group_combo = QComboBox()
-        self.group_combo.addItem(_("(No group)"), None)
-        self.group_combo.setToolTip(_("Assign client to a group"))
-        form_layout.addRow(_("Group:"), self.group_combo)
+        self.swatches = ColorSwatches(_DEFAULT_COLOR)
+        self.body.addLayout(field(_("Colour"), self.swatches))
 
-        # Color picker
-        color_layout = QHBoxLayout()
-        self.color_display = QLabel()
-        self.color_display.setFixedSize(40, 30)
-        theme = get_theme_manager().get_current_theme()
-        self.color_display.setStyleSheet(
-            f"border: 1px solid {theme.border}; background-color: {theme.status_success};"
-        )
-        color_layout.addWidget(self.color_display)
-
-        self.color_button = QPushButton(_("Choose Color"))
-        self.color_button.clicked.connect(self._choose_color)
-        color_layout.addWidget(self.color_button)
-        color_layout.addStretch()
-
-        self.current_color = theme.status_success  # Default
-        form_layout.addRow(_("Color:"), color_layout)
-
-        # Pin checkbox
-        self.pin_checkbox = QCheckBox(_("Pin to top of sidebar"))
-        form_layout.addRow(_("Pinned:"), self.pin_checkbox)
-
-        layout.addLayout(form_layout)
+        self.pin_checkbox = QCheckBox(_("Pin to the top of the client list"))
+        self.body.addWidget(self.pin_checkbox)
 
         # Load groups (will disable combo if manager not provided)
         self._load_groups()
 
-        # Add info label
-        info_label = QLabel(
-            _(
-                "This will create a new client profile with default Shopify configuration.\n"
-                "You can customize it later in Profile Settings."
-            )
-        )
-        info_label.setWordWrap(True)
-        info_label.setStyleSheet(
-            f"color: {theme.text_secondary}; {font_css('body')} padding: 10px;"
-        )
-        layout.addWidget(info_label)
-
-        # Button box
-        button_box = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
-        self.create_button = button_box.button(QDialogButtonBox.Ok)
-        apply_dialog_button_roles(button_box)
-        button_box.accepted.connect(self.validate_and_accept)
-        button_box.rejected.connect(self.reject)
-        layout.addWidget(button_box)
+        self.create_button = QPushButton(_("Create client"))
+        self.buttons.addButton(self.create_button, QDialogButtonBox.AcceptRole)
+        cancel = self.buttons.addButton(QDialogButtonBox.Cancel)
+        cancel.setText(_("Cancel"))
+        apply_dialog_button_roles(self.buttons)
+        self.create_button.setDefault(True)
+        self.buttons.accepted.connect(self.validate_and_accept)
+        self.buttons.rejected.connect(self.reject)
         self._check_id("")  # Create starts disabled
+
+    @property
+    def current_color(self) -> str:
+        return self.swatches.current
+
+    def _on_name(self, name: str) -> None:
+        self.client_name_error.clear()
+        if self.client_id_input.text() not in ("", self._suggested):
+            return
+        words = re.findall(r"[A-Z0-9_]+", name.upper())
+        candidates = [words[0][:20], "_".join(words)[:20]] if words else [""]
+        taken = self._live | self._archived
+        self._suggested = next((c for c in candidates if c not in taken), candidates[0])
+        self.client_id_input.setText(self._suggested)
 
     def _check_id(self, text: str) -> None:
         """Show the first problem with the ID as you type; Create waits for none."""
@@ -161,25 +129,13 @@ class ClientCreationDialog(QDialog):
                 problem = _("CLIENT_{cid} already exists.", cid=cid)
             elif cid in self._archived:
                 problem = _(
-                    "CLIENT_{cid} is archived. Restore it from Archived clients.", cid=cid
+                    "CLIENT_{cid} is archived. Restore it from Manage clients.", cid=cid
                 )
         if problem:
             self.client_id_error.show_message(problem)
         else:
             self.client_id_error.clear()
         self.create_button.setEnabled(bool(cid) and not problem)
-
-    def _choose_color(self):
-        """Open color picker dialog."""
-        theme = get_theme_manager().get_current_theme()
-        current_color = QColor(self.current_color)
-        color = QColorDialog.getColor(current_color, self, _("Choose Client Color"))
-
-        if color.isValid():
-            self.current_color = color.name()
-            self.color_display.setStyleSheet(
-                f"background-color: {self.current_color}; border: 1px solid {theme.border_subtle};"
-            )
 
     def _load_groups(self):
         """Load available groups into dropdown."""
@@ -251,77 +207,3 @@ class ClientCreationDialog(QDialog):
                 _("The client profile wasn't created"),
                 _("Details are in Logs."),
             )
-
-
-class ArchivedClientsDialog(QDialog):
-    """The archived clients, each with a Restore. Spec A6.
-
-    The caller runs the restore and calls remove_row() when it has worked.
-    """
-
-    def __init__(
-        self, clients: list[dict], restore: Callable[[str], None], parent=None
-    ):
-        super().__init__(parent)
-        self._restore = restore
-        self.setWindowTitle(_("Archived clients"))
-        self.setMinimumWidth(480)
-        theme = get_theme_manager().get_current_theme()
-        layout = QVBoxLayout(self)
-
-        self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(
-            [_("Client ID"), _("Name"), _("Archived")]
-        )
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
-        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
-        self.table.verticalHeader().setVisible(False)
-        self.table.horizontalHeader().setStretchLastSection(True)
-        self.table.itemSelectionChanged.connect(self._on_selection_changed)
-        for client in clients:
-            self._append(client)
-        layout.addWidget(self.table)
-
-        self.empty_label = QLabel(_("No archived clients"))
-        self.empty_label.setStyleSheet(f"color: {theme.text_secondary};")
-        layout.addWidget(self.empty_label)
-        self._show_rows(bool(clients))
-
-        button_box = QDialogButtonBox(QDialogButtonBox.Close)
-        self.restore_button = QPushButton(_("Restore"))
-        self.restore_button.clicked.connect(self._on_restore)
-        button_box.addButton(self.restore_button, QDialogButtonBox.ActionRole)
-        button_box.rejected.connect(self.reject)
-        apply_dialog_button_roles(button_box)
-        layout.addWidget(button_box)
-        self._on_selection_changed()
-
-    def _append(self, client: dict) -> None:
-        row = self.table.rowCount()
-        self.table.insertRow(row)
-        archived = (client.get("archived_at") or "")[:10]
-        for column, text in enumerate(
-            (client["client_id"], client.get("client_name", ""), archived)
-        ):
-            self.table.setItem(row, column, QTableWidgetItem(text))
-
-    def _show_rows(self, any_rows: bool) -> None:
-        self.table.setVisible(any_rows)
-        self.empty_label.setVisible(not any_rows)
-
-    def _on_selection_changed(self) -> None:
-        self.restore_button.setEnabled(bool(self.table.selectionModel().selectedRows()))
-
-    def _on_restore(self) -> None:
-        row = self.table.currentRow()
-        if row >= 0:
-            self._restore(self.table.item(row, 0).text())
-
-    def remove_row(self, client_id: str) -> None:
-        """Drop a restored client's row; say so when none are left."""
-        for row in range(self.table.rowCount()):
-            if self.table.item(row, 0).text() == client_id:
-                self.table.removeRow(row)
-                break
-        self._show_rows(self.table.rowCount() > 0)

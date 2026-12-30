@@ -74,7 +74,7 @@ def test_a_filter_matching_nothing_keeps_the_actions_and_enter_does_nothing(qtbo
     popup.filter_edit.setText("qqq")
     rows = _visible(popup)
     assert not any(k == ROW_CLIENT for k, _t in rows)
-    assert sum(k == ROW_ACTION for k, _t in rows) == 4
+    assert sum(k == ROW_ACTION for k, _t in rows) == 3
     qtbot.keyClick(popup.filter_edit, Qt.Key_Return)
     assert seen == []
 

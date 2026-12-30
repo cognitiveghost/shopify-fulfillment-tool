@@ -19,19 +19,9 @@ def main_window(tmp_path, monkeypatch):
     win.close()
 
 
-def _listed_keys():
-    keys = []
-    for combo, _action in SHORTCUTS:
-        if combo == "Ctrl+1 … Ctrl+5":
-            keys += [f"Ctrl+{n}" for n in range(1, 6)]
-        else:
-            keys.append(combo)
-    return keys
-
-
 def test_every_listed_shortcut_is_bound(main_window):
     bound = {s.key().toString() for s in main_window.findChildren(QShortcut)}
-    missing = [k for k in _listed_keys() if k not in bound]
+    missing = [k for k, _action in SHORTCUTS if k not in bound]
     assert missing == []
 
 
@@ -43,7 +33,7 @@ def test_the_dialog_shows_every_row(qapp):
         assert dialog.windowTitle() == "Keyboard shortcuts"
         texts = {label.text() for label in dialog.findChildren(QLabel)}
         for combo, action in SHORTCUTS:
-            assert combo in texts
+            assert set(combo.split("+")) <= texts
             assert action in texts
     finally:
         dialog.deleteLater()

@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from shared import i18n
+from shared.components.overflow import round_menu
 from shared.i18n import N_, _
 from shared.theme import on_theme_changed, theme_css_vars
 
@@ -138,7 +139,7 @@ def _show_edit_menu(view: QWebEngineView, pos: QPoint) -> None:
     editable = request.isContentEditable()
     if not (editable or request.selectedText()):
         return
-    menu = QMenu(view)
+    menu = round_menu(QMenu(view))
     menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     for text, action, flag in _EDIT_ACTIONS:
         if not editable and action != QWebEnginePage.WebAction.Copy:

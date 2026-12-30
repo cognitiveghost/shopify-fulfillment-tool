@@ -41,7 +41,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QDialogButtonBox,
-    QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -63,11 +62,14 @@ from gui.components.error_banner import show_error
 from gui.shop_counts import admin_address
 from gui.theme_manager import set_button_role
 from shared.components.confirm_dialog import ConfirmDialog
+from shared.components.dialog import DialogFrame, field
 from shared.components.overflow import OverflowMenu
 from shared.i18n import _
 from shared.icons import icon
 from shared.theme import (
     apply_dialog_button_roles,
+    current_tokens,
+    font_css,
     on_theme_changed,
     restore_window_geometry,
     save_window_geometry,
@@ -307,15 +309,24 @@ class SitePage(QWebEnginePage):
         return []
 
 
-class AddressDialog(QDialog):
+class AddressDialog(DialogFrame):
     """The addresses of one client. A client with shops set up has no Shopify
     field: the shops' own addresses are used, and the saved one is left alone."""
 
     def __init__(self, parent, client_name: str, links: dict, sites=client_sites.SITES) -> None:
-        super().__init__(parent)
-        self.setWindowTitle(_("Site addresses — {client}", client=client_name))
-        self.setMinimumWidth(560)
-        layout = QVBoxLayout(self)
+        super().__init__(
+            parent,
+            title=_("Site addresses"),
+            heading=_("{client}, site addresses", client=client_name),
+            width=520,
+        )
+        self.fields: dict[str, QLineEdit] = {}
+        self._sites = sites
+        for site, label in sites:
+            edit = QLineEdit(str(links.get(site) or ""), self)
+            edit.setPlaceholderText(client_sites.DEFAULT_URLS.get(site, "https://"))
+            self.fields[site] = edit
+            self.body.addLayout(field(label, edit))
         hint = QLabel(
             _(
                 "Every PC sees these addresses. Don't paste a link that holds "
@@ -324,32 +335,22 @@ class AddressDialog(QDialog):
             self,
         )
         hint.setWordWrap(True)
-        layout.addWidget(hint)
-
-        form = QFormLayout()
-        self.fields: dict[str, QLineEdit] = {}
-        self._sites = sites
-        for site, label in sites:
-            field = QLineEdit(str(links.get(site) or ""), self)
-            field.setPlaceholderText(client_sites.DEFAULT_URLS.get(site, "https://"))
-            self.fields[site] = field
-            form.addRow(label, field)
-        layout.addLayout(form)
+        hint.setStyleSheet(f"{font_css('caption')} color: {current_tokens().text_secondary};")
+        self.body.addWidget(hint)
 
         self.error_label = QLabel(self)
         self.error_label.setWordWrap(True)
+        self.error_label.setStyleSheet(f"color: {current_tokens().status_danger};")
         self.error_label.hide()
-        layout.addWidget(self.error_label)
+        self.body.addWidget(self.error_label)
 
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Save
-            | QDialogButtonBox.StandardButton.Cancel,
-            self,
-        )
-        apply_dialog_button_roles(buttons)
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
+        for button in (QDialogButtonBox.StandardButton.Save, QDialogButtonBox.StandardButton.Cancel):
+            self.buttons.addButton(button)
+        self.buttons.button(QDialogButtonBox.StandardButton.Save).setText(_("Save"))
+        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(_("Cancel"))
+        apply_dialog_button_roles(self.buttons)
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
 
     def links(self) -> dict[str, str]:
         return {

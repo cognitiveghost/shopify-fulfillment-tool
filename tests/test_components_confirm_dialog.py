@@ -104,3 +104,9 @@ def test_qt_own_buttons_follow_the_language(qtbot):
     english = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
     qtbot.addWidget(english)
     assert english.button(QDialogButtonBox.StandardButton.Close).text().replace("&", "") == "Close"
+
+
+def test_only_a_destructive_verb_is_red(qapp):
+    dialog = ConfirmDialog(None, title="t", body="b", verb="Delete group", destructive=True)
+    assert dialog.verb_button.property("role") == "critical"
+    assert dialog.cancel_button.isDefault()

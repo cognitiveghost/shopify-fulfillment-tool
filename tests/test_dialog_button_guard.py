@@ -16,7 +16,7 @@ _FOOTER_WIRE = re.compile(r"clicked\.connect\(\s*self\.(accept|reject)\s*\)")
 
 
 def _dialog_files():
-    return [p for p in sorted(GUI_DIR.rglob("*.py")) if "QDialog)" in p.read_text(encoding="utf-8")]
+    return [p for p in sorted(GUI_DIR.rglob("*.py")) if re.search(r"(QDialog|DialogFrame)\)", p.read_text(encoding="utf-8"))]
 
 
 def test_no_dialog_hand_rolls_its_footer_buttons():
