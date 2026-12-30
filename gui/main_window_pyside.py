@@ -610,13 +610,17 @@ class MainWindow(QMainWindow):
 
         def closed():
             self._find_dialog = None
-            self.command_bar.set_search_open(False)
             # Unless the click that closed it went somewhere else.
             now = QApplication.focusWidget()
-            if now is None or now is search:
+            back = now is None or now is search
+            # Always: a field left as the window's focus widget would take the
+            # next scan with no search open.
+            if self.focusWidget() is search:
                 search.clearFocus()
-                if focused is not None and shiboken6.isValid(focused):
-                    focused.setFocus()
+            if back and focused is not None and shiboken6.isValid(focused):
+                focused.setFocus()
+            # Last: hiding a narrow bar's field moves the focus by itself.
+            self.command_bar.set_search_open(False)
 
         panel.finished.connect(closed)
         panel.open()
@@ -1041,6 +1045,8 @@ class MainWindow(QMainWindow):
 
         self.current_client_id = client_id
         self._loaded_client_id = None
+        # Browse drops the last client's rows now, not when the load ends.
+        self.session_browser.set_client(client_id, auto_refresh=False)
         self._switch_started = (client_id, time.perf_counter())
         self._switch_timings = None
         # The flush happens in the load worker below, not on the GUI thread (spec B2).
@@ -1255,7 +1261,16 @@ class MainWindow(QMainWindow):
             session_path: Path to the selected session
         """
         logger.info(f"Session selected: {session_path}")
+        client = self.current_client_id
+        if client and client != self._loaded_client_id and self._pending_load():
+            # Opened once the client's settings are in, never with the last one's.
+            self._pending_open = (client, session_path, None)
+            return
         self.load_existing_session(session_path)
+
+    def _pending_load(self) -> bool:
+        """A client's settings are still being read."""
+        return bool(self._client_load_workers) and self.command_bar.is_loading()
 
     def save_session_state(self):
         """Save the current analysis state to the session directory.

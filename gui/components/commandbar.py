@@ -370,6 +370,13 @@ class _ClientCombo(QComboBox):
         event.ignore()  # a client switch is never a scroll gesture
 
     def keyPressEvent(self, event) -> None:
+        # "All clients" hides which client is chosen: no key may change it unseen.
+        if self.all_clients:
+            if event.key() in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+                self.showPopup()
+            else:
+                event.ignore()
+            return
         if event.key() in (Qt.Key_Up, Qt.Key_Down) and not self.view().isVisible():
             self._step(-1 if event.key() == Qt.Key_Up else 1)
             return
@@ -1037,6 +1044,9 @@ class CommandBar(QWidget):
         if self._row_kind(index) != ROW_CLIENT:
             return ""
         return self.client_selector.model().item(index).data(Qt.UserRole + 1)
+
+    def is_loading(self) -> bool:
+        return self._client_loading
 
     def set_client_loading(self, loading: bool, name: str = "") -> None:
         """While a client's settings load: no session can be started or opened."""

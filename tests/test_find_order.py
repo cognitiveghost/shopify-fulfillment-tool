@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from gui import order_finder as gui_finder
 from shopify_tool.order_finder import Hit, Session
@@ -244,3 +244,32 @@ def test_typing_in_the_bar_opens_the_search(main_window):
     assert main_window._find_dialog is not None
     assert main_window.command_bar.search.text() == "7"
     main_window.close_find_order()
+
+
+def test_a_closed_search_never_keeps_the_keys(main_window):
+    # Another window takes the focus: the panel closes, and the field must not
+    # stay the window's focus widget, or the next scan goes into it.
+    other = QWidget()
+    other.show()
+    _box(main_window, "1")
+    other.activateWindow()
+    other.setFocus()
+    main_window.close_find_order()
+    assert main_window.focusWidget() is not main_window.command_bar.search
+    other.close()
+
+
+def test_a_scan_into_the_field_keeps_every_digit(main_window):
+    QTest.keyClicks(main_window.command_bar.search, "10421")
+    assert main_window.command_bar.search.text() == "10421"
+    main_window.close_find_order()
+
+
+def test_keys_never_change_the_client_under_all_clients(main_window):
+    bar = main_window.command_bar
+    bar.set_clients(["A", "B"])
+    bar.set_current_client("A")
+    bar.set_screen(all_clients=True, primary=True)
+    QTest.keyClick(bar.client_selector, Qt.Key_Down)
+    assert bar.current_client() == "A"
+    bar.client_selector.hidePopup()

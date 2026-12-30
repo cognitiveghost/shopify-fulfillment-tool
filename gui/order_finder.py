@@ -479,8 +479,8 @@ class FindOrderPanel(QFrame):
         self.catcher.raise_()
         QApplication.instance().focusChanged.connect(self._on_focus)
         self.finder.changed.connect(self.redraw)
-        self.field.setFocus(Qt.ShortcutFocusReason)
-        self.field.selectAll()
+        # Not ShortcutFocusReason: that selects all, and typing is what opens it.
+        self.field.setFocus(Qt.OtherFocusReason)
         self.redraw()
         self.show()
         self.raise_()
