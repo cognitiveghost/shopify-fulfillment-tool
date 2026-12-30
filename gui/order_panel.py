@@ -202,6 +202,10 @@ class OrderPanel(QFrame):
         self._data = data
         tokens = current_tokens()
         self.number_label.setText(str(data["number"]))
+        # An export's order (Compare) has no session: no state, tick or tracking.
+        listed = bool(data.get("listed"))
+        for widget in (self.chip, self.check_button, self.checked_label):
+            widget.setVisible(not listed)
         ready = data.get("ready")
         self.chip.set_status(
             "status_success" if ready else "status_danger",
@@ -270,6 +274,9 @@ class OrderPanel(QFrame):
             layout.addLayout(row)
             layout.addWidget(_rule())
 
+        if data.get("listed"):
+            layout.addStretch(1)
+            return content
         layout.addSpacing(8)
         layout.addWidget(_label(_("Tracking"), name="heading"))
         if not data.get("tracking"):

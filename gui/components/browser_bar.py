@@ -318,6 +318,7 @@ class DownloadStrip(QFrame):
     with them. One file is named in a line; several are a chip each."""
 
     acted = Signal()
+    compared = Signal()
     removed = Signal(str)  # a file's key
     closed = Signal()
 
@@ -336,6 +337,11 @@ class DownloadStrip(QFrame):
         self.reason = QLabel(self)
         self.reason.setObjectName("downloadNote")
         layout.addWidget(self.reason)
+        self.compare_button = QPushButton(_("Compare"), self)
+        self.compare_button.setAutoDefault(False)
+        set_button_role(self.compare_button, "secondary")
+        self.compare_button.clicked.connect(lambda _c=False: self.compared.emit())
+        layout.addWidget(self.compare_button)
         self.button = QPushButton(self)
         self.button.setAutoDefault(False)
         set_button_role(self.button, "primary")
