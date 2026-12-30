@@ -408,6 +408,7 @@ def setup_state(
     strategy: str,
     run: RunFacts,
     now: datetime,
+    newest: dict | None = None,
 ) -> dict:
     """The one map the Setup page draws. Spec section 4.2 and 4.3."""
     if not connected and session is None:
@@ -518,7 +519,7 @@ def setup_state(
         "server_path": server_path,
         "session": session_out,
         "files": {
-            "orders": _card(orders, False),
+            "orders": {**_card(orders, False), "newest": (newest or {}) if orders.path is None else {}},
             "stock": _card(stock, memory_covers),
         },
         "memory": {

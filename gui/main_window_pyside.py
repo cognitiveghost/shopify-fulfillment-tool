@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 import shiboken6
-from PySide6.QtCore import Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -23,6 +23,7 @@ from gui.actions_handler import ActionsHandler
 from gui.client_settings_dialog import ArchivedClientsDialog
 from gui.components import ConfirmDialog, ErrorBanner, show_error, toast
 from gui.components.commandbar import BarState
+from gui.downloaded_exports import DownloadedExports
 from gui.file_handler import FileHandler
 from gui.log_buffer import ACTIVITY, EXECUTION
 from gui.log_entry import LogEntry
@@ -247,6 +248,7 @@ class MainWindow(QMainWindow):
         self.ui_manager = UIManager(self)
         self.file_handler = FileHandler(self)
         self.actions_handler = ActionsHandler(self)
+        self.downloaded_exports = DownloadedExports(self)
 
         # Setup UI and connect signals
         self.ui_manager.create_widgets()
@@ -481,6 +483,8 @@ class MainWindow(QMainWindow):
         setup.warningsAccepted.connect(lambda kind: getattr(self, f"{kind}_slot").acknowledge())
         setup.memoryToggled.connect(self._on_inventory_memory_toggled)
         setup.strategyChosen.connect(self._on_analysis_mode_changed)
+        setup.newestRequested.connect(lambda: self.downloaded_exports.use_newest())
+        self.main_tabs.currentChanged.connect(self._on_setup_shown)
         setup.runRequested.connect(lambda: self.run_analysis_button.click())
         setup.cancelRequested.connect(lambda: self.actions_handler.cancel_analysis())
         setup.newSessionRequested.connect(
@@ -656,6 +660,18 @@ class MainWindow(QMainWindow):
         else:
             logger.error(f"Undo failed: {message}")
             show_error(self, _("Undo didn't complete"), _("Details are in Logs."))
+
+    def _on_setup_shown(self, index: int) -> None:
+        if index == 0:
+            self.downloaded_exports.shown()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() != QEvent.Type.ActivationChange or not self.isActiveWindow():
+            return
+        exports = getattr(self, "downloaded_exports", None)
+        if exports is not None and self.main_tabs.currentIndex() == 0:
+            exports.shown()  # a file may have been saved from another program
 
     def update_session_info_label(self):
         """Update global header session info label."""

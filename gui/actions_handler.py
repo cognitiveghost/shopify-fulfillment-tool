@@ -119,14 +119,15 @@ class ActionsHandler(QObject):
             verb=_("Create session"),
         )
 
-    def create_new_session(self):
+    def create_new_session(self, then=None):
         """Creates a new session for the current client, without blocking the UI.
 
         Job A lists the client's unfinished sessions on a worker. The warning, if any,
         is asked on the UI thread. Job B flushes the pending writes and creates the
         folder, also on a worker. The window switches to the new session only when
         B succeeds and the client is still the same. A second call while a job runs
-        is refused by run_session_job.
+        is refused by run_session_job. `then` runs once the window is on the new
+        session, and never otherwise.
         """
         if not self.mw.current_client_id:
             self.log.warning("create_new_session called with no client selected")
@@ -143,27 +144,27 @@ class ActionsHandler(QObject):
                 for entry in self.mw.session_manager.list_client_sessions(client, status_filter="active")
                 if not is_fully_packed(entry)
             ],
-            lambda active: self._on_active_listed(client, active),
-            lambda error: self._on_active_list_failed(client, error),
+            lambda active: self._on_active_listed(client, active, then),
+            lambda error: self._on_active_list_failed(client, error, then),
         )
 
-    def _on_active_listed(self, client: str, active: list[dict]):
+    def _on_active_listed(self, client: str, active: list[dict], then=None):
         if self.mw.current_client_id != client:
             self.log.info("New session dropped: the client changed while listing sessions")
             return
         if active and not self._confirm_despite_active(client, active):
             return
-        self._start_create(client)
+        self._start_create(client, then)
 
-    def _on_active_list_failed(self, client: str, error):
+    def _on_active_list_failed(self, client: str, error, then=None):
         # The warning must never stop a session being created.
         self.log.error("Could not list active sessions; creating without the warning:\n%s", error[2])
-        self._start_create(client)
+        self._start_create(client, then)
 
-    def _start_create(self, client: str):
+    def _start_create(self, client: str, then=None):
         self.mw.run_session_job(
             lambda: self._write_new_session(client),
-            lambda session_path: self._on_session_created(client, session_path),
+            lambda session_path: self._on_session_created(client, session_path, then),
             self._on_session_create_failed,
         )
 
@@ -174,7 +175,7 @@ class ActionsHandler(QObject):
             self.log.warning(f"Background writes still pending while creating a session: {queue.pending()}")
         return self.mw.session_manager.create_session(client)
 
-    def _on_session_created(self, client: str, session_path: str):
+    def _on_session_created(self, client: str, session_path: str, then=None):
         if self.mw.current_client_id != client:
             # The folder exists; leave the window on the client it has now.
             self.log.info(f"New session created after the client changed; not switching to it: {session_path}")
@@ -211,6 +212,8 @@ class ActionsHandler(QObject):
             self.log.info(f"New session created: {session_path}")
 
             toast(self.mw, _("Session {session_name} created.", session_name=session_name))
+            if then is not None:
+                then()
 
         except Exception:
             self.log.exception("Unexpected error after creating new session")

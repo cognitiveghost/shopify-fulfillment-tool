@@ -482,6 +482,43 @@ class FileHandler:
         ):
             return  # User cancelled
 
+        self._merge_into_slot(
+            file_type, folder_path, valid_files, invalid_files, parts, Path(folder_path).name
+        )
+
+    def load_export_files(self, paths: list[str]) -> None:
+        """Order exports taken from Downloads (gui/downloaded_exports.py).
+
+        One goes the way a picked file does. Several are merged as a folder
+        is, but without the folder's question: they were picked by name.
+        """
+        if len(paths) == 1:
+            self.load_file("orders", paths[0])
+            return
+        if not self.mw.session_path:
+            self.log.warning("load_export_files() called with no session open")
+            return
+        folder = str(Path(paths[0]).parent)
+        try:
+            valid_files, invalid_files, _rows, parts = self.validate_multiple_files(
+                paths, "orders"
+            )
+        except Exception:
+            self.log.exception("Error validating files")
+            valid_files, invalid_files, parts = [], [], []
+        if not valid_files:
+            self._fail(
+                "orders", paths[0], _("The files weren't merged"), _("Details are in Logs.")
+            )
+            return
+        self._merge_into_slot(
+            "orders", folder, valid_files, invalid_files, parts, "Downloads"
+        )
+
+    def _merge_into_slot(
+        self, file_type, folder_path, valid_files, invalid_files, parts, label
+    ) -> None:
+        """Merge the valid files and load the result into the slot."""
         try:
             merged_path, _rows, skipped = self.merge_and_save_files(
                 valid_files, file_type, folder_path
@@ -526,7 +563,7 @@ class FileHandler:
             loaded={
                 "name": _(
                     "{folder}\\  ·  {merged}",
-                    folder=Path(folder_path).name,
+                    folder=label,
                     merged=_n("{n} CSV merged", "{n} CSVs merged", count),
                 ),
                 "parts": [{"name": p["name"], "rows": p["rows"]} for p in parts],
