@@ -1,4 +1,4 @@
-# Temporary: does a sign-in survive the app's own close on Windows? Removed after one run.
+# Temporary: does a sign-in survive an update restart on Windows? Removed after one run.
 name: Sign-in probe
 on:
   push:
@@ -8,7 +8,9 @@ permissions:
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      WEASYPRINT_DLL_DIRECTORIES: C:\msys64\mingw64\bin
     steps:
       - uses: actions/checkout@v7
         with:
@@ -16,15 +18,22 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.14'
-      - run: pip install -r requirements.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: C:\msys64\usr\bin\pacman.exe -S --noconfirm --needed mingw-w64-x86_64-pango
         shell: cmd
       - run: git worktree add ../old origin/main
-      - name: Before the fix
-        run: python probe/e2e.py ../old ../work-old
-        env:
-          WEASYPRINT_DLL_DIRECTORIES: C:\msys64\mingw64\bin
-      - name: With the fix
-        run: python probe/e2e.py . ../work-new
-        env:
-          WEASYPRINT_DLL_DIRECTORIES: C:\msys64\mingw64\bin
+      - name: Build the released app with the probe as entry
+        run: >
+          cp probe/appprobe.py ../old/ && cd ../old &&
+          pyinstaller --name FulfilmentTool --onedir --windowed --noconfirm
+          --add-data "shopify_tool/templates;shopify_tool/templates"
+          --add-data "shared/assets;shared/assets"
+          --add-data "gui/web;gui/web"
+          --add-data "shared/web;shared/web"
+          --add-data "locales;locales"
+          --collect-data blabel
+          --collect-submodules reportlab.graphics.barcode
+          appprobe.py
+        shell: bash
+      - name: Sign in, update, look
+        run: python probe/update.py ../old/dist/FulfilmentTool ../work-update
