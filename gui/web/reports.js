@@ -4,7 +4,28 @@
 
 const els = {};
 const TOAST_MS = 4000;
-const page = { bridge: null, state: {}, menu: "", renders: 0, toastTimer: null, shown: "" };
+// held: the pointer is down, so nothing is redrawn; stale: a state is waiting.
+const page = { bridge: null, state: {}, menu: "", renders: 0, toastTimer: null, shown: "", held: false, stale: false };
+
+// Rebuilt only when it differs: a read pushes a state every half second, and
+// most of what is on the page is the same as in the last one.
+function draw(el, html) {
+  if (el.drawn === html) return;
+  el.innerHTML = html;
+  el.drawn = html;
+}
+
+// A button replaced between press and release never gets its click.
+function hold() {
+  page.held = true;
+}
+
+function release() {
+  if (!page.held) return;
+  page.held = false;
+  // After the click, which follows the release at once.
+  setTimeout(() => { if (page.stale && !page.held) render(); }, 0);
+}
 
 function esc(value) {
   return String(value == null ? "" : value)
@@ -112,6 +133,7 @@ function showMenus() {
 function render() {
   const s = page.state || {};
   if (!s.tabs) return;
+  page.stale = false;
   const active = document.activeElement;
   const focusedRow = active && active.dataset ? active.dataset.row : undefined;
   const focusedSort = active && active.dataset ? active.dataset.sort : undefined;
@@ -119,8 +141,8 @@ function render() {
   els.clientLabel.textContent = s.client_label;
   els.periodLabel.textContent = s.period_label;
   els.periodText.textContent = s.period_text;
-  els.menuClient.innerHTML = options("client", s.clients);
-  els.periods.innerHTML = options("period", s.periods);
+  draw(els.menuClient, options("client", s.clients));
+  draw(els.periods, options("period", s.periods));
   if (page.menu !== "period") {
     els.from.value = s.from;
     els.to.value = s.to;
@@ -128,9 +150,9 @@ function render() {
   els.reading.textContent = s.reading;
   els.offline.hidden = !s.offline;
   els.offline.textContent = s.offline;
-  els.tabs.innerHTML = s.tabs
+  draw(els.tabs, s.tabs
     .map((tab) => `<button class="tab" type="button" role="tab" aria-selected="${Boolean(tab.on)}" data-pick="tab" data-value="${esc(tab.key)}">${esc(tab.label)}</button>`)
-    .join("");
+    .join(""));
 
   els.segments.hidden = !s.segments.length;
   els.segments.innerHTML = s.segments
@@ -138,12 +160,12 @@ function render() {
     .join("");
   els.pickStatus.hidden = !s.statuses.length;
   els.statusLabel.textContent = s.status_label || "";
-  els.menuStatus.innerHTML = options("status", s.statuses);
+  draw(els.menuStatus, options("status", s.statuses));
   els.onlyNever.hidden = !s.only_never;
   els.onlyNever.textContent = s.only_never ? `${s.only_never} ×` : "";
   els.pickCourier.hidden = !s.couriers.length;
   els.courierLabel.textContent = s.courier_label || "";
-  els.menuCourier.innerHTML = options("courier", s.couriers);
+  draw(els.menuCourier, options("courier", s.couriers));
   // Status sits on the left; on To check the courier goes to the far side.
   els.toolsGap.hidden = !s.segments.length;
   renderCompare(s);
@@ -238,6 +260,12 @@ function bind() {
   };
   for (const name of Object.keys(ids)) els[name] = document.getElementById(ids[name]);
   document.addEventListener("click", onClick);
+  document.addEventListener("pointerdown", hold, true);
+  document.addEventListener("pointerup", release, true);
+  document.addEventListener("pointercancel", release, true);
+  // A release that never arrives (a native popup took it) must not freeze the page.
+  document.addEventListener("pointermove", (event) => { if (!event.buttons) release(); }, true);
+  window.addEventListener("blur", release);
   document.addEventListener("keydown", onKey);
 }
 
@@ -249,7 +277,8 @@ document.addEventListener("DOMContentLoaded", () => {
     applyStrings(bridge);
     const applyState = () => {
       page.state = bridge.state || {};
-      render();
+      if (page.held) page.stale = true;
+      else render();
     };
     const applyTheme = () => {
       els.themeVars.textContent = bridge.themeCss;

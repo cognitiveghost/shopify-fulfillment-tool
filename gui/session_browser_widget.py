@@ -18,6 +18,7 @@ from gui.background_worker import BackgroundWorker
 from gui.browse_bridge import mount_browse_page
 from gui.browse_state import browse_state
 from gui.components import show_error
+from gui.parallel import in_order
 from gui.web_page import is_current_page
 from shared.i18n import N_, _
 from shopify_tool.session_lifecycle import (
@@ -52,13 +53,20 @@ def _what(entries: list[dict]) -> str:
     return _("{count} sessions", count=len(entries))
 
 
+# shipments.csv files read at once.
+TRACKING_READS = 4
+
+
 def _read_tracking(sessions, stop=lambda: False) -> None:
     """Give each fully packed session the orders its shipments.csv tracks."""
-    for entry in sessions:
-        if stop():
-            return
-        if entry.get("session_path") and stored_status(entry) == "active" and is_fully_packed(entry):
-            entry["tracked_orders"] = tracked_order_keys(entry["session_path"])
+    packed = [
+        entry for entry in sessions
+        if entry.get("session_path") and stored_status(entry) == "active" and is_fully_packed(entry)
+    ]
+    found = in_order(lambda entry: tracked_order_keys(entry["session_path"]), packed, TRACKING_READS, stop)
+    # Not strict: a stopped read has fewer results than sessions.
+    for entry, tracked in zip(packed, found, strict=False):
+        entry["tracked_orders"] = tracked
 
 
 class SessionLoaderWorker(BackgroundWorker):

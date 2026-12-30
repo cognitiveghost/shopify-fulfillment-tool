@@ -2,7 +2,10 @@
 
 import json
 import pickle
+import threading
+import warnings
 from datetime import date, datetime
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -311,3 +314,35 @@ def test_tracking_that_cannot_be_read_is_a_failed_session(tmp_path, monkeypatch)
 
     monkeypatch.setattr(session_reports, "read_tracked_order_keys", locked)
     assert session_reports.read_details(str(tmp_path)).failed
+
+
+def test_the_stamp_sees_each_file_read_details_reads(tmp_path):
+    _write_session(tmp_path)
+    _summary(tmp_path, "DHL", 2, 2)
+    (tmp_path / "analysis" / "analysis_data.json").write_text("[]", encoding="utf-8")
+    (tmp_path / "shipments.csv").write_text("order_number,tracking\n1,T\n", encoding="utf-8")
+    (tmp_path / "packing" / "stray.txt").write_text("x", encoding="utf-8")
+
+    found = {Path(p).relative_to(tmp_path).as_posix(): size for p, _mtime, size in session_reports.stamp(str(tmp_path))}
+
+    assert sorted(found) == [
+        "analysis/analysis_data.json",
+        "analysis/current_state.pkl",
+        "packing/DHL/session_summary.json",
+        "shipments.csv",
+    ]
+    assert found["shipments.csv"] == (tmp_path / "shipments.csv").stat().st_size
+
+
+def test_reading_in_several_threads_leaves_the_warning_filters_alone(tmp_path):
+    _write_session(tmp_path)
+    before = list(warnings.filters)
+    threads = [
+        threading.Thread(target=lambda: [session_reports.read_details(str(tmp_path)) for _ in range(50)])
+        for _ in range(8)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert warnings.filters == before
