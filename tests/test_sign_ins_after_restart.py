@@ -106,3 +106,12 @@ def test_sign_out_removes_it_for_good(site, start):
     start("sign-out")
     start("/who")
     assert site.sent == [""]
+
+
+def test_the_log_says_what_was_stored_without_any_value(site, start, tmp_path):
+    from gui import site_browser
+
+    start("/sign-in")
+    said = site_browser._stored_sign_ins(tmp_path / "CLIENT_M_0" / "1")
+    assert said == "2 cookies on disk (1 session, 0 expired, 0 WordPress sign-in)"
+    assert site_browser._stored_sign_ins(tmp_path / "nowhere") == "no cookie file"

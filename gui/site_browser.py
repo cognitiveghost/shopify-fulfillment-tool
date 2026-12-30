@@ -10,7 +10,10 @@ rest of the app alone.
 
 import logging
 import shutil
+import sqlite3
 import sys
+import time
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -140,6 +143,31 @@ def _remove_old(folder: Path, current: int) -> None:
             shutil.rmtree(folder / str(number), ignore_errors=True)
 
 
+def _stored_sign_ins(path: Path) -> str:
+    """What a profile's cookie file holds, for the log: counts only, never a
+    value or a site. Read before the profile opens the file."""
+    file = path / "Cookies"
+    if not file.is_file():
+        return "no cookie file"
+    # Chromium counts microseconds from 1601.
+    now = int((time.time() + 11_644_473_600) * 1_000_000)
+    try:
+        uri = f"{file.as_uri()}?mode=ro&immutable=1"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            total, session, expired, wordpress = db.execute(
+                "SELECT COUNT(*), TOTAL(is_persistent = 0),"
+                " TOTAL(is_persistent = 1 AND expires_utc < ?),"
+                " TOTAL(name LIKE 'wordpress_logged_in%') FROM cookies",
+                (now,),
+            ).fetchone()
+    except (sqlite3.Error, ValueError) as e:
+        return f"cookie file not readable ({type(e).__name__})"
+    return (
+        f"{total} cookies on disk ({session:.0f} session, {expired:.0f} expired, "
+        f"{wordpress:.0f} WordPress sign-in)"
+    )
+
+
 def profile_for(key: str) -> QWebEngineProfile:
     """The persistent profile called `key`, made on first use.
 
@@ -160,6 +188,14 @@ def profile_for(key: str) -> QWebEngineProfile:
     _remove_old(folder, current)
     path = folder / str(current)
     path.mkdir(exist_ok=True)
+    client = key.rsplit("_", 1)[0]
+    others = sorted(
+        d.name for d in storage_root().glob(f"{client}_*") if d.name != key
+    )
+    logger.info(
+        "Client sites: opening %s, folder %s: %s; other folders for this client: %s",
+        key, current, _stored_sign_ins(path), ", ".join(others) or "none",
+    )
     profile = QWebEngineProfile(f"{key}_{current}", QApplication.instance())
     profile.setPersistentStoragePath(str(path))
     profile.setCachePath(str(path / "cache"))
@@ -193,6 +229,8 @@ def close_profiles() -> None:
     """Destroy every profile, which writes its cookies to disk. Every page
     using one must be gone first."""
     _release_pages(None)
+    if _profiles:
+        logger.info("Client sites: closing %s", ", ".join(sorted(_profiles)))
     while _profiles:
         _key, profile = _profiles.popitem()
         shiboken6.delete(profile)
@@ -655,6 +693,9 @@ class SiteBrowserWindow(QWidget):
             return
         if ok:
             self.status.clear()
+            view = self._views.get(site)
+            if view is not None and shops.is_sign_in_url(view.url().toString()):
+                logger.info("Client sites: %s shows a sign-in page", self._key)
         else:
             self.status.setText(_("The page didn't load. Try Reload."))
 
