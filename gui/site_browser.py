@@ -164,7 +164,8 @@ def profile_for(key: str) -> QWebEngineProfile:
     profile.setPersistentStoragePath(str(path))
     profile.setCachePath(str(path / "cache"))
     # Qt's default drops session cookies on quit, which is how a sign-in without
-    # "Remember me" is kept. Sign out removes the folder, these with it.
+    # "Remember me" is kept. Sign out stops using the folder and deletes it
+    # (_remove_old: best effort, retried when the profile is next opened).
     profile.setPersistentCookiesPolicy(
         QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies
     )
