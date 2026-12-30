@@ -1,0 +1,30 @@
+# Temporary: does a sign-in survive the app's own close on Windows? Removed after one run.
+name: Sign-in probe
+on:
+  push:
+    branches: [cog/project-thread-0io9my]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - run: pip install -r requirements.txt
+      - run: C:\msys64\usr\bin\pacman.exe -S --noconfirm --needed mingw-w64-x86_64-pango
+        shell: cmd
+      - run: git worktree add ../old origin/main
+      - name: Before the fix
+        run: python probe/e2e.py ../old ../work-old
+        env:
+          WEASYPRINT_DLL_DIRECTORIES: C:\msys64\mingw64\bin
+      - name: With the fix
+        run: python probe/e2e.py . ../work-new
+        env:
+          WEASYPRINT_DLL_DIRECTORIES: C:\msys64\mingw64\bin
