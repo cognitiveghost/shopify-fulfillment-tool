@@ -1,6 +1,6 @@
 """The Today screen: every client's open sessions and the next step for each.
 
-A widget that hosts one web view. It reads the clients one at a time off the
+A widget that hosts one web view. It reads a few clients at once off the
 GUI thread. Its one write is a row's Close button (and that Undo); Browse stays
 the one place that syncs statuses.
 
