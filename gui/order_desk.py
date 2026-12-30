@@ -516,8 +516,8 @@ class OrderDesk(QObject):
     def window_closed(self) -> None:
         """The panel goes with the window that held it."""
         self.panel = None
-        self._drop_compare()
         self._listed = []
+        self._drop_compare()
 
     def hide_panel(self) -> None:
         if self.panel is not None:

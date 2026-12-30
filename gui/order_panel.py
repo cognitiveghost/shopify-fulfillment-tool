@@ -294,12 +294,12 @@ class OrderPanel(QFrame):
             layout.addLayout(row)
             layout.addWidget(_rule())
 
-        if data.get("listed"):
-            layout.addStretch(1)
-            return content
         if data.get("compare") is not None:
             self._add_compare(layout, compared)
 
+        if data.get("listed"):
+            layout.addStretch(1)
+            return content
         layout.addSpacing(8)
         layout.addWidget(_label(_("Tracking"), name="heading"))
         if not data.get("tracking"):
