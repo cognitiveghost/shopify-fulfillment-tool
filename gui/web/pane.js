@@ -185,12 +185,16 @@ function paneVerdict(o) {
 // What the export says already went: the lines left out of this order, and a
 // line only some of whose units were sent.
 function paneShipped(o) {
-  if (o.Part_Shipped !== true) return null;
+  if (o.Part_Shipped !== true && o.Already_Shipped !== true) return null;
   const box = el("div", "verdict");
   box.id = "pane-shipped";
   box.dataset.role = "warning";
-  box.append(el("div", "verdict-title", t("Partly shipped")));
+  box.append(el("div", "verdict-title", shippedMark(o)));
   const lines = o.lines || [];
+  const gone = lines.filter((l) => l.Already_Shipped === true).map((l) => str(l.SKU) || str(l.Product_Name));
+  if (gone.length) {
+    box.append(el("p", "verdict-text", t("Already shipped, do not pack again: {items}", { items: gone.join(", ") })));
+  }
   const left = lines.map((l) => str(l.Shipped_Before)).find(Boolean);
   if (left) box.append(el("p", "verdict-text", t("Already shipped, left out: {items}", { items: left })));
   const partial = lines.filter((l) => l.Part_Shipped === true).map((l) => str(l.SKU) || str(l.Product_Name));

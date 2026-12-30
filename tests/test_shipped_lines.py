@@ -230,3 +230,63 @@ def test_the_panel_beside_the_shop_says_what_already_went():
     note = desk._note_for(order_payload(result.final_df)[0])
     assert "TEE ×1" in note
     assert "Some units already sent: CAP" in note
+
+
+# --- counting shipped lines (the Setup switch) --------------------------------
+
+
+def test_counted_lines_run_like_any_other_and_are_marked():
+    result = run(
+        orders(("#1", "TEE", 2, "fulfilled"), ("#1", "CAP", 1, "pending")),
+        _include_shipped=True,
+    )
+    assert lines(result) == [("#1", "CAP", 1), ("#1", "TEE", 2)]
+    assert result.stats["self_check"]["failed"] == []
+    assert result.stats["self_check"]["include_shipped"] is True
+    assert result.stats["self_check"]["shipped"] == {
+        "lines": 1, "partial": [], "counted": True,
+        "orders": [{"order": "#1", "items": ["TEE ×2"], "all": False}],
+    }
+    assert core.counts_shipped(result.final_df)
+    order = order_payload(result.final_df)[0]
+    assert order["Already_Shipped"] is True and order["Part_Shipped"] is False
+    assert "Already_Shipped" in classify_columns(result.final_df)[1]
+    view = checks_view(result.stats["self_check"])
+    assert "counted: 1" in view["title"]
+    assert view["notes"] == ["#1: already shipped, counted (TEE ×2)"]
+
+
+def test_a_file_with_every_line_shipped_runs_when_counted():
+    result = run(orders(("#1", "TEE", 1, "fulfilled")), _include_shipped=True)
+    assert lines(result) == [("#1", "TEE", 1)]
+
+
+def test_a_file_without_shipped_lines_is_unchanged_by_the_switch():
+    frame = orders(("#1", "TEE", 1, "pending"))
+    result = run(frame, _include_shipped=True)
+    assert not core.counts_shipped(result.final_df)
+    assert "shipped" not in result.stats["self_check"]
+    assert result.stats["self_check"]["include_shipped"] is True
+
+
+def test_a_counted_run_leaves_inventory_memory_alone(tmp_path):
+    from unittest.mock import Mock
+
+    orders_file, stock_file = tmp_path / "orders.csv", tmp_path / "stock.csv"
+    orders(("#1", "TEE", 1, "fulfilled")).to_csv(orders_file, index=False)
+    STOCK.to_csv(stock_file, index=False)
+    profiles = Mock()
+    profiles.get_inventory_memory.return_value = {"enabled": True, "skus": {"TEE": 5}}
+    profiles.load_shopify_config.return_value = {"inventory_memory": {"enabled": True}}
+    profiles.load_client_config.return_value = {}
+    profiles.base_path = tmp_path
+    profiles.get_client_directory.return_value = tmp_path
+    ok, path, df, _stats = core.run_full_analysis(
+        str(stock_file), str(orders_file), str(tmp_path / "out"), ",", ",",
+        {"column_mappings": {"orders": MAPPINGS, "stock": {"SKU": "SKU", "Stock": "Stock"}},
+         "_include_shipped": True},
+        client_id="TEST", profile_manager=profiles,
+    )
+    assert ok, path
+    assert core.counts_shipped(df)
+    profiles.save_inventory_memory.assert_not_called()

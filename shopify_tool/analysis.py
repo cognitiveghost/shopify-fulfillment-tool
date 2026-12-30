@@ -9,6 +9,7 @@ import pandas as pd
 from shared.i18n import _
 from shopify_tool.csv_utils import normalize_sku, order_number_sort_key, order_text
 from shopify_tool.shipped_lines import (
+    ALREADY_SHIPPED,
     NO_ORDER_NUMBER,
     PART_SHIPPED,
     SHIPPED_BEFORE,
@@ -347,10 +348,13 @@ def _clean_and_prepare_data(
 
     # Before the renaming: the status is read under Shopify's own header.
     had_lines = len(orders_df) > 0
-    orders_df, _shipped = split_shipped(orders_df, orders_mappings)
+    orders_df, _shipped = split_shipped(
+        orders_df, orders_mappings, include=column_mappings.get("include_shipped", False)
+    )
     if had_lines and orders_df.empty:
         raise ValueError(
-            _("Every line in the orders file is already shipped. There is nothing to analyse.")
+            _("Every line in the orders file is already shipped. To analyse them, turn on "
+              "Count already shipped items on Setup.")
         )
 
     # Apply mappings to orders DataFrame
@@ -438,6 +442,7 @@ def _clean_and_prepare_data(
         "Created_At",
         PART_SHIPPED,
         SHIPPED_BEFORE,
+        ALREADY_SHIPPED,
     ]
 
     # Get enabled additional columns from config
@@ -1202,6 +1207,7 @@ def _merge_results_to_dataframe(
         "Created_At",
         PART_SHIPPED,
         SHIPPED_BEFORE,
+        ALREADY_SHIPPED,
     ]
     if "Total_Price" in final_df.columns:
         # Insert 'Total_Price' into the list at a specific position for consistent column order.

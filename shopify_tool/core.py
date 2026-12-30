@@ -28,7 +28,7 @@ from .packed_orders import load_session_signals, union_history_with_packed
 from .rules import RuleEngine
 from .session_manager import SessionManagerError, session_input_path, store_input
 from .set_decoder import decode_sets_in_orders
-from .shipped_lines import left_out_units, split_shipped
+from .shipped_lines import ALREADY_SHIPPED, left_out_units, split_shipped
 from .stock_ledger import (
     FULFILLABLE,
     NO_SKU_SUFFIX,
@@ -1022,6 +1022,7 @@ def _run_analysis_and_rules(
     column_mappings = dict(column_mappings) if isinstance(column_mappings, dict) else {}
     # Add set_decoders to column_mappings for set expansion
     column_mappings["set_decoders"] = config.get("set_decoders", {})
+    column_mappings["include_shipped"] = bool(config.get("_include_shipped"))
 
     # Additional columns: the mappings' own list, else the pre-Bundle-13
     # client-config key (ADR 0006).
@@ -1328,13 +1329,21 @@ def build_inventory_names(
     return names or None
 
 
+def counts_shipped(df: pd.DataFrame) -> bool:
+    """The frame holds lines that already left the warehouse. Inventory memory
+    must not be drawn down by them a second time."""
+    return ALREADY_SHIPPED in df.columns and bool(df[ALREADY_SHIPPED].eq(True).any())
+
+
 def _write_shipped_sheet(workbook, shipped: dict) -> None:
     """The lines the run left out and the orders it flagged, as their own sheet."""
     sheet = workbook.add_worksheet("Already shipped")
-    rows = [("Order", "Left out, already shipped", "Note")]
+    counted = shipped.get("counted", False)
+    header = "Already shipped, counted" if counted else "Left out, already shipped"
+    rows = [("Order", header, "Note")]
     partial = set(shipped["partial"])
     for entry in shipped["orders"]:
-        note = "Whole order, not in the results" if entry["all"] else ""
+        note = "Whole order, not in the results" if entry["all"] and not counted else ""
         if entry["order"] in partial:
             note = "A line is partly shipped, check how many to send"
         rows.append((entry["order"], ", ".join(entry["items"]), note))
@@ -1597,7 +1606,9 @@ def _save_results_and_reports(
             stats["export_unsaved"] = True
 
     # Persist inventory memory if enabled (or unconditionally update the SKU snapshot)
-    if (
+    if counts_shipped(final_df):
+        logger.info("Inventory memory not updated: this run counts already shipped lines")
+    elif (
         profile_manager
         and client_id
         and "Final_Stock" in final_df.columns
@@ -1713,7 +1724,11 @@ def analyse(orders_df, stock_df, config, *, history_df=None, current_session=Non
     # Into analysis_stats.json with the rest of the run's numbers.
     stats["self_check"] = {"failed": checks, "warnings": warnings}
     mappings = (config.get("column_mappings") or {}).get("orders") or {}
-    _lines, shipped = split_shipped(orders_df, mappings)
+    include = bool(config.get("_include_shipped"))
+    _lines, shipped = split_shipped(orders_df, mappings, include=include)
+    if include:
+        # Kept with the session, so Setup shows the same choice when it reopens.
+        stats["self_check"]["include_shipped"] = True
     if shipped:
         stats["self_check"]["shipped"] = shipped
     return AnalysisResult(
@@ -1836,7 +1851,7 @@ def run_full_analysis(
             session_path,
         )
 
-        if config.get("_memory_baseline_reused"):
+        if config.get("_memory_baseline_reused") and not config.get("_include_shipped"):
             reduced = _draw_shipped_from_baseline(orders_df, config, session_path)
             if reduced is not None:
                 stock_df = reduced

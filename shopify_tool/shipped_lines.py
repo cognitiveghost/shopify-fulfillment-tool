@@ -5,6 +5,9 @@ marked "fulfilled" is left out of the run, so it is not packed again. A line
 marked "partial" stays, because the export does not say how many of its units
 went, and its order is flagged. Every other value, a blank one and a file
 without the column change nothing.
+
+A session can count the shipped lines instead (`include=True`): they then run
+like any other line and are marked.
 """
 
 from __future__ import annotations
@@ -21,6 +24,8 @@ PARTIAL = "partial"
 # Columns this adds to the lines of an order that has something shipped.
 PART_SHIPPED = "Part_Shipped"  # bool: this line is marked partial
 SHIPPED_BEFORE = "Shipped_Before"  # str: the order's lines that were left out
+# Added only when shipped lines are counted: this line is marked fulfilled.
+ALREADY_SHIPPED = "Already_Shipped"  # bool
 
 _LINE_FIELDS = ("SKU", "Quantity", "Product_Name")
 
@@ -83,7 +88,9 @@ def left_out_units(orders_df: pd.DataFrame, orders_mappings: dict) -> pd.DataFra
     )
 
 
-def split_shipped(orders_df: pd.DataFrame, orders_mappings: dict) -> tuple[pd.DataFrame, dict | None]:
+def split_shipped(
+    orders_df: pd.DataFrame, orders_mappings: dict, include: bool = False
+) -> tuple[pd.DataFrame, dict | None]:
     """(the lines still to ship, what was left out or flagged).
 
     The second value is None when nothing is shipped or partly shipped, and the
@@ -91,6 +98,9 @@ def split_shipped(orders_df: pd.DataFrame, orders_mappings: dict) -> tuple[pd.Da
     {"lines": left out line count,
      "orders": [{"order", "items": [label], "all": nothing left of it}],
      "partial": [order numbers with a partial line]}
+
+    With `include` no line is left out: the shipped ones are marked, and the
+    report has "counted": True.
     """
     status = _statuses(orders_df)
     order_col = _column(orders_df, orders_mappings, "Order_Number")
@@ -132,7 +142,7 @@ def split_shipped(orders_df: pd.DataFrame, orders_mappings: dict) -> tuple[pd.Da
             continue
         items = [_label(df.loc[i], sku_col, name_col, qty_col) for i in gone]
         report.append({"order": key or NO_ORDER_NUMBER, "items": items, "all": not kept})
-        if not kept:
+        if include or not kept:
             continue
         before.loc[kept] = ", ".join(items)
         # Shopify writes an order's own fields on its first line only.
@@ -154,4 +164,7 @@ def split_shipped(orders_df: pd.DataFrame, orders_mappings: dict) -> tuple[pd.Da
     df[PART_SHIPPED] = part
     df[SHIPPED_BEFORE] = before
     found = {"lines": int(shipped.sum()), "orders": report, "partial": flagged}
+    if include:
+        df[ALREADY_SHIPPED] = shipped
+        return df, {**found, "counted": True}
     return df[~shipped].reset_index(drop=True), found

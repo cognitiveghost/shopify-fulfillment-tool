@@ -302,7 +302,7 @@ class ActionsHandler(QObject):
             None,  # output_dir_path (not used in session mode)
             stock_delimiter,
             orders_delimiter,
-            self.mw.active_profile_config,
+            {**self.mw.active_profile_config, "_include_shipped": getattr(self.mw, "include_shipped", False)},
             client_id=self.mw.current_client_id,
             session_manager=self.mw.session_manager,
             profile_manager=self.mw.profile_manager,

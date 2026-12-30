@@ -355,6 +355,17 @@ def _card(slot: FileSlot, covered: bool) -> dict:
     }
 
 
+def _shipped_switch(on: bool) -> dict:
+    if on:
+        text = _(
+            "Items the orders file marks fulfilled are analysed like the rest and "
+            "marked. Inventory memory is not changed."
+        )
+    else:
+        text = _("Items the orders file marks fulfilled are left out, so they are not packed again.")
+    return {"on": on, "text": text}
+
+
 def setup_test_state(
     *,
     client: str,
@@ -367,6 +378,7 @@ def setup_test_state(
     error: str,
     can_run: bool,
     now: datetime,
+    include_shipped: bool = True,
 ) -> dict:
     """The Setup page in a test session: two files and the stock table."""
     if busy == "loading":
@@ -385,6 +397,7 @@ def setup_test_state(
         reason = trial_state.run_reason(rows, typed, source)
     return {
         "view": "test",
+        "shipped": _shipped_switch(include_shipped),
         "files": {"orders": _card(orders, False), "stock": _card(stock, False)},
         "column": trial_state.column_title(source),
         "rows": trial_state.rows_payload(rows, typed, source),
@@ -408,6 +421,7 @@ def setup_state(
     strategy: str,
     run: RunFacts,
     now: datetime,
+    include_shipped: bool = False,
 ) -> dict:
     """The one map the Setup page draws. Spec section 4.2 and 4.3."""
     if not connected and session is None:
@@ -531,6 +545,7 @@ def setup_state(
             "previous": previous,
         },
         "strategy": strategy,
+        "shipped": _shipped_switch(include_shipped),
         "summary": {
             "headline": headline,
             "ready": ready,

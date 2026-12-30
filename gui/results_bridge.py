@@ -114,7 +114,9 @@ def checks_view(self_check: dict) -> dict:
     extra = {}
     shipped = self_check.get("shipped")
     if shipped:
-        if shipped["lines"]:
+        if shipped["lines"] and shipped.get("counted"):
+            title = _("{checks} · already shipped, counted: {count}", checks=title, count=shipped["lines"])
+        elif shipped["lines"]:
             title = _("{checks} · already shipped, left out: {count}", checks=title, count=shipped["lines"])
         if shipped["partial"]:
             title = _("{checks} · partly shipped orders: {count}", checks=title, count=len(shipped["partial"]))
@@ -136,7 +138,9 @@ def _shipped_notes(shipped: dict) -> list[str]:
     ]
     for entry in shipped["orders"]:
         items = ", ".join(entry["items"])
-        if entry["all"]:
+        if shipped.get("counted"):
+            notes.append(_("{order}: already shipped, counted ({items})", order=entry["order"], items=items))
+        elif entry["all"]:
             notes.append(_("{order}: not in the results, all of it is shipped ({items})",
                            order=entry["order"], items=items))
         else:

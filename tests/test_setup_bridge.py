@@ -82,3 +82,12 @@ def test_a_state_is_announced_when_it_changes_and_only_then():
     bridge.set_state({"view": "setup"})
     assert len(seen) == 2
     assert bridge.state == {"view": "setup"}
+
+
+def test_the_shipped_switch_reports_its_new_value(qtbot):
+    bridge = SetupBridge()
+    seen = []
+    bridge.includeShippedToggled.connect(seen.append)
+    bridge.setIncludeShipped(True)
+    bridge.setIncludeShipped(False)
+    assert seen == [True, False]
