@@ -19,7 +19,7 @@ from PySide6.QtWebEngineCore import (
 )
 
 from gui import site_browser
-from shopify_tool import shops
+from shopify_tool import order_compare, shops
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +66,7 @@ class _Job:
     asked_at: datetime = None
     loaded: bool = False
     status: int = 0  # the HTTP error the server answered with
+    order: tuple | None = None  # (id, number): one order is read, not a count
 
 
 class ShopReader(QObject):
@@ -92,6 +93,12 @@ class ShopReader(QObject):
             self._queue.appendleft(job)
         else:
             self._queue.append(job)
+        QTimer.singleShot(0, self, self._next)
+
+    def read_order(self, profile_key: str, shop: dict, order_id: str, number: str, done) -> None:
+        """One Shopify order's lines, from its admin JSON."""
+        job = _Job(profile_key, shop, None, done, order=(order_id, number))
+        self._queue.append(job)
         QTimer.singleShot(0, self, self._next)
 
     def cancel(self, profile_key: str | None = None) -> None:
@@ -138,7 +145,9 @@ class ShopReader(QObject):
             logger.exception("Shop read: no browser profile")
             self._finish(job, shops.Outcome(error=shops.NO_PAGE))
             return
-        if job.shop["type"] == "shopify":
+        if job.order:
+            job.urls = [order_compare.order_json_url(job.shop, job.order[0])]
+        elif job.shop["type"] == "shopify":
             job.asked_at = datetime.now().astimezone()
             job.urls = [shops.count_url(job.shop, job.filters, job.asked_at)]
         else:
@@ -173,6 +182,9 @@ class ShopReader(QObject):
     def _on_loaded(self, job: _Job, ok: bool) -> None:
         if job is not self._job:
             return
+        if job.order and job.status == 404:
+            self._finish(job, shops.Outcome(error=order_compare.NOT_FOUND))
+            return
         if not ok:
             # WooCommerce's older screen: the new one is refused with a 403,
             # which arrives as a failed load. A redirect's abort does too.
@@ -187,6 +199,11 @@ class ShopReader(QObject):
         if job is not self._job or self._page is None:
             return
         url = self._page.url().toString()
+        if job.order:
+            outcome = order_compare.read_order(job.urls[0], url, str(result or ""), *job.order)
+            if outcome is not None:
+                self._finish(job, outcome)
+            return
         if job.shop["type"] == "shopify":
             outcome = shops.read_shopify(job.urls[0], url, str(result or ""))
         else:

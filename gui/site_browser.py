@@ -1,7 +1,7 @@
 """The client's own sites in a window of the app, to compare with an export.
 
-This window only shows: it reads nothing from a page (gui/shop_reader.py does,
-ADR 0026), and no page gets a web channel, so a site cannot reach the app. Each client has its own browser profile, stored on
+This window only shows: it reads nothing from a page it shows (gui/shop_reader.py
+loads its own, ADR 0026), and no page gets a web channel, so a site cannot reach the app. Each client has its own browser profile, stored on
 this PC only; passwords are not stored (QtWebEngine has no password manager).
 
 Imported only when the window is first opened, so a failure here leaves the

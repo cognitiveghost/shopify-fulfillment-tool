@@ -23,6 +23,7 @@ from gui.theme_manager import set_button_role
 from shared.i18n import _, _n
 from shared.icons import icon
 from shared.theme import StatusChip, current_tokens, font_css, on_theme_changed
+from shopify_tool import order_compare, shops
 
 PANEL_PX = 340
 _STEP_PX = 40
@@ -68,6 +69,7 @@ class OrderPanel(QFrame):
     untickRequested = Signal()
     courierRequested = Signal(str)  # a tracking number
     shopRequested = Signal()
+    compareRequested = Signal()
     foldedChanged = Signal(bool)
 
     def __init__(self, parent=None) -> None:
@@ -159,6 +161,19 @@ class OrderPanel(QFrame):
             f"#qty {{ font-family: {tokens.font_family_mono}; {font_css('label')} }}"
             f"QPushButton#link {{ color: {tokens.selection_border}; text-decoration: underline;"
             f" font-family: {tokens.font_family_mono}; border: none; padding: 2px 4px; text-align: left; }}"
+            f"#qtyOff {{ font-family: {tokens.font_family_mono}; {font_css('label')}"
+            f" color: {tokens.status_danger}; }}"
+            + "".join(
+                f"#compare_{kind} {{ background: {background}; border: 1px solid {border};"
+                f" border-radius: 8px; }}"
+                f"#compare_{kind} QLabel {{ background: transparent; border: none; }}"
+                f"#compare_{kind} #compareTitle {{ color: {color}; font-weight: 700; }}"
+                for kind, background, border, color in (
+                    ("same", tokens.status_success_bg, tokens.status_success_dot, tokens.status_success),
+                    ("differs", tokens.status_danger_bg, tokens.status_danger_border, tokens.status_danger),
+                    ("unsure", tokens.status_warning_bg, tokens.status_warning, tokens.status_warning),
+                )
+            )
         )
         if self._data:
             self.show_order(self._data)
@@ -228,6 +243,8 @@ class OrderPanel(QFrame):
         self.check_button.setText(_("Checked. Untick") if checked else _("Checked, next"))
 
     def _content(self, data: dict) -> QWidget:
+        # Only there when this order can be compared, and was.
+        self.compare_button = self.compare_box = None
         content = QWidget()
         layout = QVBoxLayout(content)
         layout.setContentsMargins(14, 10, 14, 10)
@@ -247,9 +264,12 @@ class OrderPanel(QFrame):
         head.addWidget(self.copy_all_button)
         layout.addLayout(head)
 
+        compared = data.get("compare") or {}
+        result = compared.get("result")
+        differing = {row[0] for row in result.rows} if result else set()
         for sku, name, qty in data.get("lines", []):
             row = QHBoxLayout()
-            quantity = _label(f"{qty}×", name="qty")
+            quantity = _label(f"{qty}×", name="qtyOff" if sku in differing else "qty")
             quantity.setMinimumWidth(36)
             quantity.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             row.addWidget(quantity)
@@ -269,6 +289,9 @@ class OrderPanel(QFrame):
             row.addWidget(copy)
             layout.addLayout(row)
             layout.addWidget(_rule())
+
+        if data.get("compare") is not None:
+            self._add_compare(layout, compared)
 
         layout.addSpacing(8)
         layout.addWidget(_label(_("Tracking"), name="heading"))
@@ -292,3 +315,67 @@ class OrderPanel(QFrame):
             layout.addLayout(row)
         layout.addStretch(1)
         return content
+
+    def _add_compare(self, layout: QVBoxLayout, compared: dict) -> None:
+        """The button, and what the last press of it found."""
+        busy = bool(compared.get("busy"))
+        self.compare_button = _button(
+            _("Reading the shop…") if busy else _("Compare with the page"),
+            "secondary",
+            name="compare",
+        )
+        self.compare_button.setEnabled(not busy)
+        self.compare_button.clicked.connect(lambda _checked=False: self.compareRequested.emit())
+        layout.addWidget(self.compare_button, 0, Qt.AlignmentFlag.AlignLeft)
+        result, error = compared.get("result"), compared.get("error")
+        if result is None and not error:
+            return
+        kind, title, texts = _words(result) if result else ("unsure", _error_text(error), [])
+        self.compare_box = QFrame()
+        self.compare_box.setObjectName(f"compare_{kind}")
+        box = QVBoxLayout(self.compare_box)
+        box.setContentsMargins(10, 8, 10, 8)
+        box.setSpacing(2)
+        for text, name in [(title, "compareTitle"), *texts]:
+            label = _label(text, name=name)
+            label.setWordWrap(True)
+            box.addWidget(label)
+        layout.addWidget(self.compare_box)
+
+
+def _words(result) -> tuple[str, str, list]:
+    """(kind, title, [(text, object name)]) of a comparison."""
+    texts = []
+    for sku, shop, ours in result.rows:
+        texts.append((sku, "mono"))
+        if not ours:
+            texts.append((_("Only in the shop: {n}", n=shop), ""))
+        elif not shop:
+            texts.append((_("Only ours: {n}", n=ours), ""))
+        else:
+            texts.append((_("Shop {shop}, ours {ours}", shop=shop, ours=ours), ""))
+    if result.no_sku:
+        texts.append((_("Not compared, no SKU or quantity: {items}", items=", ".join(result.no_sku)), ""))
+    notes = {
+        order_compare.FULFILLED: _("The shop says this order is already fulfilled."),
+        order_compare.PARTLY: _("Partly fulfilled: only what is left is compared."),
+        order_compare.CANCELLED: _("The shop says this order is cancelled."),
+    }
+    texts.extend((notes[note], "") for note in result.notes)
+    if result.state == order_compare.SAME:
+        title = _("Same items")
+    elif result.state == order_compare.DIFFERS:
+        title = _n("{n} difference", "{n} differences", len(result.rows))
+    else:
+        title = _("Can't say they match")
+    return result.state, title, texts
+
+
+def _error_text(error: str) -> str:
+    if error == shops.SIGN_IN:
+        return _("Sign in to the shop in this window, then compare again.")
+    if error == shops.BUSY:
+        return _("This client's sites are open in another Fulfilment window on this PC.")
+    if error == order_compare.NOT_FOUND:
+        return _("The shop didn't find this order.")
+    return _("Couldn't read the page.")

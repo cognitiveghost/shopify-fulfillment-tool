@@ -632,3 +632,37 @@ def test_renaming_a_shop_keeps_a_count_this_version_cannot_read():
 ])
 def test_a_shop_title_says_the_client_unless_its_name_does(client, shop, title):
     assert _title(client, shop) == title
+
+
+ORDER_ANSWER = {"order": {
+    "id": 601, "name": "#1001", "fulfillment_status": None, "cancelled_at": None,
+    "customer": {"first_name": "Made"},
+    "line_items": [{"sku": "A", "title": "Thing", "quantity": 2, "current_quantity": 2,
+                    "fulfillable_quantity": 2}],
+}}
+
+
+@pytest.mark.parametrize(
+    ("body", "lands_on", "error"),
+    [
+        (json.dumps(ORDER_ANSWER), None, None),
+        ("<p>x</p>", "https://accounts.shopify.com/lookup", shops.SIGN_IN),
+        (json.dumps({"order": {"id": 999}}), None, "unreadable"),
+    ],
+)
+def test_one_order_is_read_from_its_json(qtbot, monkeypatch, body, lands_on, error):
+    asked = []
+
+    def load(reader, job):
+        asked.append(job.urls[0])
+        reader._page.setHtml(body, QUrl(lands_on or job.urls[0]))
+
+    monkeypatch.setattr(shop_reader.ShopReader, "_load", load)
+    reader, got = shop_reader.ShopReader(), []
+    reader.read_order("order-read", SHOPIFY, "601", "#1001", got.append)
+    qtbot.waitUntil(lambda: bool(got), timeout=10_000)
+    assert asked == ["https://admin.shopify.com/store/demo/orders/601.json"]
+    assert got[0].error == error
+    if not error:
+        assert got[0].order["lines"] == [{"sku": "A", "name": "Thing", "current": 2, "left": 2}]
+    reader.cancel()
