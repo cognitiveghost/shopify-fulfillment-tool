@@ -151,9 +151,16 @@ const FLAGS = [
   { value: "unknown_sku", label: () => t("Unknown SKU"), test: (o) => o.Unknown_SKU === true },
   { value: "low_stock", label: () => t("Low stock"), test: (o) => o.Low_Stock === true },
   { value: "part_shipped", label: () => t("Partly shipped"), test: (o) => o.Part_Shipped === true },
+  { value: "already_shipped", label: () => t("Already shipped"), test: (o) => o.Already_Shipped === true },
   { value: "lines3", label: () => t("3 or more lines"), test: (o) => (num(o.Items) || 0) >= 3 },
   { value: "unchecked", label: () => t("Not checked"), test: (o) => o._checked !== true },
 ];
+
+// The words of the "!" beside an order's status, "" for no mark.
+function shippedMark(o) {
+  if (o.Already_Shipped === true) return t("Already shipped");
+  return o.Part_Shipped === true ? t("Partly shipped") : "";
+}
 
 // The two status choices, as chips.
 const STATUS_CHIPS = [
@@ -812,7 +819,7 @@ function measureColumns() {
     }
     let width = Math.max(col.width, Math.ceil(widest + CELL_PAD_PX));
     // The partly shipped mark sits beside the status badge.
-    if (col.key === "status" && state.records.some((rec) => rec.o.Part_Shipped === true)) width += PART_MARK_PX;
+    if (col.key === "status" && state.records.some((rec) => shippedMark(rec.o))) width += PART_MARK_PX;
     return col.maxWidth ? Math.min(col.maxWidth, width) : width;
   });
   const tagsAt = cols.findIndex((c) => c.key === "internal_tags");
@@ -957,10 +964,11 @@ function cellElement(col, record, selected) {
     cell.appendChild(box);
   } else if (col.key === "status") {
     cell.appendChild(statusBadge(record.o));
-    if (record.o.Part_Shipped === true) {
+    const why = shippedMark(record.o);
+    if (why) {
       const mark = el("span", "badge warning part-shipped", "!");
-      mark.title = t("Partly shipped");
-      mark.setAttribute("aria-label", t("Partly shipped"));
+      mark.title = why;
+      mark.setAttribute("aria-label", why);
       cell.appendChild(mark);
     }
   } else if (col.key === "compared") {

@@ -30,6 +30,7 @@ class SetupBridge(PageBridge):
     warningsAccepted = Signal(str)
     memoryToggled = Signal(bool)
     strategyChosen = Signal(str)
+    includeShippedToggled = Signal(bool)
     runRequested = Signal()
     cancelRequested = Signal()
     newSessionRequested = Signal()
@@ -88,6 +89,10 @@ class SetupBridge(PageBridge):
     @Slot(bool)
     def setMemory(self, on) -> None:
         self.memoryToggled.emit(bool(on))
+
+    @Slot(bool)
+    def setIncludeShipped(self, on) -> None:
+        self.includeShippedToggled.emit(bool(on))
 
     @Slot(str)
     def setStrategy(self, name) -> None:

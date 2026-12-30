@@ -271,7 +271,14 @@ class OrderDesk(QObject):
             "Some units already sent: {items}. Check how many in the shop before packing.",
             items=", ".join(partial),
         ) if partial else ""
-        return " ".join(n for n in (check, shipped, self._note, stale) if n)
+        gone = [
+            str(line.get("SKU") or line.get("Product_Name") or "")
+            for line in lines if line.get("Already_Shipped") is True
+        ]
+        counted = _(
+            "Already shipped in Shopify, check it was not sent before packing: {items}", items=", ".join(gone)
+        ) if gone else ""
+        return " ".join(n for n in (counted, check, shipped, self._note, stale) if n)
 
     def _redraw(self) -> None:
         self._draw(self._shop_shown, self._several)

@@ -377,3 +377,27 @@ def test_opening_a_found_order_asks_and_ends_the_test(win, qtbot, server, files,
     qtbot.waitUntil(lambda: win._session_job is None and str(win.session_path) == path, timeout=10000)
     assert not win.in_test
     assert asked == ["Close this test?"] * 2
+
+
+def test_a_test_counts_shipped_lines_until_switched_off_and_keeps_typed_numbers(
+    win, qtbot, tmp_path, files
+):
+    orders = tmp_path / "shipped.csv"
+    orders.write_text(
+        "Name,Lineitem sku,Lineitem quantity,Lineitem name,Shipping Method,Shipping Country,"
+        "Lineitem fulfillment status\n"
+        "#1001,A-1,1,Sun cream,DHL,BG,fulfilled\n#1002,B-2,1,Clay mask,DHL,BG,pending\n",
+        encoding="utf-8",
+    )
+    load(win, qtbot, orders, files[1])
+    assert win.include_shipped is True
+    run(win, qtbot)
+    assert set(win.analysis_results_df["Order_Number"]) == {"#1001", "#1002"}
+    win.trial.set_stock("B-2", "7")
+
+    win.setup_bridge.setIncludeShipped(False)
+    qtbot.waitUntil(lambda: win.trial.inputs is not None and not win.trial.busy, timeout=15000)
+
+    assert win.trial.typed == {"B-2": "7"}
+    run(win, qtbot)
+    assert set(win.analysis_results_df["Order_Number"]) == {"#1002"}

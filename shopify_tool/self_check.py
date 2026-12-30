@@ -56,7 +56,9 @@ def _lines_mismatch(orders_df, final_df, config) -> list[str]:
     lines a rule added are not the file's and are left out.
     """
     mappings = (config.get("column_mappings") or {}).get("orders") or {}
-    orders_df, _shipped = split_shipped(orders_df, mappings)
+    orders_df, _shipped = split_shipped(
+        orders_df, mappings, include=config.get("_include_shipped", False)
+    )
     rename = {csv: name for csv, name in mappings.items() if csv in orders_df.columns}
     lines = orders_df.rename(columns=rename)
     if not {"Order_Number", "SKU", "Quantity"} <= set(lines.columns):
