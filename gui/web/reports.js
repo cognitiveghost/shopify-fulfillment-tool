@@ -7,6 +7,26 @@ const TOAST_MS = 4000;
 // held: the pointer is down, so nothing is redrawn; stale: a state is waiting.
 const page = { bridge: null, state: {}, menu: "", renders: 0, toastTimer: null, shown: "", held: false, stale: false };
 
+// Rebuilt only when it differs: a read pushes a state every half second, and
+// most of what is on the page is the same as in the last one.
+function draw(el, html) {
+  if (el.drawn === html) return;
+  el.innerHTML = html;
+  el.drawn = html;
+}
+
+// A button replaced between press and release never gets its click.
+function hold() {
+  page.held = true;
+}
+
+function release() {
+  if (!page.held) return;
+  page.held = false;
+  // After the click, which follows the release at once.
+  setTimeout(() => { if (page.stale && !page.held) render(); }, 0);
+}
+
 function esc(value) {
   return String(value == null ? "" : value)
     .replace(/&/g, "&amp;")
@@ -63,26 +83,6 @@ function chartHtml(chart) {
     )
     .join("");
   return `<section class="chart"><h2>${esc(chart.title)}</h2><p>${esc(chart.note)}</p><div class="bars">${bars}</div></section>`;
-}
-
-// Rebuilt only when it differs: a read pushes a state every half second, and
-// most of what is on the page is the same as in the last one.
-function draw(el, html) {
-  if (el.drawn === html) return;
-  el.innerHTML = html;
-  el.drawn = html;
-}
-
-// A button replaced between press and release never gets its click.
-function hold() {
-  page.held = true;
-}
-
-function release() {
-  if (!page.held) return;
-  page.held = false;
-  // After the click, which follows the release at once.
-  setTimeout(() => { if (page.stale && !page.held) render(); }, 0);
 }
 
 function showMenus() {
