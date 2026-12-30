@@ -23,6 +23,7 @@ class ReportsBridge(PageBridge):
     sortRequested = Signal(int)
     rowRequested = Signal(str)
     exportRequested = Signal()
+    compareRequested = Signal(str, str)  # what, value
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -55,6 +56,10 @@ class ReportsBridge(PageBridge):
     def openRow(self, key) -> None:
         if isinstance(key, str) and key:
             self.rowRequested.emit(key)
+
+    @Slot(str, str)
+    def compare(self, what, value) -> None:
+        self.compareRequested.emit(str(what), str(value))
 
     @Slot()
     def exportView(self) -> None:

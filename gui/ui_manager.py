@@ -655,6 +655,13 @@ class UIManager:
         self.mw.reports_page = page
         page.sessionRequested.connect(self.mw.open_from_reports)
         page.orderRequested.connect(self.mw.open_found_order)
+        page.main_client = lambda: self.mw.current_client_id
+        page.compare.blocked = self.mw.compare_blocked
+        page.compare.sessionWanted.connect(self.mw.new_session_from_compare)
+        page.compare.shopRequested.connect(
+            lambda client, items, index: self.mw.order_desk.open_listed(client, items, index)
+        )
+        page.compare.sitesRequested.connect(self._show_client_sites)
         page.serverLost.connect(
             lambda: self.mw.sidebar.set_connection(False, str(self.mw.profile_manager.base_path))
         )

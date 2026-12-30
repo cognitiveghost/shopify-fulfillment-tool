@@ -426,6 +426,7 @@ class SiteBrowserWindow(QWidget):
         layout.addWidget(self.status)
         self.download_strip = DownloadStrip(self)
         self.download_strip.acted.connect(self._use_downloads)
+        self.download_strip.compared.connect(self._compare_downloads)
         self.download_strip.removed.connect(self._leave_out)
         self.download_strip.closed.connect(self.drop_downloads)
         layout.addWidget(self.download_strip)
@@ -766,6 +767,13 @@ class SiteBrowserWindow(QWidget):
 
         skipped = sum({e.source: e.skipped for e in self.downloaded}.values())
         self.exports.start([str(e.path) for e in self.downloaded], used, skipped)
+
+    def _compare_downloads(self) -> None:
+        if self.exports is None or not self.downloaded:
+            return
+        paths = list(dict.fromkeys(str(e.path) for e in self.downloaded))
+        self.hide()  # an owned window stays over its owner
+        self.exports.mw.compare_with_shop(self.client_id, paths)
 
     def _leave_out(self, digest: str) -> None:
         self.downloaded = [e for e in self.downloaded if e.digest != digest]

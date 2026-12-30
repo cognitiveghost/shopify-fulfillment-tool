@@ -1660,6 +1660,9 @@ class MainWindow(QMainWindow):
         pending, self._pending_open = self._pending_open, None
         if not (pending and pending[0] == client_id == self._loaded_client_id):
             return
+        if pending[1] is None:  # a client only, then something to do with it
+            pending[2]()
+            return
         if not self._open_session(pending[1], pending[2], must_exist=True):
             toast(self, _("The session wasn't opened: the app was busy. Try again."), role="info")
 
@@ -1679,6 +1682,49 @@ class MainWindow(QMainWindow):
     def open_from_reports(self, client_id: str, session_path: str) -> None:
         """A Reports row: open that session."""
         self.open_client_session(client_id, session_path)
+
+    def compare_blocked(self) -> str:
+        """Why Compare can't start a session now; "" when it can."""
+        if self.in_test:
+            return _("A test is open. Close it first.")
+        if self._analysis_running:
+            return _("Wait for the analysis to finish.")
+        if not self.is_connected():
+            return _("Server unreachable")
+        if self._session_job is not None:
+            return _("The app is busy.")
+        return ""
+
+    def new_session_from_compare(self, client_id: str, path: str) -> None:
+        """A new session of `client_id` with the missed orders as its orders file."""
+        if self.compare_blocked():
+            return
+
+        def load() -> None:
+            self.main_tabs.setCurrentIndex(0)
+            self.file_handler.load_export_files([path])
+
+        def create() -> None:
+            self.actions_handler.create_new_session(then=load)
+
+        if client_id == self.current_client_id and client_id == self._loaded_client_id:
+            create()
+            return
+        if not self.confirm_leaving_unsaved():
+            return
+        self._pending_open = (client_id, None, create)
+        self.command_bar.revert_to(client_id)
+        self._switch_client(client_id)
+        self.ui_manager._populate_overflow(self.command_bar)
+
+    def compare_with_shop(self, client_id: str, paths: list) -> None:
+        """Reports, comparing `client_id` with these exports."""
+        self.ui_manager._go_to_destination(UIManager.REPORTS_PAGE)
+        if self.main_tabs.currentIndex() != UIManager.REPORTS_PAGE:
+            return
+        self.reports_page.show_compare(client_id, paths)
+        self.raise_()
+        self.activateWindow()
 
     def new_session_from_today(self) -> None:
         if self.current_client_id and self.current_client_id != self._loaded_client_id:
