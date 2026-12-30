@@ -48,6 +48,10 @@ FLUSH_S = 0.5
 # Sessions read at once. A slow share costs a round trip per file, so the
 # waiting overlaps; more would only crowd the share the other PCs work on.
 WORKERS = 8
+# A stopped run's workers can't be pulled out of a file call, so on a stuck share
+# they stay. Past this many, a new run gets one.
+MAX_WORKERS = 3 * WORKERS
+_WORKER_NAME = "reports-read-worker"
 
 
 class _Reads(QObject):
@@ -130,10 +134,11 @@ def read_sessions(base, wanted: list, known: dict, reads, run: int, stop: thread
     try:
         for path in wanted:
             todo.put(path)
-        for number in range(min(WORKERS, len(wanted))):
+        running = sum(t.name == _WORKER_NAME for t in threading.enumerate())
+        for _number in range(min(WORKERS, len(wanted), max(MAX_WORKERS - running, 1))):
             threading.Thread(
                 target=_read_worker, args=(todo, done, known, quit_workers),
-                daemon=True, name=f"reports-read-{number}",
+                daemon=True, name=_WORKER_NAME,
             ).start()
         left = len(wanted)
         flushed = time.monotonic()

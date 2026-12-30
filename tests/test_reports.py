@@ -2,6 +2,8 @@
 
 import json
 import pickle
+import threading
+import warnings
 from datetime import date, datetime
 from pathlib import Path
 
@@ -330,3 +332,17 @@ def test_the_stamp_sees_each_file_read_details_reads(tmp_path):
         "shipments.csv",
     ]
     assert found["shipments.csv"] == (tmp_path / "shipments.csv").stat().st_size
+
+
+def test_reading_in_several_threads_leaves_the_warning_filters_alone(tmp_path):
+    _write_session(tmp_path)
+    before = list(warnings.filters)
+    threads = [
+        threading.Thread(target=lambda: [session_reports.read_details(str(tmp_path)) for _ in range(50)])
+        for _ in range(8)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert warnings.filters == before

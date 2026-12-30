@@ -107,3 +107,14 @@ def test_picking_something_that_needs_the_same_files_keeps_the_running_read(qapp
 
 class _Bridge:
     pass
+
+
+def test_a_stuck_share_does_not_pile_up_readers(server, monkeypatch):
+    monkeypatch.setattr(reports_page, "MAX_WORKERS", 0)  # as if that many are stuck already
+    names = []
+    monkeypatch.setattr(
+        reports_page.session_reports, "read_details",
+        lambda p: names.append(threading.current_thread().ident) or Details(),
+    )
+    reads = _run(server, [str(server / str(n)) for n in range(5)])
+    assert len(reads.got()) == 5 and len(set(names)) == 1

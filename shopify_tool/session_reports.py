@@ -6,9 +6,11 @@ rewrite that file). Tracking comes from shipments.csv, packing times from each
 list's session_summary.json.
 """
 
+import io
 import json
 import logging
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +25,9 @@ from shopify_tool.stock_ledger import NOT_FULFILLABLE
 logger = logging.getLogger(__name__)
 
 SUMMARY_FILE = "session_summary.json"
+# pd.read_pickle swaps the process's warning filters while it works, which two
+# threads at once can leave swapped: every warning off until restart.
+_UNPICKLE = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -97,8 +102,12 @@ def _order(row: dict) -> Order | None:
 def _read_orders(analysis: Path) -> tuple:
     """The session's orders as Results has them, or as the run wrote them."""
     try:
-        # No exists() first: that is one more round trip to the share.
-        rows = build_packing_orders(pd.read_pickle(analysis / session_state.STATE_FILE))
+        # No exists() first: that is one more round trip to the share. The bytes
+        # are fetched outside the lock, so the waiting still overlaps.
+        saved = (analysis / session_state.STATE_FILE).read_bytes()
+        with _UNPICKLE:
+            state = pd.read_pickle(io.BytesIO(saved))
+        rows = build_packing_orders(state)
     except FileNotFoundError:
         try:
             with open(analysis / "analysis_data.json", encoding="utf-8-sig") as f:
