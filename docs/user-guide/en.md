@@ -182,6 +182,16 @@ The packing lists are saved in the session's `packing_lists` folder. Stock expor
 
 > **Note:** If the orders change after a packing list is made, make the list again. The new list replaces the old one.
 
+#### Compare with the shop's orders
+
+Click **Reports** → **Compare with shop**, choose the client, then the shop's orders export (**Choose file…**, drop it on the page, or **Compare** on a download in Client sites).
+
+The orders that don't agree are in five lists: **Missed**, **Cancelled**, **Changed**, **Packed, still open** and **Sent, not packed**. The line under the table counts the rest.
+
+- In **Missed**, tick the orders and click **New session with … orders**. An order that is already Ready in a session can't be ticked: pack it from that session.
+- If the client's shop marks orders fulfilled before they are packed, tick **Fulfilled orders may not be sent yet**.
+- A click on a row opens the order in its session; the arrow opens it in the shop.
+
 ### 8. Open an earlier session in Browse
 
 1. Click **Browse** in the sidebar.

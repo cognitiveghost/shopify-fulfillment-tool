@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 import shiboken6
-from PySide6.QtCore import Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -23,6 +23,7 @@ from gui.actions_handler import ActionsHandler
 from gui.client_settings_dialog import ArchivedClientsDialog
 from gui.components import ConfirmDialog, ErrorBanner, show_error, toast
 from gui.components.commandbar import BarState
+from gui.downloaded_exports import DownloadedExports
 from gui.file_handler import FileHandler
 from gui.log_buffer import ACTIVITY, EXECUTION
 from gui.log_entry import LogEntry
@@ -55,6 +56,7 @@ from shopify_tool import (
     fulfillment_history,
     report_jobs,
     session_state,
+    shop_compare,
 )
 from shopify_tool.analysis import recalculate_statistics
 from shopify_tool.csv_utils import numbers_if_lossless
@@ -248,6 +250,7 @@ class MainWindow(QMainWindow):
         self.ui_manager = UIManager(self)
         self.file_handler = FileHandler(self)
         self.actions_handler = ActionsHandler(self)
+        self.downloaded_exports = DownloadedExports(self)
 
         # Setup UI and connect signals
         self.ui_manager.create_widgets()
@@ -507,6 +510,8 @@ class MainWindow(QMainWindow):
         setup.memoryToggled.connect(self._on_inventory_memory_toggled)
         setup.includeShippedToggled.connect(self._on_include_shipped_toggled)
         setup.strategyChosen.connect(self._on_analysis_mode_changed)
+        setup.newestRequested.connect(lambda: self.downloaded_exports.use_newest())
+        self.main_tabs.currentChanged.connect(self._on_setup_shown)
         setup.runRequested.connect(lambda: self.run_analysis_button.click())
         setup.cancelRequested.connect(lambda: self.actions_handler.cancel_analysis())
         setup.newSessionRequested.connect(
@@ -683,6 +688,18 @@ class MainWindow(QMainWindow):
             logger.error(f"Undo failed: {message}")
             show_error(self, _("Undo didn't complete"), _("Details are in Logs."))
 
+    def _on_setup_shown(self, index: int) -> None:
+        if index == 0:
+            self.downloaded_exports.shown()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() != QEvent.Type.ActivationChange or not self.isActiveWindow():
+            return
+        exports = getattr(self, "downloaded_exports", None)
+        if exports is not None and self.main_tabs.currentIndex() == 0:
+            exports.shown()  # a file may have been saved from another program
+
     def update_session_info_label(self):
         """Update global header session info label."""
         if not self.session_path:
@@ -827,6 +844,7 @@ class MainWindow(QMainWindow):
         # Held until `finished` (see _start_tracked): the job ends at result, and
         # dropping the worker there would free its signals before finished is emitted.
         self._start_tracked(worker)
+        self.ui_manager.refresh_download_offer()
         return True
 
     def _on_session_job_result(self, payload) -> None:
@@ -845,6 +863,7 @@ class MainWindow(QMainWindow):
         if job is None:
             return None
         self._session_job = None
+        self.ui_manager.refresh_download_offer()
         self._job_overlay.releaseKeyboard()
         self._job_overlay.hide()
         for shortcut in self._held_shortcuts:
@@ -1669,6 +1688,9 @@ class MainWindow(QMainWindow):
         pending, self._pending_open = self._pending_open, None
         if not (pending and pending[0] == client_id == self._loaded_client_id):
             return
+        if pending[1] is None:  # a client only, then something to do with it
+            pending[2]()
+            return
         if not self._open_session(pending[1], pending[2], must_exist=True):
             toast(self, _("The session wasn't opened: the app was busy. Try again."), role="info")
 
@@ -1688,6 +1710,54 @@ class MainWindow(QMainWindow):
     def open_from_reports(self, client_id: str, session_path: str) -> None:
         """A Reports row: open that session."""
         self.open_client_session(client_id, session_path)
+
+    def compare_blocked(self) -> str:
+        """Why Compare can't start a session now; "" when it can."""
+        if self.in_test:
+            return _("A test is open. Close it first.")
+        if self._analysis_running:
+            return _("Wait for the analysis to finish.")
+        if not self.is_connected():
+            return _("Server unreachable")
+        if self._session_job is not None:
+            return _("The app is busy.")
+        return ""
+
+    def new_session_from_compare(self, client_id: str, path: str, keys: list) -> None:
+        """A new session of `client_id` with the missed orders as its orders file."""
+        if self.compare_blocked():
+            return
+
+        def load() -> None:
+            self.main_tabs.setCurrentIndex(0)
+            # So Compare doesn't offer them again before this is analysed.
+            try:
+                shop_compare.write_taken(self.session_path, keys)
+            except (OSError, ValueError):
+                logger.exception("Noting the orders of %s", self.session_path)
+            self.file_handler.load_export_files([path])
+
+        def create() -> None:
+            self.actions_handler.create_new_session(then=load)
+
+        if client_id == self.current_client_id and client_id == self._loaded_client_id:
+            create()
+            return
+        if not self.confirm_leaving_unsaved():
+            return
+        self._pending_open = (client_id, None, create)
+        self.command_bar.revert_to(client_id)
+        self._switch_client(client_id)
+        self.ui_manager._populate_overflow(self.command_bar)
+
+    def compare_with_shop(self, client_id: str, paths: list) -> None:
+        """Reports, comparing `client_id` with these exports."""
+        self.ui_manager._go_to_destination(UIManager.REPORTS_PAGE)
+        if self.main_tabs.currentIndex() != UIManager.REPORTS_PAGE:
+            return
+        self.reports_page.show_compare(client_id, paths)
+        self.raise_()
+        self.activateWindow()
 
     def new_session_from_today(self) -> None:
         if self.current_client_id and self.current_client_id != self._loaded_client_id:

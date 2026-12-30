@@ -32,6 +32,9 @@ class OrderDesk(QObject):
         self.mw = mw
         self.panel = None
         self._session = None
+        # Orders of an export (Compare), with no session behind them.
+        self._listed: list[dict] = []
+        self._listed_client = ""
         self._walk: list[str] = []
         self._index = 0
         self._note = ""
@@ -94,7 +97,62 @@ class OrderDesk(QObject):
         # Not inside the web channel's own call: a menu or window opens here.
         QTimer.singleShot(0, self, lambda: self._open(str(number), [str(n) for n in walk], tracking))
 
+    def open_listed(self, client: str, items: list, index: int) -> None:
+        """Orders of an export beside their shop pages, without ticks or tracking."""
+        self._listed, self._listed_client, self._index = items, client, index
+        self._walk, self._session = [], None
+        QTimer.singleShot(0, self, self._show_listed)
+
+    def _show_listed(self, ask: bool = True) -> None:
+        if not self._listed or self.mw.in_test:
+            return
+        item = self._listed[self._index]
+        config = self.mw.profile_manager.load_client_config(self._listed_client)
+        shop_list = shops.saved_shops(config)
+        ref, source = item["ref"], item["ref"].get("source", "")
+        by_address = {s["address"]: s for s in shop_list}
+        shop = shop_list[0] if len(shop_list) == 1 else by_address.get(self._picked.get(source))
+        if shop is None and ask and shop_list:
+            shop = self.choose_shop(shop_list)
+            if shop is not None:
+                self._picked[source] = shop["address"]
+        window = self._window(self._listed_client)
+        if window is None or not self._listed:
+            return
+        url, exact = order_panel.order_url(shop, item["number"], ref) if shop else ("", False)
+        if config is None:
+            note = _("Couldn't read the client's settings. Check the server connection.")
+        elif not shop_list:
+            note = _("No shop is set up for this client. Add it in ⋯ → Shops….")
+        elif shop is None:
+            note = _("Choose the shop to open this order.")
+        elif not exact:
+            note = _("The orders file has no Id for this order: this is the shop's search.")
+        else:
+            note = ""
+        several = len(shop_list) > 1
+        self.panel.show_order(
+            {
+                "listed": True,
+                "number": item["number"],
+                "meta": _age(item.get("created")),
+                "shop": (shop["name"] if shop else _("Choose the shop…")) if several else "",
+                "several_shops": several,
+                "note": note,
+                "lines": [
+                    (line["SKU"], line["Product_Name"], _qty(line["Quantity"])) for line in item["lines"]
+                ],
+                "units": item["units"],
+                "position": self._index + 1,
+                "total": len(self._listed),
+                "checked_count": 0,
+            }
+        )
+        if url:
+            window.open_url(shop["address"], url)
+
     def _open(self, number: str, walk: list[str], tracking: str) -> None:
+        self._listed = []
         session = self._session_open()
         if session is None:
             return
@@ -177,8 +235,8 @@ class OrderDesk(QObject):
 
     # --- the window ------------------------------------------------------
 
-    def _window(self):
-        window = self.mw.ui_manager._show_client_sites(self.mw.current_client_id)
+    def _window(self, client: str | None = None):
+        window = self.mw.ui_manager._show_client_sites(client or self.mw.current_client_id)
         if window is None:
             return None
         if window.order_panel is None:
@@ -361,6 +419,11 @@ class OrderDesk(QObject):
     # --- what the panel asks for -----------------------------------------
 
     def step(self, by: int) -> None:
+        if self._listed:
+            if 0 <= self._index + by < len(self._listed):
+                self._index += by
+                self._show_listed()
+            return
         if not self._still_open():
             return
         i = self._index + by
@@ -422,6 +485,13 @@ class OrderDesk(QObject):
             window.open_url(order_panel.courier_site(parcel["courier"]), parcel["url"])
 
     def change_shop(self) -> None:
+        if self._listed:
+            config = self.mw.profile_manager.load_client_config(self._listed_client)
+            picked = self.choose_shop(shops.saved_shops(config))
+            if picked is not None and self._listed:
+                self._picked[self._listed[self._index]["ref"].get("source", "")] = picked["address"]
+                self._show_listed(ask=False)
+            return
         if not self._still_open():
             return
         shop_list = shops.saved_shops(self._config())
@@ -436,6 +506,8 @@ class OrderDesk(QObject):
 
     def orders_changed(self) -> None:
         """The session's orders changed: redraw the panel, leave the page."""
+        if self._listed:
+            return  # not the session's orders
         if self.panel is not None and self._still_open():
             self._redraw()
         elif self._walk and not self._still_open():
@@ -445,6 +517,7 @@ class OrderDesk(QObject):
         """The panel goes with the window that held it."""
         self.panel = None
         self._drop_compare()
+        self._listed = []
 
     def hide_panel(self) -> None:
         if self.panel is not None:
@@ -456,6 +529,7 @@ class OrderDesk(QObject):
         self.panel = None
         self._drop_compare()
         self._walk = []
+        self._listed = []
         self._session = None
         self._picked = {}
 

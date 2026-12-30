@@ -554,6 +554,7 @@ class UIManager:
                 from gui.site_browser import SiteBrowserWindow
 
                 window = SiteBrowserWindow(self.mw, self.mw.profile_manager, client_id)
+                window.set_exports(self.mw.downloaded_exports)
             except Exception as e:
                 self.log.exception("Client sites failed to open")
                 show_error(
@@ -654,6 +655,13 @@ class UIManager:
         self.mw.reports_page = page
         page.sessionRequested.connect(self.mw.open_from_reports)
         page.orderRequested.connect(self.mw.open_found_order)
+        page.main_client = lambda: self.mw.current_client_id
+        page.compare.blocked = self.mw.compare_blocked
+        page.compare.sessionWanted.connect(self.mw.new_session_from_compare)
+        page.compare.shopRequested.connect(
+            lambda client, items, index: self.mw.order_desk.open_listed(client, items, index)
+        )
+        page.compare.sitesRequested.connect(self._show_client_sites)
         page.serverLost.connect(
             lambda: self.mw.sidebar.set_connection(False, str(self.mw.profile_manager.base_path))
         )
@@ -725,6 +733,11 @@ class UIManager:
             return
         config = mw.active_profile_config or {}
         memory = config.get("inventory_memory") or {}
+        exports = getattr(mw, "downloaded_exports", None)
+        newest = None
+        if exports is not None:
+            exports.watch()
+            newest = exports.newest()
 
         session = None
         if mw.session_path:
@@ -755,10 +768,17 @@ class UIManager:
                 mw._analysis_running, mw._analysis_step, mw._analysis_cancelling
             ),
             now=datetime.now().astimezone(),
+            newest=newest,
         )
         mw.run_analysis_button.setEnabled(state["run"]["enabled"])
         mw.setup_bridge.set_state(state)
         self.refresh_tools()
+        self.refresh_download_offer()
+
+    def refresh_download_offer(self) -> None:
+        """What the Client sites window's strip may do depends on the session."""
+        if self._site_browser is not None:
+            self._site_browser.refresh_downloads()
 
     def refresh_tools(self) -> None:
         """Let the Tools page follow the window's session.
