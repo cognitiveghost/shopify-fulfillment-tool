@@ -35,9 +35,13 @@ for name, app_dir in (("own folder", work / "install" / "FulfilmentTool"), ("ins
                FULFILLMENT_SERVER_PATH=str(here / "server"),
                QTWEBENGINE_CHROMIUM_FLAGS="--ignore-certificate-errors")
     try:
-        subprocess.run([str(app_dir / "FulfilmentTool.exe")], env=env, timeout=120)
+        with open(here / "out.txt", "w") as out:
+            code = subprocess.run([str(app_dir / "FulfilmentTool.exe")], env=env, timeout=120, stdout=out, stderr=out).returncode
+        print("first start exit", code)
+        print((here / "out.txt").read_text(errors="replace")[-3000:])
     except subprocess.TimeoutExpired:
         print("first start hung")
+        print((here / "out.txt").read_text(errors="replace")[-3000:])
         log = here / "log.txt"
         print(log.read_text(encoding="utf-8") if log.exists() else "no log")
         subprocess.run(["taskkill", "/F", "/T", "/IM", "FulfilmentTool.exe"])

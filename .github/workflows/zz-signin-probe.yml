@@ -25,7 +25,7 @@ jobs:
       - name: Build the released app with the probe as entry
         run: >
           cp probe/appprobe.py ../old/ && cd ../old &&
-          pyinstaller --name FulfilmentTool --onedir --windowed --noconfirm --disable-windowed-traceback
+          pyinstaller --name FulfilmentTool --onedir --console --noconfirm
           --add-data "shopify_tool/templates;shopify_tool/templates"
           --add-data "shared/assets;shared/assets"
           --add-data "gui/web;gui/web"

@@ -5,12 +5,12 @@ import sys
 import traceback
 from pathlib import Path
 
-import gui_main  # the release's own start-up configuration
-
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication
 
 WORK = Path(os.environ["PROBE_DIR"])
+with open(WORK / "log.txt", "a", encoding="utf-8") as _out:
+    _out.write("process started\n")
 
 
 def say(text):
@@ -19,6 +19,8 @@ def say(text):
 
 
 def main():
+    import gui_main  # noqa: F401 -- the release's own start-up configuration
+
     second = (WORK / "phase").exists()
     say(f"{'second' if second else 'first'}: pid {os.getpid()} exe {sys.executable}")
     app = QApplication(sys.argv[:1])
