@@ -924,7 +924,7 @@ class MainWindow(QMainWindow):
         def run():
             if not self.write_queue.flush(timeout=10):
                 raise ProfileManagerError(
-                    "This PC is still saving to the server. Try again in a moment."
+                    _("This PC is still saving to the server. Try again in a moment.")
                 )
             act(client_id)
             return client_id, kind

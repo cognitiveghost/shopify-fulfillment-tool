@@ -561,7 +561,7 @@ def setup_state(
             "locked": run.running,
             "step": step,
             "steps": len(ANALYSIS_STEPS),
-            "step_name": ANALYSIS_STEPS[step] if run.running else "",
+            "step_name": _(ANALYSIS_STEPS[step]) if run.running else "",
             "can_cancel": run.running and not run.cancelling and step < last,
             "cancelling": run.running and run.cancelling,
         },

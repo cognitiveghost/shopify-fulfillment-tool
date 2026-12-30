@@ -362,7 +362,7 @@ class ProfileManager:
         """Move the client folder, then its sessions folder; undo the first
         move when the second fails (ADR 0020)."""
         label = f"CLIENT_{client_id}"
-        busy = f"{label} is open on another PC. Close it there, then try again."
+        busy = _("{label} is open on another PC. Close it there, then try again.", label=label)
         dst_c.parent.mkdir(parents=True, exist_ok=True)
         dst_s.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -379,9 +379,11 @@ class ProfileManager:
                     os.rename(dst_c, src_c)
                 except OSError:
                     logger.error(f"{label} half {verb}: {dst_c} should be at {src_c}")
-                    raise ProfileManagerError(
-                        f"{label} is half {verb}: move {dst_c} back to {src_c} by hand."
-                    ) from e
+                    half = {
+                        "archived": _("{label} is half archived: move {dst} back to {src} by hand.", label=label, dst=dst_c, src=src_c),
+                        "restored": _("{label} is half restored: move {dst} back to {src} by hand.", label=label, dst=dst_c, src=src_c),
+                    }[verb]
+                    raise ProfileManagerError(half) from e
                 raise ProfileManagerError(busy) from e
 
     def _edit_config_file(self, path: Path, change: Callable[[dict], None]) -> None:
@@ -397,10 +399,10 @@ class ProfileManager:
         live_c, arch_c, live_s, arch_s = self._lifecycle_paths(client_id)
         label = f"CLIENT_{client_id}"
         if not live_c.is_dir():
-            raise ProfileManagerError(f"{label} does not exist.")
+            raise ProfileManagerError(_("{label} does not exist.", label=label))
         if arch_c.exists() or arch_s.exists():
             raise ProfileManagerError(
-                f"An archived {label} already exists. Restore or delete it first."
+                _("An archived {label} already exists. Restore or delete it first.", label=label)
             )
         self._move_client(client_id, live_c, arch_c, live_s, arch_s, "archived")
 
@@ -417,16 +419,19 @@ class ProfileManager:
         label = f"CLIENT_{client_id}"
         if live_c.exists():
             raise ProfileManagerError(
-                f"A live {label} exists. Rename or archive it before restoring."
+                _("A live {label} exists. Rename or archive it before restoring.", label=label)
             )
         if not arch_c.is_dir():
-            raise ProfileManagerError(f"{label} is not archived.")
+            raise ProfileManagerError(_("{label} is not archived.", label=label))
         if arch_s.exists() and live_s.exists():
             # A PC that still had the client open saved after the archive, and
             # the write recreated the live folder (ADR 0020).
             raise ProfileManagerError(
-                f"{live_s} exists again: a PC saved into {label} after it was archived. "
-                f"Move the session folders in it into {arch_s}, delete it, then try again."
+                _(
+                    "{live} exists again: a PC saved into {label} after it was archived. "
+                    "Move the session folders in it into {archived}, delete it, then try again.",
+                    live=live_s, label=label, archived=arch_s,
+                )
             )
         self._move_client(client_id, arch_c, live_c, arch_s, live_s, "restored")
 
@@ -468,17 +473,19 @@ class ProfileManager:
         live_c, _arch_c, live_s, _arch_s = self._lifecycle_paths(client_id)
         label = f"CLIENT_{client_id}"
         if not live_c.is_dir():
-            raise ProfileManagerError(f"{label} does not exist.")
+            raise ProfileManagerError(_("{label} does not exist.", label=label))
         if self.client_has_sessions(client_id):
-            raise ProfileManagerError(f"{label} has sessions. Archive it instead.")
+            raise ProfileManagerError(_("{label} has sessions. Archive it instead.", label=label))
         try:
             shutil.rmtree(live_c)
             if live_s.exists():
                 shutil.rmtree(live_s)
         except OSError as e:
             raise ProfileManagerError(
-                f"{label} couldn't be deleted: a file in it is open. "
-                "Close it on every PC, then try again."
+                _(
+                    "{label} couldn't be deleted: a file in it is open. Close it on every PC, then try again.",
+                    label=label,
+                )
             ) from e
         self._forget_client(client_id)
         logger.info(f"Deleted {label}")

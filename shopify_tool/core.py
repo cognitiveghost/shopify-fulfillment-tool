@@ -13,7 +13,7 @@ import numpy as np
 import pandas as pd
 
 from shared.atomic_write import atomic_write_json
-from shared.i18n import N_
+from shared.i18n import N_, _
 
 from . import analysis, fulfillment_history, preflight, self_check, session_state
 from .atomic_file import atomic_binary
@@ -1384,19 +1384,19 @@ def counts_shipped(df: pd.DataFrame) -> bool:
 
 def _write_shipped_sheet(workbook, shipped: dict) -> None:
     """The lines the run left out and the orders it flagged, as their own sheet."""
-    sheet = workbook.add_worksheet("Already shipped")
+    sheet = workbook.add_worksheet(_("Already shipped"))
     counted = shipped.get("counted", False)
-    header = "Already shipped, counted" if counted else "Left out, already shipped"
-    rows = [("Order", header, "Note")]
+    header = _("Already shipped, counted") if counted else _("Left out, already shipped")
+    rows = [(_("Order"), header, _("Note"))]
     partial = set(shipped["partial"])
     for entry in shipped["orders"]:
-        note = "Whole order, not in the results" if entry["all"] and not counted else ""
+        note = _("Whole order, not in the results") if entry["all"] and not counted else ""
         if entry["order"] in partial:
-            note = "A line is partly shipped, check how many to send"
+            note = _("A line is partly shipped, check how many to send")
         rows.append((entry["order"], ", ".join(entry["items"]), note))
     listed = {entry["order"] for entry in shipped["orders"]}
     rows += [
-        (order, "", "A line is partly shipped, check how many to send")
+        (order, "", _("A line is partly shipped, check how many to send"))
         for order in shipped["partial"] if order not in listed
     ]
     for number, row in enumerate(rows):
@@ -1492,7 +1492,7 @@ def _save_results_and_reports(
         workbook = writer.book
         report_info_sheet = workbook.add_worksheet("Report Info")
         generation_time = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S")
-        report_info_sheet.write("A1", "Report Generated On:")
+        report_info_sheet.write("A1", _("Report Generated On:"))
         report_info_sheet.write("B1", generation_time)
         report_info_sheet.set_column("A:B", 25)
 
@@ -1713,10 +1713,10 @@ def _save_results_and_reports(
 # The four stages a run names while it works (phase 3 spec section 7). The
 # last one writes; a run that has reached it always finishes.
 ANALYSIS_STEPS = (
-    "Reading orders and stock",
-    "Checking fulfilment history",
-    "Allocating stock",
-    "Saving results",
+    N_("Reading orders and stock"),
+    N_("Checking fulfilment history"),
+    N_("Allocating stock"),
+    N_("Saving results"),
 )
 CANCELLED = "cancelled"
 
