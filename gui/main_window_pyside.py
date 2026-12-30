@@ -1810,6 +1810,14 @@ class MainWindow(QMainWindow):
 
     def _with_client(self, client_id: str, then) -> None:
         """Do `then` with `client_id` loaded, switching to it first if need be."""
+        if self._analysis_running:
+            toast(self, _("Wait for the analysis to finish, or cancel it on Setup."), role="info")
+            return
+        if self._pending_open and self._pending_open[0] == client_id == self.current_client_id:
+            # Its load is already under way: a second one would drop what the
+            # first one opens or creates.
+            self._pending_open = (client_id, None, then)
+            return
         if client_id == self.current_client_id and client_id == self._loaded_client_id:
             then()
             return

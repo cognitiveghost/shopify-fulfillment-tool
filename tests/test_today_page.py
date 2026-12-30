@@ -161,6 +161,29 @@ def test_new_session_on_a_row_loads_that_client_first(win, qtbot, monkeypatch):
     assert created == ["B"]
 
 
+def test_a_second_press_on_new_session_loads_the_client_once(win, qtbot, monkeypatch):
+    switched, created = [], []
+    real = win._switch_client
+    monkeypatch.setattr(win, "_switch_client", lambda c: switched.append(c) or real(c))
+    monkeypatch.setattr(win.actions_handler, "create_new_session", lambda then=None: created.append(1))
+
+    win.today_page.bridge.newSession("B")
+    win.today_page.bridge.newSession("B")
+    _wait_open(qtbot, win)
+
+    assert (switched, created) == (["B"], [1])
+
+
+def test_new_session_and_older_links_wait_for_an_analysis(win):
+    win._analysis_running = True
+
+    win.today_page.bridge.newSession("B")
+    win.today_page.bridge.browse("B")
+
+    assert not win.current_client_id and win._pending_open is None
+    win._analysis_running = False
+
+
 def test_an_older_sessions_link_opens_browse_on_that_client(win, qtbot):
     win.today_page.bridge.browse("B")
     _wait_open(qtbot, win)

@@ -312,7 +312,9 @@ def today_state(
 
     # "No open sessions" is never said over a client that couldn't be read.
     unread = any(block["error"] for block in blocks)
-    summary = _summary(len(rows), need) if view == "list" and (rows or not unread) else ""
+    # Nor before every client has been read.
+    partial = unread or reading is not None
+    summary = _summary(len(rows), need) if view == "list" and (rows or not partial) else ""
     read_note = ""
     if reading is not None and view == "list":
         read_note = _("Reading {done} of {total} clients…", done=reading[0], total=reading[1])

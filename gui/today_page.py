@@ -105,7 +105,8 @@ def read_all(profile_manager, session_manager, reads, run: int, stop: threading.
             try:
                 config = profile_manager.load_client_config(client_id) or {}
                 name = config.get("client_name") or client_id
-                colour = str((config.get("ui_settings") or {}).get("custom_color") or "")
+                ui = config.get("ui_settings")
+                colour = str(ui.get("custom_color") or "") if isinstance(ui, dict) else ""
                 sessions = _list_sessions(session_manager, client_id)
                 _read_tracking(sessions, stop=stop.is_set)
                 _stamp_tracking(sessions)

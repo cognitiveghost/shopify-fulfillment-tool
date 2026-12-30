@@ -109,6 +109,7 @@ def test_nothing_open_is_never_said_after_a_failed_read():
     assert unreadable["view"] == "list"
     assert unreadable["clients"][0]["error"] == "CLIENT_ACME could not be read"
     assert unreadable["summary"] == ""
+    assert make({"A": []}, reading=(1, 2))["summary"] == ""
     assert make({}, lost=True, updated=None)["view"] == "lost"
     assert make({"A": []}, lost=True)["offline"]
     assert make({}, updated=None, reading=(0, 1))["view"] == "loading"

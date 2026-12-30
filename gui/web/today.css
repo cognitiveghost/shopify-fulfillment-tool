@@ -41,7 +41,7 @@
 .list.with-shops {
   grid-template-columns:
     [client] minmax(100px, 0.7fr)
-    [shops] minmax(0, auto) repeat(3, minmax(0, auto))
+    [shops] minmax(min-content, auto) repeat(3, minmax(min-content, auto))
     [badge] auto [session] auto [stands] minmax(130px, 1.6fr) [steps] auto;
 }
 #rows, #finished-rows { display: contents; }
@@ -95,11 +95,14 @@
 }
 .row + .row { border-top: 1px solid var(--border-subtle); }
 .row > *, .done-row > * { min-width: 0; }
+/* The badge and the buttons never give way: a shrunk track spilled them over the text. */
+.row > :first-child, .row > :nth-child(2), .row > .steps { min-width: max-content; }
+.row > .none, .row > .unreadable { min-width: 0; }
 .none { grid-column: badge / steps; color: var(--text-secondary); }
 .unreadable { grid-column: 1 / -1; color: var(--status-danger); font-weight: 700; }
 .steps { grid-column: steps; display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
 .btn.quiet { color: var(--text-secondary); font-weight: 400; }
-@media (max-width: 999px) {
+@media (max-width: 1139px) {
   .list.with-shops {
     grid-template-columns:
       [client] minmax(160px, 200px)
@@ -109,7 +112,8 @@
   .th-sessions { grid-row: 1; }
   .th-client { grid-row: 1; }
 }
-.session { font-family: var(--font-family-mono); }
+.session { font-family: var(--font-family-mono); white-space: nowrap; }
+.row .session + .sub { overflow: visible; }
 .sub {
   display: block;
   overflow: hidden;

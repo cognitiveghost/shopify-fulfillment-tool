@@ -16,7 +16,7 @@
   align-items: baseline;
   min-height: 24px;
 }
-.shop-name { grid-column: 1; grid-row: 1; overflow-wrap: anywhere; }
+.shop-name { grid-column: 1; grid-row: 1; overflow-wrap: break-word; }
 .cnt { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 5px; min-width: 0; }
 .cnt > :last-child { font-size: var(--type-caption-size); color: var(--text-secondary); }
 .cnt.wide { grid-column: 2 / -1; }
@@ -29,7 +29,7 @@
 .shop-failed { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
 .shop-why { min-width: 0; color: var(--status-danger); overflow-wrap: anywhere; }
 
-@media (max-width: 999px) {
+@media (max-width: 1139px) {
   .shopsc { grid-column: client; grid-row: 2; display: flex; flex-direction: column; padding: 0 0 8px; }
   .shop-line { display: flex; flex-wrap: wrap; column-gap: 10px; }
   .shop-name:empty { display: none; }
