@@ -2318,6 +2318,14 @@ class ActionsHandler(QObject):
                                 cell.data_type = "s"
             else:
                 selected_df.to_csv(file_path, index=False, encoding="utf-8")
+        except PermissionError:
+            self.log.exception("Bulk export failed")
+            show_error(
+                self.mw,
+                _("The selection wasn't exported"),
+                _("Close the file if it's open in another program, then export again."),
+            )
+            return
         except Exception:
             self.log.exception("Bulk export failed")
             show_error(self.mw, _("The selection wasn't exported"), _("Details are in Logs."))

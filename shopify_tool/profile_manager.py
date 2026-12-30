@@ -28,7 +28,7 @@ from typing import Any, ClassVar
 
 from shared.atomic_write import atomic_write_json
 from shared.file_lock import FileLockError, locked_file
-from shared.i18n import _
+from shared.i18n import N_, _
 from shared.logger import setup_logging
 from shared.server_connection import (
     is_test_build,
@@ -52,7 +52,19 @@ logger = logging.getLogger("ShopifyToolLogger")
 
 # Custom Exceptions
 class ProfileManagerError(Exception):
-    """Base exception for ProfileManager errors."""
+    """Base exception for ProfileManager errors.
+
+    str() is English, for the log (ADR 0021). `shown` is the same sentence in
+    the PC's language, for the screen.
+    """
+
+    shown = ""
+
+
+def client_error(template: str, **values) -> ProfileManagerError:
+    error = ProfileManagerError(template.format(**values))
+    error.shown = _(template, **values)
+    return error
 
 
 INVENTORY_LOCK_TIMEOUT = 10.0  # seconds a PC waits for another's memory write
@@ -362,14 +374,16 @@ class ProfileManager:
         """Move the client folder, then its sessions folder; undo the first
         move when the second fails (ADR 0020)."""
         label = f"CLIENT_{client_id}"
-        busy = _("{label} is open on another PC. Close it there, then try again.", label=label)
+        busy = client_error(
+            N_("{label} is open on another PC. Close it there, then try again."), label=label
+        )
         dst_c.parent.mkdir(parents=True, exist_ok=True)
         dst_s.parent.mkdir(parents=True, exist_ok=True)
         try:
             os.rename(src_c, dst_c)
         except OSError as e:
             logger.warning(f"Could not move {src_c} to {dst_c}", exc_info=True)
-            raise ProfileManagerError(busy) from e
+            raise busy from e
         if src_s.exists():
             try:
                 os.rename(src_s, dst_s)
@@ -380,11 +394,11 @@ class ProfileManager:
                 except OSError:
                     logger.error(f"{label} half {verb}: {dst_c} should be at {src_c}")
                     half = {
-                        "archived": _("{label} is half archived: move {dst} back to {src} by hand.", label=label, dst=dst_c, src=src_c),
-                        "restored": _("{label} is half restored: move {dst} back to {src} by hand.", label=label, dst=dst_c, src=src_c),
+                        "archived": N_("{label} is half archived: move {dst} back to {src} by hand."),
+                        "restored": N_("{label} is half restored: move {dst} back to {src} by hand."),
                     }[verb]
-                    raise ProfileManagerError(half) from e
-                raise ProfileManagerError(busy) from e
+                    raise client_error(half, label=label, dst=dst_c, src=src_c) from e
+                raise busy from e
 
     def _edit_config_file(self, path: Path, change: Callable[[dict], None]) -> None:
         """Best effort: the folder move is the act, the stamp is a note."""
@@ -399,11 +413,9 @@ class ProfileManager:
         live_c, arch_c, live_s, arch_s = self._lifecycle_paths(client_id)
         label = f"CLIENT_{client_id}"
         if not live_c.is_dir():
-            raise ProfileManagerError(_("{label} does not exist.", label=label))
+            raise client_error(N_("{label} does not exist."), label=label)
         if arch_c.exists() or arch_s.exists():
-            raise ProfileManagerError(
-                _("An archived {label} already exists. Restore or delete it first.", label=label)
-            )
+            raise client_error(N_("An archived {label} already exists. Restore or delete it first."), label=label)
         self._move_client(client_id, live_c, arch_c, live_s, arch_s, "archived")
 
         def stamp(data):
@@ -418,20 +430,20 @@ class ProfileManager:
         live_c, arch_c, live_s, arch_s = self._lifecycle_paths(client_id)
         label = f"CLIENT_{client_id}"
         if live_c.exists():
-            raise ProfileManagerError(
-                _("A live {label} exists. Rename or archive it before restoring.", label=label)
-            )
+            raise client_error(N_("A live {label} exists. Rename or archive it before restoring."), label=label)
         if not arch_c.is_dir():
-            raise ProfileManagerError(_("{label} is not archived.", label=label))
+            raise client_error(N_("{label} is not archived."), label=label)
         if arch_s.exists() and live_s.exists():
             # A PC that still had the client open saved after the archive, and
             # the write recreated the live folder (ADR 0020).
-            raise ProfileManagerError(
-                _(
+            raise client_error(
+                N_(
                     "{live} exists again: a PC saved into {label} after it was archived. "
-                    "Move the session folders in it into {archived}, delete it, then try again.",
-                    live=live_s, label=label, archived=arch_s,
-                )
+                    "Move the session folders in it into {archived}, delete it, then try again."
+                ),
+                live=live_s,
+                label=label,
+                archived=arch_s,
             )
         self._move_client(client_id, arch_c, live_c, arch_s, live_s, "restored")
 
@@ -473,19 +485,17 @@ class ProfileManager:
         live_c, _arch_c, live_s, _arch_s = self._lifecycle_paths(client_id)
         label = f"CLIENT_{client_id}"
         if not live_c.is_dir():
-            raise ProfileManagerError(_("{label} does not exist.", label=label))
+            raise client_error(N_("{label} does not exist."), label=label)
         if self.client_has_sessions(client_id):
-            raise ProfileManagerError(_("{label} has sessions. Archive it instead.", label=label))
+            raise client_error(N_("{label} has sessions. Archive it instead."), label=label)
         try:
             shutil.rmtree(live_c)
             if live_s.exists():
                 shutil.rmtree(live_s)
         except OSError as e:
-            raise ProfileManagerError(
-                _(
-                    "{label} couldn't be deleted: a file in it is open. Close it on every PC, then try again.",
-                    label=label,
-                )
+            raise client_error(
+                N_("{label} couldn't be deleted: a file in it is open. Close it on every PC, then try again."),
+                label=label,
             ) from e
         self._forget_client(client_id)
         logger.info(f"Deleted {label}")
