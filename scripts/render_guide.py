@@ -62,7 +62,7 @@ SETTINGS_PAGES = {
     "reports": "Reports",
     "tags": "Tag categories",
 }
-TABS = {"browse": 2, "logs": 3, "tools": 4, "today": 5}
+TABS = {"browse": 2, "logs": 3, "tools": 4, "today": 5, "reports": 6}
 
 
 def mask_server(text: str) -> str:
@@ -218,13 +218,17 @@ def render(window, out: Path, lang: str) -> None:
 
     window.actions_handler.open_export_panel()
     settle(window, 1000)
-    grab(window, out, "reports")
+    grab(window, out, "export-panel")
     window.actions_handler.close_export()
     settle(window, 500)
 
     window.main_tabs.setCurrentIndex(TABS["browse"])
     settle(window, 1500)
     grab(window, out, "browse")
+
+    window.main_tabs.setCurrentIndex(TABS["reports"])
+    settle(window, 2500)
+    grab(window, out, "reports")
 
     with shown_not_executed(ClientCreationDialog, out, "client-new"):
         window.client_directory.open_create_client_dialog(window)

@@ -4,20 +4,25 @@
 
 ### 1. What Fulfilment does
 
-Fulfilment checks the day's Shopify orders against the warehouse stock. It shows which orders can ship complete. Then it makes the packing lists and stock exports for the client.
+Fulfilment checks the day's Shopify orders against the warehouse stock. It shows which orders can ship complete. Then it makes the packing lists and stock exports for the client. **Packing Tool** packs those lists.
 
-Packing Tool packs the packing lists that Fulfilment made. The steps are:
+A normal day:
 
-1. Get the Shopify orders export. It is a CSV file.
-2. Get the warehouse stock export. It is a CSV file.
-3. Load both files in Fulfilment and run the analysis.
-4. Check the results and make the packing lists.
-5. Packing Tool opens the packing lists.
+1. Get the Shopify orders export and the warehouse stock export. Both are CSV files.
+2. Start the app and look at **Today** (sections 2 and 3).
+3. Choose the client (section 4).
+4. Start a session and load the two files (section 5).
+5. Run the analysis (section 6).
+6. Check the results (section 7).
+7. Export the packing lists and stock exports (section 8).
+8. Packers open the packing lists in Packing Tool.
+9. Stamp the courier labels and print barcode labels (section 14).
+10. Close what is finished (sections 3 and 12).
 
 ### 2. Start the app
 
 1. Open **Fulfilment Tool**.
-2. Look at the bottom of the left sidebar. **Server connected** means this PC can reach the server. If it says **Server unreachable**, see section 11.
+2. Look at the bottom of the left sidebar. **Server connected** means this PC can reach the server. If it says **Server unreachable**, see section 16.
 3. To change the language, click **EN** or **BG** at the bottom of the sidebar. To switch the theme, click the sun or moon icon beside them.
 4. Click ⋯ at the top right. The menu has **Client settings** and **Shops…** for the chosen client, then **User guide**, **Keyboard shortcuts…**, **Server connection…** and **Check for updates…** (with this PC's version).
 
@@ -25,7 +30,14 @@ Packing Tool packs the packing lists that Fulfilment made. The steps are:
 
 ![The ⋯ menu open, with User guide, Server connection, Check for updates and Keyboard shortcuts](img/en/language.png)
 
-#### Today: every client's open sessions
+#### Update the app
+
+1. When a new version exists, the sidebar shows **Update to** with the version number. Click it.
+2. Read the question and click **Update and restart**. The app downloads the update, closes and starts again.
+
+Update all PCs on the same day. If the app says it runs from the server, close it on every PC first.
+
+### 3. Today: every client's open sessions
 
 The app opens on **Today**. It needs no client chosen. It has one row for every client: the client's name, its shops' numbers and its open sessions. Clients with a session that waits for you come first, then the others by name. In a narrow window the shop numbers stand under the client's name.
 
@@ -34,7 +46,7 @@ The app opens on **Today**. It needs no client chosen. It has one row for every 
 | Stage | Button | What it does |
 |---|---|---|
 | Loaded | **Run analysis** | Opens the session on Setup. It does not start the run. |
-| Analysed | **Export packing lists** | Opens the session's results. |
+| Analysed | **Export packing lists** | Opens the session's results with the **Export** panel open. |
 | Packed | **Add tracking** | Opens the session in Tools. |
 | Paused, Stale, Incomplete | **Open session** | Opens the session. |
 | Packing | none | Shows how many orders are packed. |
@@ -44,24 +56,14 @@ The app opens on **Today**. It needs no client chosen. It has one row for every 
 - **Close**, on a Packed or Analysed session, finishes it with no next step: for a courier whose tracking the app cannot read, or a session that does not need Packing Tool. **Undo** on the message puts it back, and so does **Status**, **Active** in Browse.
 - A button switches to the session's client for you.
 - **Refresh** (F5) reads the server again. Ctrl+0 comes back to Today.
-- A session with nothing new for 14 days is not listed. The line **Older open sessions** at the bottom counts them for each client; click a name to see them in **Browse**.
+- A session with nothing new for 14 days is not listed. The line **Older open sessions:** at the bottom counts them for each client; click a name to see them in **Browse**.
 - **Finished in the last 2 days**, at the bottom of the list, opens the shipped and closed sessions.
 - **CLIENT_… could not be read** means that client's folder didn't answer. The other clients are still shown.
 - If the server can't be reached, the last rows stay and their buttons are off.
 
-#### Find an order
+The **Shops** numbers on a client's row are described in section 10.
 
-Press **Ctrl+K**, or click **Find an order in any session** in the middle of the top bar (on a narrow window, the search icon), and type the order number. The list under it shows every session of every client that has it, with Ready or Blocked and the tracking number. The chosen client comes first, then the newest. **Esc** clears and closes it.
-
-The left end of the top bar shows the client and the open session. Click the session to open one of the client's newest five, **Browse all sessions** or **Open folder**. On Today and Reports it says **All clients**: picking a client there opens its sessions in Browse, and **New session** asks which client it is for.
-
-![The Find an order box listing the sessions that have an order](img/en/find-order.png)
-
-- A click opens that session with the cursor on the order. **Enter** does the same when the number matches exactly, or when you picked the row with the arrow keys. **Esc** closes the box.
-- Type at least three characters to see numbers that only start like that.
-- The first search reads every session, so it takes longer on a slow server. Results appear while it reads.
-
-### 3. Choose a client
+### 4. Choose a client
 
 Each session, stock file and report belongs to one client.
 
@@ -71,46 +73,55 @@ Each session, stock file and report belongs to one client.
 
 ![The client menu open, listing the clients with Refresh clients, New client… and Manage clients… below](img/en/client-menu.png)
 
-### 4. Start a session and load the files
+### 5. Start a session and load the files
 
 A session holds one day's orders for one client.
 
 1. Click **New session**. The new session has today's date in its name, for example `2026-10-16_4`.
-2. In **Orders file**, drop the Shopify orders export on the box. You can also click **Choose file…**. To merge several CSV files into one input, click **Choose folder…**.
+2. If Setup shows **Newest in Downloads** on the empty **Orders file** card, click **Use** to load that export. Or, in **Orders file**, drop the Shopify orders export on the box. You can also click **Choose file…**. To merge several CSV files into one input, click **Choose folder…**.
 3. In **Stock file**, do the same with the warehouse stock export. Leave it empty if you want the stock from the last run. When **Inventory memory** is **On**, a run with no stock file starts from the stock the last run left. A stock file you load is always used as it is.
 4. Choose **Allocation strategy**:
-   - **Oldest first** fills strictly by order date. No order waits behind a newer one. More orders may be part-filled.
-   - **Multi-item first** fills orders that can go out whole before partial ones. A few old orders may wait longer for stock.
+    - **Oldest first** fills strictly by order date. No order waits behind a newer one. More orders may be part-filled.
+    - **Multi-item first** fills orders that can go out whole before partial ones. A few old orders may wait longer for stock.
+5. Leave **Count already shipped items** on **Off**. Then items that Shopify marks fulfilled are left out, so they are not packed twice. Turn it **On** only if you must pack them again. They are then packed and exported like the rest, and they lower the stock in inventory memory. Removing such a line gives the units back.
+6. If a yellow box lists warnings, read them. If the file is the right one, click **Continue anyway**.
 
 ![The Setup tab with a new session and no files loaded](img/en/setup-empty.png)
 
 ![The Setup tab with the orders file loaded and the stock file still empty](img/en/setup-loaded.png)
 
-> **Tip:** **Run analysis** stays grey until the orders file is loaded.
+> **Tip:** **Run analysis** stays grey until the orders file is loaded and its warnings are accepted. The **Run summary** card says why.
 
-### 5. Run the analysis
+### 6. Run the analysis
 
 1. Check the **Run summary** card on the right. It says how many orders and lines the run takes, which stock and which strategy.
 2. Click **Run analysis**. You can also press **Ctrl+R**.
 3. Wait. The Setup page shows the step the run is on. When the run finishes, the **Results** tab opens.
 
-### 6. Read the results
+### 7. Check the results
 
 Click **Results** in the sidebar. The table has one row for each order.
 
-- **Ready** means the whole order can ship. **Blocked** means at least one SKU line is short, so the whole order waits. Excel files and Settings still call it **Fulfillable**.
+- **Ready** means the whole order can ship. **Blocked** means at least one SKU line is short, so the whole order waits. Excel files and Settings still say **Fulfillable** for Ready and **Not Fulfillable** for Blocked.
 - The buttons **All**, **Ready** and **Blocked** show how many orders there are of each. Click one to see only those.
-- To find an order, type in the search box **Order, customer or SKU**.
-- To narrow the list, click **Filters** and tick as many as you need under **Courier**, **Tags** or **Flags**. The number on the button shows how many are on. Tick **Starts with** to match only the beginning of a number, name or SKU. The flags are **Repeat**, **Unknown SKU**, **Low stock** and **3 or more lines**. To keep the choice for later, click **Save as view**; find it again under **Views**.
+- To find an order, type an order number, customer or SKU in the search box.
+- To narrow the list, click **Filters** and tick as many as you need under **Courier**, **Tags** or **Flags**. The number on the button shows how many are on. Tick **Starts with** to match only the beginning of a number, name or SKU. The flags are **Repeat**, **Unknown SKU**, **Low stock**, **3 or more lines**, **Partly shipped**, **Already shipped** and **Not checked**. **Clear all** turns the filters off. To keep the choice for later, click **Save as view**; find it again under **Views**.
 - To choose and order the columns, click **Columns**. **Status** and **Order** always stay first.
 - Click a row. The **Order detail** pane on the right says whether the order can ship and, if it cannot, why. An order short of stock shows one line for each missing SKU. The copy button beside the order number copies it.
 - **Checks passed** at the end of the filter bar means the last run's self-check found nothing. A banner over the table means it did: open it to read what.
 - To hold a ready order, click **Hold** in the detail pane. To mark a blocked order as ready, click **Mark ready**.
-- Tick the boxes at the start of several rows to act on those orders together. The buttons appear under the table.
-- To make packing lists and stock exports, click **Export**. See section 7.
+- Tick the boxes at the start of several rows to act on those orders together. Under the table you get **Tag**, **Export**, **Remove SKU…**, **Exclude** (take the orders out of this run) and **Clear**. **Undo** (Ctrl+Z) takes a change back.
+- To make packing lists and stock exports, click **Export**. See section 8.
 - To see what to ask the client for, click **Short SKUs** beside **Blocked**. It lists each SKU that keeps an order blocked, with **Ordered**, **In stock**, **Short**, **Orders blocked** and **Only this missing**. Click a row to see its orders, then **Show in orders** to open them in the table. **Copy list for client** copies every short SKU with its product and quantity, ready to paste into an email or a sheet. SKUs that are not in the stock file are not listed; a line above the list says how many orders they block. The search box works here; the order filters do not. The tab appears only when the session has stock numbers.
 
 ![The Results tab](img/en/results.png)
+
+#### Items already shipped
+
+- A line over the table, or beside **Checks passed**, says how many orders had items left out because the shop marks them fulfilled.
+- A **!** mark means a line is **Partly shipped** or **Already shipped**. Open the order and read the yellow box. Check in the shop how many to send before you pack it.
+- A partly shipped line goes on the packing list with its full quantity, and Packing Tool shows no mark for it.
+- The Excel report lists these lines on the sheet **Already shipped**.
 
 > **Note:** A repeat order is marked, but it is never held. It stays ready.
 
@@ -123,7 +134,35 @@ To add a product to an order:
 3. Change **Quantity** if you need more than one.
 4. Click **Add**. To take it back, click **Undo**.
 
-#### Compare with the client's sites
+### 8. Make the packing lists and stock exports
+
+1. On the **Results** tab, click **Export**. The export panel opens on the right. Every packing list and stock export not made yet in this session is ticked; one already made is marked **Already made** and left unticked. **Out of date** means the orders changed after it was made, so make it again. Each shows how many orders it holds, with its filter under its name.
+2. Untick what you don't need. The line under the packing lists says whether every ready order is on one of them. **Show** lists the orders that are on none.
+3. If a stock export is ticked, under **Packaging** choose **Leave out** (no packaging materials), **Include** (in the stock export) or **Own file** (a file of their own).
+4. Tick **Make barcode labels too** if you want one label PDF for each packing list.
+5. Click **Export** with the number of files, for example **Export 2 files**. The panel lists what happened to each file. If one couldn't be written, close it in the other program and export again. Close the panel with **×**.
+
+![The export panel beside the orders, with packing lists and a stock export ticked](img/en/export-panel.png)
+
+The packing lists are saved in the session's `packing_lists` folder. Stock exports are saved in its `stock_exports` folder. Packing Tool reads the lists from `packing_lists`.
+
+> **Note:** If the orders change after a packing list is made, make the list again. The new list replaces the old one.
+
+### 9. Find an order
+
+Press **Ctrl+K**, or click **Find an order in any session** in the middle of the top bar (on a narrow window, the search icon), and type the order number. The list under it shows every session of every client that has it, with Ready or Blocked and the tracking number. The chosen client comes first, then the newest. **Esc** clears and closes it.
+
+The left end of the top bar shows the client and the open session. Click the session to open one of the client's newest five, **Browse all sessions** or **Open folder**. On Today and Reports it says **All clients**: picking a client there opens its sessions in Browse, and **New session** asks which client it is for.
+
+![The Find an order box listing the sessions that have an order](img/en/find-order.png)
+
+- A click opens that session with the cursor on the order. **Enter** does the same when the number matches exactly, or when you picked the row with the arrow keys. **Esc** closes the box.
+- Type at least three characters to see numbers that only start like that.
+- The first search reads every session, so it takes longer on a slow server. Results appear while it reads.
+
+### 10. Work with the client's shop
+
+#### The client's sites
 
 Click the globe icon at the top right. The window shows the chosen client's sites, next to the app: each shop set up in **Shops…** by name (or Shopify while there is none), then PostOne and DPD. This window only shows the sites; the app reads a shop only for the counts below, and for one order when you press **Compare with the page**.
 
@@ -132,13 +171,19 @@ Click the globe icon at the top right. The window shows the chosen client's site
 3. If a site refuses to sign in here, click **Normal browser**.
 4. To remove this client's sign-ins from this PC, click **⋯**, then **Sign out…**.
 
+#### Start a session from a downloaded export
+
+1. In the sites window, download the orders export from the shop as usual. The file goes to the Downloads folder.
+2. A strip in the window names the file and how many orders it holds. Click **New session** (or **Use in** with the session's name, when the open session has no orders file yet).
+3. To check the shop against our sessions instead, click **Compare**. See section 13.
+
 #### Open an order in the shop
 
 This needs the shop to be set up in ⋯ → **Shops…**.
 
 1. On **Results**, click the order, then click **Open in shop** (or right-click the row). The shop opens on that order, with our items and tracking numbers in a panel beside it.
 2. If the client has several shops, choose the one the order is from. The app asks once for each orders file.
-3. Compare, then click **Checked, next**. Results shows a tick by each checked order, and **Filters → Not checked** leaves the rest. If the order's items change later, the tick goes away.
+3. Compare, then click **Checked, next**. The arrows go to the previous and next order, and **Checked. Untick** takes the tick off. Results shows a tick by each checked order, and **Filters → Not checked** leaves the rest. If the order's items change later, the tick goes away.
    On a Shopify order, **Compare with the page** reads that one order from the shop and shows where the SKUs or units differ. It needs the sign-in from this window. It never ticks **Checked** for you.
 4. Click a tracking number to open the courier's page. PostOne numbers that start with R have no page.
 
@@ -156,7 +201,7 @@ Today can show how many orders each client's Shopify or WooCommerce shop has, su
 
 The numbers then stand on the client's row on Today, under **In the shops**. Every PC sees the numbers, with the time and the PC that read them. The app asks a shop only when someone presses **Read now** or **Test read**, one shop at a time; opening Today reads nothing. **Read now** keeps a number younger than 5 minutes instead of asking again. Only a PC signed in to a shop can read it. For Shopify, a 0 from a count with a fulfilment choice but no payment or date filter is checked against other counts first. When every number is old, the time is said once at the top; otherwise the old number's shop says its own. A **Today only** or **This month** number read on an earlier day or month is not shown. When a read fails, the shop's line says why in red, never a number; pointing at the reason shows the last number read. If a sign-in is needed, click **Sign in** there.
 
-#### Test session: try other stock numbers
+### 11. Test session: try other stock numbers
 
 Use it to check an orders file, or to see what more stock would free. Choose a client, click the arrow beside **New session**, then **Test session**.
 
@@ -166,35 +211,11 @@ Use it to check an orders file, or to see what more stock would free. Choose a c
 
 A yellow bar says a test is open. **Changed** lists the orders that became Ready or Blocked compared with the stock file. Change numbers beside the table and click **Run again**.
 
-A test stays on this PC: nothing goes to history, stock memory, statistics or Packer. Export, labels, order changes, tags and undo are off. **Close test** ends it; its numbers are not kept, and a test cannot be turned into a session. To do the work for real, load the files in a new session.
+A test stays on this PC: nothing goes to history, stock memory, statistics or Packing Tool. Export, labels, order changes, tags and undo are off. **Close test** ends it; its numbers are not kept, and a test cannot be turned into a session. To do the work for real, load the files in a new session.
 
 A SKU that is not in the stock file blocks its orders until you type a number for it.
 
-### 7. Make the packing lists and stock exports
-
-1. On the **Results** tab, click **Export**. The export panel opens on the right. Every packing list and stock export not made yet in this session is ticked; one already made is marked and left unticked. Each shows how many orders it holds, with its filter under its name.
-2. Untick what you don't need. The line under the packing lists says whether every ready order is on one of them. **Show** lists the orders that are on none.
-3. Under **Packaging**, choose **Leave out** (no packaging materials), **Include** (in the stock export) or **Own file** (a file of their own).
-4. Tick **Make barcode labels too** if you want one label PDF for each packing list.
-5. Click **Export**. The panel lists what happened to each file. If one couldn't be written, close it in the other program and export again. Close the panel with **×**.
-
-![The export panel beside the orders, with packing lists and a stock export ticked](img/en/reports.png)
-
-The packing lists are saved in the session's `packing_lists` folder. Stock exports are saved in its `stock_exports` folder. Packing Tool reads the packing lists from that folder.
-
-> **Note:** If the orders change after a packing list is made, make the list again. The new list replaces the old one.
-
-#### Compare with the shop's orders
-
-Click **Reports** → **Compare with shop**, choose the client, then the shop's orders export (**Choose file…**, drop it on the page, or **Compare** on a download in Client sites).
-
-The orders that don't agree are in five lists: **Missed**, **Cancelled**, **Changed**, **Packed, still open** and **Sent, not packed**. The line under the table counts the rest.
-
-- In **Missed**, tick the orders and click **New session with … orders**. An order that is already Ready in a session can't be ticked: pack it from that session.
-- If the client's shop marks orders fulfilled before they are packed, tick **Fulfilled orders may not be sent yet**.
-- A click on a row opens the order in its session; the arrow opens it in the shop.
-
-### 8. Open an earlier session in Browse
+### 12. Earlier sessions: Browse
 
 1. Click **Browse** in the sidebar.
 2. Click a tab to filter the sessions: **All**, **Active**, **Closed**, **Abandoned** or **Archived**.
@@ -208,9 +229,40 @@ The **Status** column shows how far a session has come: **Loaded**, **Analysed**
 - A session is **Shipped** when every packed order has a tracking number from the reference label tool.
 - Only you close a session: tick it, click **Status** and choose **Closed**.
 - **Paused** (a list was ended with orders unpacked), **Stale** (no packing for 7 days) and **Incomplete** (closed after packing started, before it finished) are listed under **Needs attention**.
-- **Abandoned** and **Archived** sessions are set aside.
+- **Abandoned** and **Archived** sessions are set aside. Tick **Show archived** to see archived ones under **All**.
+- An **Active** or **Closed** session with nothing new for 30 days is archived by itself.
+- Tick two or more sessions and click **Export combined stock** to get one stock export for them all.
+- **Comment…** adds a note that everyone who opens the client sees.
 
-### 9. Tools: reference labels and barcodes
+### 13. Reports
+
+Click **Reports** in the sidebar (Ctrl+6). Choose the client, or **All clients**, and the dates: **This month**, **Last month**, **Last 30 days**, **Last 3 months** or your own dates.
+
+| Tab | What it shows |
+|---|---|
+| **Sessions** | Each session with its orders, packed count and missing tracking. Click a row to open it. |
+| **To check** | Orders that are **Not packed** or have **No tracking**. |
+| **Compare with shop** | Where the shop and our sessions don't agree. |
+| **Clients** | Orders and items per client, compared with the period before. |
+| **Products** | Units sold by SKU. |
+| **Busy days** | Orders per week and per weekday. |
+| **Packing** | Packing speed by client, session or packer. |
+
+**Export to CSV** saves the table. If the file isn't saved, close it in Excel and try again.
+
+![The Reports screen listing sessions](img/en/reports.png)
+
+#### Compare with the shop
+
+Open the **Compare with shop** tab, choose the client, then give it the shop's orders export: **Choose file…**, drop it on the page, or **Compare** on a download in Client sites. Best: all orders from the last 30 days. If the file has no order status, answer whether all its orders are still open.
+
+The orders that don't agree are in five lists: **Missed**, **Cancelled**, **Changed**, **Packed, still open** and **Sent, not packed**. The line under the table counts the rest.
+
+- In **Missed**, the orders are ticked for you, except ones already Ready, loaded or excluded. Check the ticks and click **New session with … orders**. An order that is already Ready in a session can't be ticked: pack it from that session.
+- If the client's shop marks orders fulfilled before they are packed, tick **Fulfilled orders may not be sent yet**.
+- A click on a row opens the order in its session; the arrow opens it in the shop.
+
+### 14. Tools: courier labels and barcodes
 
 Click **Tools** in the sidebar. The tools need an open session. They read the session's files and save into its folder.
 
@@ -218,11 +270,12 @@ Click **Tools** in the sidebar. The tools need an open session. They read the se
 
 To stamp the reference number on each courier label:
 
-1. Click **Choose PDF…** next to **Labels PDF** and pick the courier labels file.
-2. Click **Choose CSV…** next to **Mapping CSV** and pick the mapping file.
-3. Check **Output folder**. To save somewhere else, click **Change…**.
-4. Choose **Driver** or **Raw ZPL** under **Print mode**, then pick the printer. The choice is saved on this PC.
-5. Click **Process labels**. When the labels are ready, click **Print…**.
+1. Under **Labels from**, choose **PostOne** or **Speedy, DHL, FedEx**.
+2. Click **Choose PDF…** next to **Labels PDF** and pick the courier labels file.
+3. With **PostOne** only: click **Choose CSV…** next to **Mapping CSV** and pick the PostOne export with the tracking and reference numbers. **Speedy, DHL, FedEx** needs no CSV.
+4. Check **Output folder**. To save somewhere else, click **Change…**.
+5. Choose **Driver** or **Raw ZPL** under **Print mode**, then pick the printer. The choice is saved on this PC.
+6. Click **Process labels**. When the labels are ready, click **Print…** (with **Raw ZPL** the button is **Print** and sends straight to the printer).
 
 To make barcode labels for a packing list:
 
@@ -230,7 +283,7 @@ To make barcode labels for a packing list:
 2. Tick **Add QR labels (order number)** if you need QR codes.
 3. Click **Generate barcode labels**. Each list gets its own folder, which **Output folder** shows.
 
-### 10. Logs
+### 15. Logs
 
 Click **Logs** in the sidebar. The log lists what the app did and any problems it found.
 
@@ -239,11 +292,11 @@ Click **Logs** in the sidebar. The log lists what the app did and any problems i
 3. To find a message, type in **Search messages and sources**.
 4. To see the details of an error, click ▸ on the **Error** row.
 5. Tick **Follow the newest entry** to keep the latest line in view. Tick **Wrap long messages** to read long lines.
-6. To keep a copy of the log, click **Save as text**.
+6. To keep a copy, click **Save as text**. It saves the entries shown now, so choose **All** first if you need everything.
 
 ![The Logs tab with the Info entries from a new session and the Follow the newest entry box ticked](img/en/logs.png)
 
-### 11. When something goes wrong
+### 16. When something goes wrong
 
 Each message below is the text the app shows.
 
@@ -252,7 +305,7 @@ Each message below is the text the app shows.
 The Setup page says **This PC can't reach the fulfilment server**. The sidebar says **Server unreachable**. Your loaded files stay loaded.
 
 1. Click **Retry** in the sidebar.
-2. If it still fails, click **Server connection…** and check the server path.
+2. If it still fails, click **Server connection…** and check the server path. If you change it, click **Save** and restart the app.
 3. If it still fails, ask the person who looks after the server.
 
 #### Another PC changed this session
@@ -269,6 +322,24 @@ When you add a product, the list can offer a SKU marked **Not in the stock file*
 1. Check the SKU for typing mistakes.
 2. If the SKU is right, click **Add anyway**.
 
+#### The orders file couldn't be read
+
+Excel often saves CSV files in the wrong encoding. Save the file as **CSV UTF-8**, then click **Replace**.
+
+#### A column is missing
+
+The card says **No … column**, for example **No SKU column**. Check that you loaded the right file. If the shop's export changed its column names, click the button that opens **Orders mapping** or **Stock mapping**.
+
+#### A file couldn't be written
+
+The message says **Couldn't write** and the file name. Close the file in Excel, check the server connection, then export again.
+
+#### The app doesn't start: Cannot Connect to Server
+
+1. Check this PC's network.
+2. Click **Retry**.
+3. If it still fails, ask the person who looks after the server for the right path. Type it in, click **Test Connection**, then click **Retry**.
+
 ---
 
 ## Part 2 — Setting up
@@ -276,7 +347,7 @@ When you add a product, the list can offer a SKU marked **Not in the stock file*
 ### Create a client
 
 1. Open the client menu and click **New client…**.
-2. In **Name**, type the client's name. The **ID** is suggested from it. Change it if you need to: letters, numbers and underscores only, and it can't be changed later.
+2. In **Name**, type the client's name. The **ID** is suggested from it. Change it if you need to: letters, numbers and underscores only, up to 20, and it can't be changed later.
 3. In **Copy settings from**, choose **Defaults** or another client.
 4. Choose a **Group** and a **Colour** if you need them. Tick **Pin to the top of the client list** to list the client first.
 5. Click **Create client**. The new client starts with the default Shopify settings. You can change them later on the **Profile** page.
@@ -299,13 +370,13 @@ When you add a product, the list can offer a SKU marked **Not in the stock file*
 
 ### Client settings
 
-Click **Client settings** at the bottom of the sidebar. Choose a page on the left. Click **Save** to keep your changes. Click **Cancel** to close the window without saving.
+Click **Client settings** at the bottom of the sidebar. Choose a page on the left. Click **Save** to keep your changes. Click **Cancel** to close the window. If you have unsaved changes, the app asks: **Keep editing**, **Discard** or **Save & close**.
 
 ### Profile
 
 ![The Profile page with the client name, group, colour, pinned switch and statistics](img/en/settings-profile.png)
 
-- Change the **Name** and the **Group**. Turn on **Pinned** to pin the client to the top of the sidebar.
+- Change the **Name** and the **Group**. Turn on **Pinned** to pin the client to the top of the client menu.
 - **Statistics** is read only. It shows **Sessions**, **Last session** and **Last accessed**.
 - The page also has **Archive client…** and **Delete client…**. See section "Archive, restore or delete a client".
 
@@ -361,7 +432,7 @@ The stock mapping page works like **Orders mapping**, for the warehouse stock fi
 
 ![The Reports page listing one packing list and one stock export, each with its filter and match count](img/en/settings-reports.png)
 
-- This page lists the packing lists and stock exports that the client makes from **Results**. See section 7.
+- This page lists the packing lists and stock exports that the client makes from **Results**. See section 8.
 - Click **Add packing list** or **Add stock export** to add a report.
 - Each report has a filter. Only the orders that match it go into the report.
 
@@ -371,6 +442,6 @@ The stock mapping page works like **Orders mapping**, for the warehouse stock fi
 
 - An order can carry internal tags. Tags are grouped in categories, and each tag belongs to one category.
 - Click **Add category** to make a new category.
-- The category with the **Write-off** badge is the packaging category. See **Packaging write-off** in section 7.
+- The category with the **Write-off** badge is the packaging category. Its tags are the packaging an order uses up; see **Packaging** in section 8.
 
 Getting help: click ⋯ and then **User guide**, or press **F1**, to open this guide.
