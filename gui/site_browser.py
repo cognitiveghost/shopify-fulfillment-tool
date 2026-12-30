@@ -163,6 +163,11 @@ def profile_for(key: str) -> QWebEngineProfile:
     profile = QWebEngineProfile(f"{key}_{current}", QApplication.instance())
     profile.setPersistentStoragePath(str(path))
     profile.setCachePath(str(path / "cache"))
+    # Qt's default drops session cookies on quit, which is how a sign-in without
+    # "Remember me" is kept. Sign out removes the folder, these with it.
+    profile.setPersistentCookiesPolicy(
+        QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies
+    )
     _profiles[key] = profile
     return profile
 
