@@ -19,6 +19,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
 from gui.components import show_error
+from gui.parallel import in_order
 from gui.session_browser_widget import _STATUS_KEYS, _read_tracking
 from gui.shop_counts import ShopCounts
 from gui.today_bridge import mount_today_page
@@ -39,6 +40,10 @@ class _Reads(QObject):
     listed = Signal(int, str, object)  # run, server path, [client ids]
     client = Signal(int, str, str, object)  # run, client id, name, sessions or None
     done = Signal(int, bool)  # run, the server was lost
+
+
+# Clients read at once. The cards still fill in the clients' order.
+CLIENTS_AT_ONCE = 4
 
 
 def _stamp_tracking(sessions) -> None:
@@ -94,9 +99,8 @@ def read_all(profile_manager, session_manager, reads, run: int, stop: threading.
             lost = True
             return
         reads.listed.emit(run, str(base), client_ids)
-        for client_id in client_ids:
-            if stop.is_set():
-                return
+
+        def read(client_id: str) -> tuple:
             name = client_id
             try:
                 config = profile_manager.load_client_config(client_id) or {}
@@ -108,7 +112,10 @@ def read_all(profile_manager, session_manager, reads, run: int, stop: threading.
                 logger.warning("Today: CLIENT_%s couldn't be read", client_id, exc_info=True)
                 sessions = None
             # A share that dropped reads as an empty client: check before believing it.
-            if not _reachable(base):
+            return client_id, name, sessions, _reachable(base)
+
+        for client_id, name, sessions, reachable in in_order(read, client_ids, CLIENTS_AT_ONCE, stop.is_set):
+            if not reachable:
                 lost = True
                 return
             reads.client.emit(run, client_id, name, sessions)
