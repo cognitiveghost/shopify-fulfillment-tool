@@ -13,6 +13,7 @@ from shopify_tool.shipped_lines import (
     NO_ORDER_NUMBER,
     PART_SHIPPED,
     SHIPPED_BEFORE,
+    AllFulfilled,
     split_shipped,
 )
 from shopify_tool.stock_ledger import (
@@ -352,9 +353,10 @@ def _clean_and_prepare_data(
         orders_df, orders_mappings, include=column_mappings.get("include_shipped", False)
     )
     if had_lines and orders_df.empty:
-        raise ValueError(
-            _("Every line in the orders file is already shipped. To analyse them, turn on "
-              "Count already shipped items on Setup.")
+        raise AllFulfilled(
+            _("Fulfilled orders left out: {count}. The file has nothing else, so there is "
+              "nothing to analyse. To bring them in, turn on Count already shipped items on Setup.",
+              count=len(_shipped["orders"]))
         )
 
     # Apply mappings to orders DataFrame

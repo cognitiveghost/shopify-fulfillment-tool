@@ -30,6 +30,14 @@ ALREADY_SHIPPED = "Already_Shipped"  # bool
 _LINE_FIELDS = ("SKU", "Quantity", "Product_Name")
 
 
+class AllFulfilled(ValueError):
+    """Every order in the file is fulfilled and left out: nothing to analyse."""
+
+
+class NothingLeft(str):
+    """A run's failure message that is meant for the person, not only for Logs."""
+
+
 def _column(df: pd.DataFrame, mappings: dict, internal: str) -> str | None:
     """The frame's header for an internal field, mapped or already renamed."""
     for header, name in mappings.items():

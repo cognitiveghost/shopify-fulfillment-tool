@@ -276,7 +276,7 @@ class OrderDesk(QObject):
             for line in lines if line.get("Already_Shipped") is True
         ]
         counted = _(
-            "Already shipped, do not pack again: {items}", items=", ".join(gone)
+            "Already shipped in Shopify, check it was not sent before packing: {items}", items=", ".join(gone)
         ) if gone else ""
         return " ".join(n for n in (counted, check, shipped, self._note, stale) if n)
 

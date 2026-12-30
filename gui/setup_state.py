@@ -358,8 +358,8 @@ def _card(slot: FileSlot, covered: bool) -> dict:
 def _shipped_switch(on: bool) -> dict:
     if on:
         text = _(
-            "Items the orders file marks fulfilled are analysed like the rest and "
-            "marked. Inventory memory is not changed."
+            "Items the orders file marks fulfilled are analysed and counted like "
+            "the rest, and marked."
         )
     else:
         text = _("Items the orders file marks fulfilled are left out, so they are not packed again.")

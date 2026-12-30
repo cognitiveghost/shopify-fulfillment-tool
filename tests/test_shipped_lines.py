@@ -3,11 +3,12 @@
 import pandas as pd
 import pytest
 
+from gui.export_state import _fulfilled_warning
 from gui.order_desk import OrderDesk
 from gui.orders_view import classify_columns, order_payload
 from gui.results_bridge import checks_view
-from shopify_tool import core, preflight
-from shopify_tool.shipped_lines import split_shipped
+from shopify_tool import core, preflight, stock_ledger
+from shopify_tool.shipped_lines import NothingLeft, split_shipped
 
 STATUS = "Lineitem fulfillment status"
 MAPPINGS = {
@@ -159,7 +160,7 @@ def test_the_results_banner_names_every_left_out_order():
     view = checks_view(run(orders(*rows)).stats["self_check"])
     assert "already shipped, left out: 8" in view["title"]
     assert "partly shipped orders: 1" in view["title"]
-    assert len(view["notes"]) == 9
+    assert len(view["notes"]) == 10  # and the count of fulfilled orders
 
 
 def test_the_excel_report_has_its_own_sheet(tmp_path):
@@ -253,7 +254,7 @@ def test_counted_lines_run_like_any_other_and_are_marked():
     assert "Already_Shipped" in classify_columns(result.final_df)[1]
     view = checks_view(result.stats["self_check"])
     assert "counted: 1" in view["title"]
-    assert view["notes"] == ["#1: already shipped, counted (TEE ×2)"]
+    assert view["notes"][1:] == ["#1: already shipped, counted (TEE ×2)"]
 
 
 def test_a_file_with_every_line_shipped_runs_when_counted():
@@ -267,29 +268,6 @@ def test_a_file_without_shipped_lines_is_unchanged_by_the_switch():
     assert not core.counts_shipped(result.final_df)
     assert "shipped" not in result.stats["self_check"]
     assert result.stats["self_check"]["include_shipped"] is True
-
-
-def test_a_counted_run_leaves_inventory_memory_alone(tmp_path):
-    from unittest.mock import Mock
-
-    orders_file, stock_file = tmp_path / "orders.csv", tmp_path / "stock.csv"
-    orders(("#1", "TEE", 1, "fulfilled")).to_csv(orders_file, index=False)
-    STOCK.to_csv(stock_file, index=False)
-    profiles = Mock()
-    profiles.get_inventory_memory.return_value = {"enabled": True, "skus": {"TEE": 5}}
-    profiles.load_shopify_config.return_value = {"inventory_memory": {"enabled": True}}
-    profiles.load_client_config.return_value = {}
-    profiles.base_path = tmp_path
-    profiles.get_client_directory.return_value = tmp_path
-    ok, path, df, _stats = core.run_full_analysis(
-        str(stock_file), str(orders_file), str(tmp_path / "out"), ",", ",",
-        {"column_mappings": {"orders": MAPPINGS, "stock": {"SKU": "SKU", "Stock": "Stock"}},
-         "_include_shipped": True},
-        client_id="TEST", profile_manager=profiles,
-    )
-    assert ok, path
-    assert core.counts_shipped(df)
-    profiles.save_inventory_memory.assert_not_called()
 
 
 def _memory_session(tmp_path, stock):
@@ -329,35 +307,55 @@ def _memory_session(tmp_path, stock):
         assert ok, message
         return memory["skus"]["TEE"]
 
+    go.session, go.profiles, go.memory = session, profiles, memory
     return go
 
 
-def test_switching_back_and_forth_takes_shipped_units_from_memory_once(tmp_path):
+def test_switching_back_and_forth_counts_the_shipped_units_the_same_each_time(tmp_path):
     go = _memory_session(tmp_path, {"TEE": 10})
     frame = orders(("#1", "TEE", 3, "fulfilled"), ("#2", "TEE", 2, "pending"))
-    assert [go(frame, counted) for counted in (False, True, False, True, False)] == [8] * 5
+    assert [go(frame, c) for c in (False, True, False, True, False)] == [8, 5, 8, 5, 8]
 
 
-def test_a_line_that_ships_before_a_counted_run_leaves_memory_drawn_once(tmp_path):
+def test_a_line_that_shipped_since_it_was_drawn_stays_drawn_once(tmp_path):
     go = _memory_session(tmp_path, {"TEE": 10})
     assert go(orders(("#1", "TEE", 3, "pending"), ("#2", "TEE", 2, "pending")), False) == 5
     frame = orders(("#1", "TEE", 3, "fulfilled"), ("#2", "TEE", 2, "pending"))
-    assert [go(frame, counted) for counted in (True, False)] == [5, 5]
+    assert [go(frame, c) for c in (False, True, False, True)] == [5, 5, 5, 5]
 
 
-def test_a_counted_first_run_does_not_stop_the_next_run_updating_memory(tmp_path):
-    go = _memory_session(tmp_path, {"TEE": 10})
-    frame = orders(("#1", "TEE", 3, "fulfilled"), ("#2", "TEE", 2, "pending"))
-    assert [go(frame, counted) for counted in (True, False)] == [10, 8]
-
-
-def test_edits_leave_memory_alone_after_the_marked_lines_are_removed():
-    from unittest.mock import Mock
-
+def test_removing_a_counted_line_gives_its_units_back_to_memory(tmp_path):
     from gui.main_window_pyside import follow_inventory_memory
 
-    profiles = Mock()
-    result = run(orders(("#1", "TEE", 1, "fulfilled"), ("#2", "CAP", 1, "pending")), _include_shipped=True)
-    left = result.final_df[result.final_df["Order_Number"] == "#2"]
-    follow_inventory_memory(profiles, "TEST", "/s/2026-01-01_1", left, counted=True)
-    profiles.save_inventory_memory.assert_not_called()
+    go = _memory_session(tmp_path, {"TEE": 10})
+    frame = orders(("#1", "TEE", 3, "fulfilled"), ("#2", "TEE", 2, "pending"))
+    assert go(frame, True) == 5
+    df = pd.read_pickle(go.session / "analysis" / "current_state.pkl")
+    left = stock_ledger.with_stock_left(df[df["Order_Number"] != "#1"])  # as removing it does
+    follow_inventory_memory(go.profiles, "TEST", str(go.session), left)
+    assert go.memory["skus"]["TEE"] == 8
+
+
+def test_fulfilled_orders_left_out_are_counted_in_a_warning():
+    view = checks_view(run(orders(
+        ("#1", "TEE", 1, "fulfilled"), ("#2", "CAP", 1, "fulfilled"), ("#3", "MUG", 1, "pending"),
+    )).stats["self_check"])
+    assert view["notes"][0].startswith("Fulfilled orders left out: 2.")
+
+
+def test_a_file_of_only_fulfilled_orders_says_how_many_and_how_to_bring_them_in(tmp_path):
+    orders_file, stock_file = tmp_path / "orders.csv", tmp_path / "stock.csv"
+    orders(("#1", "TEE", 1, "fulfilled"), ("#2", "CAP", 1, "fulfilled")).to_csv(orders_file, index=False)
+    STOCK.to_csv(stock_file, index=False)
+    ok, message, _df, _stats = core.run_full_analysis(
+        str(stock_file), str(orders_file), str(tmp_path / "out"), ",", ",",
+        {"column_mappings": {"orders": MAPPINGS, "stock": {"SKU": "SKU", "Stock": "Stock"}}},
+    )
+    assert not ok and isinstance(message, NothingLeft)
+    assert "left out: 2." in message and "Count already shipped items" in message
+
+
+def test_the_export_panel_warns_about_fulfilled_orders_without_holding_them_back():
+    df = run(orders(("#1", "TEE", 1, "fulfilled"), ("#2", "CAP", 1, "pending")), _include_shipped=True).final_df
+    assert "Shopify: 1." in _fulfilled_warning(df)
+    assert _fulfilled_warning(run(orders(("#2", "CAP", 1, "pending"))).final_df) == ""

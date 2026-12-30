@@ -136,6 +136,13 @@ def _shipped_notes(shipped: dict) -> list[str]:
         _("{order}: check how many to send, a line is partly shipped", order=order)
         for order in shipped["partial"]
     ]
+    whole = sum(1 for entry in shipped["orders"] if entry["all"])
+    if shipped.get("counted") and shipped["lines"]:
+        notes.insert(0, _("Items already fulfilled in Shopify are included. "
+                          "Check they were not sent before packing."))
+    elif whole:
+        notes.insert(0, _("Fulfilled orders left out: {count}. Turn on Count already shipped "
+                          "items on Setup to bring them in.", count=whole))
     for entry in shipped["orders"]:
         items = ", ".join(entry["items"])
         if shipped.get("counted"):

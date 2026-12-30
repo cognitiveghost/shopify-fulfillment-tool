@@ -69,18 +69,13 @@ from shopify_tool.undo_manager import UndoManager
 logger = logging.getLogger(__name__)
 
 
-def follow_inventory_memory(
-    profile_manager, client_id: str, session_path: str, df: pd.DataFrame, counted: bool = False
-) -> None:
+def follow_inventory_memory(profile_manager, client_id: str, session_path: str, df: pd.DataFrame) -> None:
     """Memory follows this session's state only while this session owns it.
 
     Module-level, not a method, so the save-path tests can call
     MainWindow.save_session_state on a plain namespace. Takes its inputs, not
     the window, because it runs on the write queue's thread (AUDIT-07-H2).
     """
-    # `counted` too: the marked lines may all have been removed since the run.
-    if counted or core.counts_shipped(df):
-        return  # already shipped items never draw memory down
     this = Path(session_path).name
     memory = profile_manager.get_inventory_memory(client_id) or {}
     if memory.get("session") != this:
@@ -1312,11 +1307,9 @@ class MainWindow(QMainWindow):
         profile = getattr(self, "active_profile_config", None) or {}
         inv = profile.get("inventory_memory") or {}
         if inv.get("enabled"):
-            shipped = ((self.analysis_stats or {}).get("self_check") or {}).get("shipped") or {}
-            counted = bool(shipped.get("counted") and shipped.get("lines"))
             submit_or_run(
                 queue, session_path, INVENTORY_MEMORY,
-                lambda: follow_inventory_memory(profile_manager, client_id, session_path, df, counted),
+                lambda: follow_inventory_memory(profile_manager, client_id, session_path, df),
             )
 
         # current_state.pkl above is the state; this only mirrors it.

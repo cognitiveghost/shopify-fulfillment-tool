@@ -28,7 +28,13 @@ from .packed_orders import load_session_signals, union_history_with_packed
 from .rules import RuleEngine
 from .session_manager import SessionManagerError, session_input_path, store_input
 from .set_decoder import decode_sets_in_orders
-from .shipped_lines import ALREADY_SHIPPED, left_out_units, split_shipped
+from .shipped_lines import (
+    ALREADY_SHIPPED,
+    AllFulfilled,
+    NothingLeft,
+    left_out_units,
+    split_shipped,
+)
 from .stock_ledger import (
     FULFILLABLE,
     NO_SKU_SUFFIX,
@@ -873,51 +879,79 @@ def baseline_stock_df(baseline: dict) -> pd.DataFrame:
     )
 
 
-def write_memory_baseline(session_path, skus: dict, names: dict | None) -> None:
+def write_memory_baseline(
+    session_path, skus: dict, names: dict | None, gone: dict | None = None, held: bool = False
+) -> None:
     if session_path:
         atomic_write_json(
-            _baseline_path(session_path), {"skus": skus, "names": names or {}}
+            _baseline_path(session_path), {"skus": skus, "names": names or {},
+                                     **({"gone": gone, "held": held} if gone else {})}
         )
 
 
 def _draw_shipped_from_baseline(
     orders_df: pd.DataFrame, config: dict, session_path
 ) -> pd.DataFrame | None:
-    """The stock for a re-run that leaves out lines this session already drew.
+    """The stock for a re-run of a session that drew lines since marked shipped.
 
-    The session's baseline is the stock before its orders. A line the last run
-    drew and the export now marks shipped has left the warehouse, so the
-    baseline loses it for good: otherwise memory gets the units back. Returns
-    None when nothing changes; the new baseline is written with the results.
+    The session's baseline is the stock before its orders. A line a run drew
+    while it was waiting, and the export now marks shipped, has left the
+    warehouse: left out, the baseline loses its units, or memory would get them
+    back. A run that counts shipped lines draws it itself, so the units go back
+    into the baseline. "gone" keeps those units, "held" says whether they are
+    off the baseline now. Returns None when nothing changes; the new baseline is
+    written with the results.
     """
     baseline = read_memory_baseline(session_path)
+    if baseline is None:
+        return None
     mappings = (config.get("column_mappings") or {}).get("orders") or {}
-    gone = left_out_units(orders_df, mappings)
-    if baseline is None or gone.empty:
+    shipped = left_out_units(orders_df, mappings)
+    if config.get("set_decoders") and not shipped.empty:
+        shipped = decode_sets_in_orders(shipped, config["set_decoders"])
+
+    gone = dict(baseline.get("gone") or {})
+    held = bool(baseline.get("held"))
+    found = False
+    state = Path(session_path) / "analysis" / session_state.STATE_FILE
+    if not shipped.empty and state.exists():
+        previous = pd.read_pickle(state)
+        previous = previous[drawing_rows(previous)]
+        if ALREADY_SHIPPED in previous.columns:
+            # Counted as already shipped: it was never waiting.
+            previous = previous[~previous[ALREADY_SHIPPED].eq(True)]
+        drawn = previous.groupby(
+            [previous["Order_Number"].map(lambda n: order_text(str(n))), previous["SKU"].map(str)]
+        )["Quantity"].sum()
+    else:
+        drawn = {}
+    new: dict = {}
+    for (order, sku), quantity in shipped.groupby(["Order_Number", "SKU"])["Quantity"].sum().items():
+        take = min(quantity, drawn.get((order, sku), 0))
+        if take > 0 and sku in baseline["skus"]:
+            new[f"{order}\t{sku}"] = int(take)
+            found = True
+
+    hold = not config.get("_include_shipped")
+    if not found and (not gone or hold == held):
         return None
-    if config.get("set_decoders"):
-        gone = decode_sets_in_orders(gone, config["set_decoders"])
-    try:
-        previous = pd.read_pickle(Path(session_path) / "analysis" / session_state.STATE_FILE)
-    except FileNotFoundError:
-        return None
-    previous = previous[drawing_rows(previous)]
-    if ALREADY_SHIPPED in previous.columns:
-        # Counted, not drawn: it had already left when that run saw it.
-        previous = previous[~previous[ALREADY_SHIPPED].eq(True)]
-    drawn = previous.groupby(
-        [previous["Order_Number"].map(lambda n: order_text(str(n))), previous["SKU"].map(str)]
-    )["Quantity"].sum()
     skus = dict(baseline["skus"])
-    changed = False
-    for key, quantity in gone.groupby(["Order_Number", "SKU"])["Quantity"].sum().items():
-        take = min(quantity, drawn.get(key, 0))
-        if take > 0 and key[1] in skus:
-            skus[key[1]] -= int(take)
-            changed = True
-    if not changed:
-        return None
-    config["_memory_baseline_new"] = {"skus": skus, "names": baseline.get("names") or {}}
+
+    def move(units: dict, sign: int) -> None:
+        for key, quantity in units.items():
+            sku = key.split("\t", 1)[1]
+            if sku in skus:
+                skus[sku] += sign * quantity
+
+    if held:
+        move(gone, 1)
+    for key, quantity in new.items():
+        gone[key] = gone.get(key, 0) + quantity
+    if hold:
+        move(gone, -1)
+    config["_memory_baseline_new"] = {
+        "skus": skus, "names": baseline.get("names") or {}, "gone": gone, "held": hold,
+    }
     return baseline_stock_df(config["_memory_baseline_new"])
 
 
@@ -1333,8 +1367,7 @@ def build_inventory_names(
 
 
 def counts_shipped(df: pd.DataFrame) -> bool:
-    """The frame holds lines that already left the warehouse. Inventory memory
-    must not be drawn down by them a second time."""
+    """The frame holds lines the export marks shipped, counted by the switch."""
     return ALREADY_SHIPPED in df.columns and bool(df[ALREADY_SHIPPED].eq(True).any())
 
 
@@ -1524,7 +1557,9 @@ def _save_results_and_reports(
             state_saved = True
             reduced = (run_config or {}).get("_memory_baseline_new")
             if reduced:
-                write_memory_baseline(session_path, reduced["skus"], reduced["names"])
+                write_memory_baseline(
+                    session_path, reduced["skus"], reduced["names"], reduced["gone"], reduced["held"]
+                )
             atomic_write_json(Path(analysis_dir) / "analysis_stats.json", stats)
             logger.info("Initial session state files saved successfully")
         except Exception:
@@ -1609,9 +1644,7 @@ def _save_results_and_reports(
             stats["export_unsaved"] = True
 
     # Persist inventory memory if enabled (or unconditionally update the SKU snapshot)
-    if counts_shipped(final_df):
-        logger.info("Inventory memory not updated: this run counts already shipped lines")
-    elif (
+    if (
         profile_manager
         and client_id
         and "Final_Stock" in final_df.columns
@@ -1942,11 +1975,6 @@ def run_full_analysis(
         if use_session_mode:
             _record_orders_hash(session_manager, working_path, orders_file_path)
 
-        if counts_shipped(final_df):
-            # This run never owns inventory memory, so a baseline it made would
-            # stop the next normal run from updating memory.
-            _discard_unsaved_baseline(config, session_path)
-
         # Return success
         logger.info("Analysis completed successfully!")
         return True, primary_path, final_df, stats
@@ -1966,6 +1994,9 @@ def run_full_analysis(
         error_msg = f"CSV parsing error: {e!s}"
         logger.exception(error_msg)
         return False, error_msg, None, None
+    except AllFulfilled as e:
+        logger.warning(str(e))
+        return False, NothingLeft(e), None, None
     except ValueError as e:
         error_msg = f"Validation error: {e!s}"
         logger.exception(error_msg)

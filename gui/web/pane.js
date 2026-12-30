@@ -193,7 +193,7 @@ function paneShipped(o) {
   const lines = o.lines || [];
   const gone = lines.filter((l) => l.Already_Shipped === true).map((l) => str(l.SKU) || str(l.Product_Name));
   if (gone.length) {
-    box.append(el("p", "verdict-text", t("Already shipped, do not pack again: {items}", { items: gone.join(", ") })));
+    box.append(el("p", "verdict-text", t("Already shipped in Shopify, check it was not sent before packing: {items}", { items: gone.join(", ") })));
   }
   const left = lines.map((l) => str(l.Shipped_Before)).find(Boolean);
   if (left) box.append(el("p", "verdict-text", t("Already shipped, left out: {items}", { items: left })));
