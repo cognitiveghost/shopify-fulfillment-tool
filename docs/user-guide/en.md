@@ -126,7 +126,7 @@ To add a product to an order:
 Click ⋯, then **Client sites…**. The window shows the chosen client's sites, next to the app: each shop set up in **Shops…** by name (or Shopify while there is none), then PostOne and DPD. This window only shows the sites; the app reads a shop only for the counts below, and for one order when you press **Compare with the page**.
 
 1. The first time, click **⋯** in the window, then **Addresses…**, and enter the client's site addresses. Every PC sees them.
-2. Sign in on the site. Each client has its own sign-ins, saved on this PC only.
+2. Sign in on the site. Each client has its own sign-ins, saved on this PC only. They stay after the app is closed, until you sign out or the site ends them. Anyone using this Windows account can then open the site.
 3. If a site refuses to sign in here, click **Normal browser**.
 4. To remove this client's sign-ins from this PC, click **⋯**, then **Sign out…**.
 
