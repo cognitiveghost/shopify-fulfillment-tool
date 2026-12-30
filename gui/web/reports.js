@@ -43,8 +43,16 @@ function options(what, list) {
     .join("");
 }
 
+const OUT = '<svg class="glyph" viewBox="0 0 24 24"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>';
+
 function cellHtml(cell, cls) {
   const classes = `${cls} ${cell.cls || ""}`.trim();
+  if (cell.check !== undefined) {
+    return `<td class="${esc(classes)}"><input type="checkbox" data-check="${esc(cell.id)}" aria-label="${esc(cell.label)}"${cell.check ? " checked" : ""}${cell.off ? " disabled" : ""}></td>`;
+  }
+  if (cell.open !== undefined) {
+    return `<td class="${esc(classes)}"><button class="btn ghost compact icon" type="button" data-open="${esc(cell.open)}" title="${esc(cell.label)}" aria-label="${esc(cell.label)}">${OUT}</button></td>`;
+  }
   if (cell.tone) {
     return `<td class="${esc(classes)}"><span class="badge ${esc(cell.tone)}">${esc(cell.t)}</span></td>`;
   }
@@ -85,6 +93,37 @@ function chartHtml(chart) {
   return `<section class="chart"><h2>${esc(chart.title)}</h2><p>${esc(chart.note)}</p><div class="bars">${bars}</div></section>`;
 }
 
+function startHtml(start) {
+  const n = start.newest;
+  const newest = n
+    ? `<div class="newest"><div><div class="dim cap">${esc(n.title)}</div><span class="mono">${esc(n.name)}</span> <span class="dim">· ${esc(n.meta)}</span></div><span class="spacer"></span><button class="btn secondary" type="button" data-act="use">${esc(n.use)}</button></div>`
+    : "";
+  return `<div class="mid"><div class="dropzone"><span class="dropzone-text">${esc(start.drop)}</span><div class="dropzone-buttons"><button class="btn primary" type="button" data-act="shop">${esc(start.open)}</button><button class="btn secondary" type="button" data-act="choose">${esc(start.choose)}</button></div><span class="dropzone-note">${esc(start.note)}</span></div>${newest}</div>`;
+}
+
+function askHtml(ask) {
+  return `<div class="mid"><div class="askbox"><b>${esc(ask.title)}</b><p>${esc(ask.text)}</p><div class="dropzone-buttons"><button class="btn primary" type="button" data-act="yes">${esc(ask.yes)}</button><button class="btn secondary" type="button" data-act="choose">${esc(ask.choose)}</button></div></div></div>`;
+}
+
+function renderCompare(s) {
+  const c = s.compare;
+  els.pickFile.hidden = !c;
+  els.pickPeriod.hidden = Boolean(c);
+  els.fileLabel.textContent = (c && c.file_label) || "";
+  els.fileSpan.textContent = (c && c.file_span) || "";
+  els.files.innerHTML = c ? options("file", c.files).replace(/data-pick="file"/g, 'data-act="file"') : "";
+  els.warnings.innerHTML = ((c && c.warnings) || []).map((line) => `<span>${esc(line)}</span>`).join("");
+  els.waits.hidden = !(c && c.switch);
+  if (c && c.switch) {
+    els.waitsBox.checked = c.switch.on;
+    els.waitsLabel.textContent = c.switch.label;
+  }
+  els.action.hidden = !(c && c.action);
+  els.action.textContent = (c && c.action) || "";
+  els.action.disabled = Boolean(c && c.action_off);
+  els.action.title = (c && c.action_off) || "";
+}
+
 function showMenus() {
   for (const menu of document.querySelectorAll(".menu")) {
     menu.hidden = menu.id !== `menu-${page.menu}`;
@@ -98,6 +137,7 @@ function render() {
   const active = document.activeElement;
   const focusedRow = active && active.dataset ? active.dataset.row : undefined;
   const focusedSort = active && active.dataset ? active.dataset.sort : undefined;
+  const focusedCheck = active && active.dataset ? active.dataset.check : undefined;
   els.clientLabel.textContent = s.client_label;
   els.periodLabel.textContent = s.period_label;
   els.periodText.textContent = s.period_text;
@@ -116,7 +156,7 @@ function render() {
 
   els.segments.hidden = !s.segments.length;
   els.segments.innerHTML = s.segments
-    .map((g) => `<button class="segment" type="button" role="radio" aria-checked="${Boolean(g.on)}" data-pick="segment" data-value="${esc(g.key)}">${esc(g.label)}${g.count ? ` <span class="segment-count">${esc(g.count)}</span>` : ""}</button>`)
+    .map((g) => `<button class="segment" type="button" role="radio" aria-checked="${Boolean(g.on)}"${g.off ? ` disabled title="${esc(g.off)}"` : ""} data-pick="segment" data-value="${esc(g.key)}">${esc(g.label)}${g.count ? ` <span class="segment-count">${esc(g.count)}</span>` : ""}</button>`)
     .join("");
   els.pickStatus.hidden = !s.statuses.length;
   els.statusLabel.textContent = s.status_label || "";
@@ -128,12 +168,15 @@ function render() {
   draw(els.menuCourier, options("courier", s.couriers));
   // Status sits on the left; on To check the courier goes to the far side.
   els.toolsGap.hidden = !s.segments.length;
+  renderCompare(s);
   els.tools.hidden = !(s.segments.length || s.statuses.length || s.couriers.length);
 
   const shown = `${s.tabs.findIndex((tab) => tab.on)}:${s.table ? s.table.id : ""}`;
   const scroll = shown === page.shown ? els.body.scrollTop : 0;
   page.shown = shown;
-  if (s.empty) els.body.innerHTML = `<div class="empty">${esc(s.empty)}</div>`;
+  if (s.compare && s.compare.start) els.body.innerHTML = startHtml(s.compare.start);
+  else if (s.compare && s.compare.ask) els.body.innerHTML = askHtml(s.compare.ask);
+  else if (s.empty) els.body.innerHTML = `<div class="empty">${esc(s.empty)}</div>`;
   else if (s.table) els.body.innerHTML = tableHtml(s.table);
   else if (s.charts.length) els.body.innerHTML = `<div class="charts">${s.charts.map(chartHtml).join("")}</div>`;
   else els.body.innerHTML = "";
@@ -145,7 +188,8 @@ function render() {
   els.showThem.textContent = s.show_them;
   els.unreadable.innerHTML = s.unreadable.map((line) => `<span>${esc(line)}</span>`).join("");
   showMenus();
-  if (focusedRow !== undefined) document.querySelector(`[data-row="${CSS.escape(focusedRow)}"]`)?.focus();
+  if (focusedCheck !== undefined) document.querySelector(`[data-check="${CSS.escape(focusedCheck)}"]`)?.focus();
+  else if (focusedRow !== undefined) document.querySelector(`[data-row="${CSS.escape(focusedRow)}"]`)?.focus();
   else if (focusedSort !== undefined) document.querySelector(`[data-sort="${CSS.escape(focusedSort)}"]`)?.focus();
   page.renders += 1;
   document.documentElement.dataset.renders = String(page.renders);
@@ -168,11 +212,17 @@ function onClick(event) {
     }
     return;
   }
-  if (find(".menu") && !find("[data-pick]")) return;
+  if (find(".menu") && !find("[data-pick]") && !find("[data-act]")) return;
   page.menu = "";
   showMenus();
   if (!bridge) return;
-  if ((found = find("[data-pick]"))) bridge.pick(found.dataset.pick, found.dataset.value);
+  // A box or an arrow sits in a row: they are asked first.
+  if ((found = find("[data-check]"))) bridge.compare("tick", found.dataset.check);
+  else if ((found = find("[data-open]"))) bridge.compare("open_shop", found.dataset.open);
+  else if ((found = find("[data-act]"))) bridge.compare(found.dataset.act, found.dataset.value || "");
+  else if (find("#waits-box")) bridge.compare("waits", "");
+  else if (find("#waits")) return;
+  else if ((found = find("[data-pick]"))) bridge.pick(found.dataset.pick, found.dataset.value);
   else if ((found = find("[data-sort]"))) bridge.sortBy(Number(found.dataset.sort));
   else if ((found = find("[data-row]"))) bridge.openRow(found.dataset.row);
   else if (find("#show-them")) bridge.pick("show_never", "");
@@ -184,7 +234,7 @@ function onKey(event) {
   if (event.key === "Escape" && page.menu) {
     page.menu = "";
     showMenus();
-  } else if (event.key === "Enter" && event.target.dataset && event.target.dataset.row && page.bridge) {
+  } else if (event.key === "Enter" && event.target.tagName !== "BUTTON" && event.target.dataset && event.target.dataset.row && page.bridge) {
     page.bridge.openRow(event.target.dataset.row);
   }
 }
@@ -204,7 +254,9 @@ function bind() {
     statusLabel: "status-label", menuStatus: "menu-status", onlyNever: "only-never", toolsGap: "tools-gap",
     pickCourier: "pick-courier", courierLabel: "courier-label", menuCourier: "menu-courier", body: "body",
     foot: "foot", showThem: "show-them", footRight: "foot-right", unreadable: "unreadable",
-    themeVars: "theme-vars", toast: "toast", toastText: "toast-text",
+    pickFile: "pick-file", pickPeriod: "pick-period", fileLabel: "file-label", fileSpan: "file-span",
+    files: "files", warnings: "warnings", waits: "waits", waitsBox: "waits-box", waitsLabel: "waits-label",
+    action: "action", themeVars: "theme-vars", toast: "toast", toastText: "toast-text",
   };
   for (const name of Object.keys(ids)) els[name] = document.getElementById(ids[name]);
   document.addEventListener("click", onClick);

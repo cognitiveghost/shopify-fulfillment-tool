@@ -5,7 +5,9 @@ so the same checks run as on a real one. Every address is on a reserved domain.
 """
 
 import json
+import threading
 from datetime import datetime, timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 import shiboken6
@@ -632,3 +634,67 @@ def test_renaming_a_shop_keeps_a_count_this_version_cannot_read():
 ])
 def test_a_shop_title_says_the_client_unless_its_name_does(client, shop, title):
     assert _title(client, shop) == title
+
+
+ORDER_ANSWER = {"order": {
+    "id": 601, "name": "#1001", "fulfillment_status": None, "cancelled_at": None,
+    "customer": {"first_name": "Made"},
+    "line_items": [{"sku": "A", "title": "Thing", "quantity": 2, "current_quantity": 2,
+                    "fulfillable_quantity": 2}],
+}}
+
+
+@pytest.mark.parametrize(
+    ("body", "lands_on", "error"),
+    [
+        (json.dumps(ORDER_ANSWER), None, None),
+        ("<p>x</p>", "https://accounts.shopify.com/lookup", shops.SIGN_IN),
+        (json.dumps({"order": {"id": 999}}), None, "unreadable"),
+    ],
+)
+def test_one_order_is_read_from_its_json(qtbot, monkeypatch, body, lands_on, error):
+    asked = []
+
+    def load(reader, job):
+        asked.append(job.urls[0])
+        reader._page.setHtml(body, QUrl(lands_on or job.urls[0]))
+
+    monkeypatch.setattr(shop_reader.ShopReader, "_load", load)
+    reader, got = shop_reader.ShopReader(), []
+    reader.read_order("order-read", SHOPIFY, "601", "#1001", got.append)
+    qtbot.waitUntil(lambda: bool(got), timeout=10_000)
+    assert asked == ["https://admin.shopify.com/store/demo/orders/601.json"]
+    assert got[0].error == error
+    if not error:
+        assert got[0].order["lines"] == [{"sku": "A", "name": "Thing", "current": 2, "left": 2}]
+    reader.cancel()
+
+
+def test_a_missing_order_is_said_at_once(qtbot, monkeypatch):
+    """A real 404, from a server on this PC."""
+
+    class NotFound(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(404)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"errors": "Not Found"}')
+
+        def log_message(self, *_args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), NotFound)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(
+        shop_reader.ShopReader, "_load", lambda r, job: r._page.load(QUrl(job.urls[0]))
+    )
+    reader, got = shop_reader.ShopReader(timeout_ms=60_000), []
+    shop = {**SHOPIFY, "address": f"http://127.0.0.1:{server.server_port}"}
+    try:
+        reader.read_order("order-404", shop, "601", "#1001", got.append)
+        qtbot.waitUntil(lambda: bool(got), timeout=10_000)
+    finally:
+        reader.cancel()
+        server.shutdown()
+        server.server_close()
+    assert got[0].error == "not_found"

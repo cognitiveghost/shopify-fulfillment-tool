@@ -1,7 +1,7 @@
 """The client's own sites in a window of the app, to compare with an export.
 
-This window only shows: it reads nothing from a page (gui/shop_reader.py does,
-ADR 0026), and no page gets a web channel, so a site cannot reach the app. Each client has its own browser profile, stored on
+This window only shows: it reads nothing from a page it shows (gui/shop_reader.py
+loads its own, ADR 0026), and no page gets a web channel, so a site cannot reach the app. Each client has its own browser profile, stored on
 this PC only; passwords are not stored (QtWebEngine has no password manager).
 
 Imported only when the window is first opened, so a failure here leaves the
@@ -10,7 +10,10 @@ rest of the app alone.
 
 import logging
 import shutil
+import sqlite3
 import sys
+import time
+from contextlib import closing
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -51,6 +54,7 @@ from PySide6.QtWidgets import (
 
 from gui.components.browser_bar import (
     AddressBox,
+    DownloadStrip,
     MessageStrip,
     SiteSwitch,
     icon_button,
@@ -140,6 +144,31 @@ def _remove_old(folder: Path, current: int) -> None:
             shutil.rmtree(folder / str(number), ignore_errors=True)
 
 
+def _stored_sign_ins(path: Path) -> str:
+    """What a profile's cookie file holds, for the log: counts only, never a
+    value or a site. Read before the profile opens the file."""
+    file = path / "Cookies"
+    if not file.is_file():
+        return "no cookie file"
+    # Chromium counts microseconds from 1601.
+    now = int((time.time() + 11_644_473_600) * 1_000_000)
+    try:
+        uri = f"{file.as_uri()}?mode=ro&immutable=1"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            total, session, expired, wordpress = db.execute(
+                "SELECT COUNT(*), TOTAL(is_persistent = 0),"
+                " TOTAL(is_persistent = 1 AND expires_utc < ?),"
+                " TOTAL(name LIKE 'wordpress_logged_in%') FROM cookies",
+                (now,),
+            ).fetchone()
+    except (sqlite3.Error, ValueError) as e:
+        return f"cookie file not readable ({type(e).__name__})"
+    return (
+        f"{total} cookies on disk ({session:.0f} session, {expired:.0f} expired, "
+        f"{wordpress:.0f} WordPress sign-in)"
+    )
+
+
 def profile_for(key: str) -> QWebEngineProfile:
     """The persistent profile called `key`, made on first use.
 
@@ -160,9 +189,23 @@ def profile_for(key: str) -> QWebEngineProfile:
     _remove_old(folder, current)
     path = folder / str(current)
     path.mkdir(exist_ok=True)
+    client = key.rsplit("_", 1)[0]
+    others = sorted(
+        d.name for d in storage_root().glob(f"{client}_*") if d.name != key
+    )
+    logger.info(
+        "Client sites: opening %s, folder %s: %s; other folders for this client: %s",
+        key, current, _stored_sign_ins(path), ", ".join(others) or "none",
+    )
     profile = QWebEngineProfile(f"{key}_{current}", QApplication.instance())
     profile.setPersistentStoragePath(str(path))
     profile.setCachePath(str(path / "cache"))
+    # Qt's default drops session cookies on quit, which is how a sign-in without
+    # "Remember me" is kept. Sign out stops using the folder and deletes it
+    # (_remove_old: best effort, retried when the profile is next opened).
+    profile.setPersistentCookiesPolicy(
+        QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies
+    )
     _profiles[key] = profile
     return profile
 
@@ -187,6 +230,8 @@ def close_profiles() -> None:
     """Destroy every profile, which writes its cookies to disk. Every page
     using one must be gone first."""
     _release_pages(None)
+    if _profiles:
+        logger.info("Client sites: closing %s", ", ".join(sorted(_profiles)))
     while _profiles:
         _key, profile = _profiles.popitem()
         shiboken6.delete(profile)
@@ -344,6 +389,8 @@ class SiteBrowserWindow(QWidget):
         self._site = client_sites.SITES[0][0]
         self._released = False
         self.order_panel: QWidget | None = None  # gui/order_desk.py adds it
+        self.exports = None  # gui/downloaded_exports.py, set by ui_manager
+        self.downloaded: list = []  # downloads.Export, the strip's files
 
         self.setWindowTitle(_("Client sites — {client}", client=self.client_name))
         self.setMinimumSize(900, 600)
@@ -421,6 +468,12 @@ class SiteBrowserWindow(QWidget):
 
         self.status = MessageStrip(self)
         layout.addWidget(self.status)
+        self.download_strip = DownloadStrip(self)
+        self.download_strip.acted.connect(self._use_downloads)
+        self.download_strip.compared.connect(self._compare_downloads)
+        self.download_strip.removed.connect(self._leave_out)
+        self.download_strip.closed.connect(self.drop_downloads)
+        layout.addWidget(self.download_strip)
 
         self.stack = QStackedWidget(self)
         self.empty_page = QWidget(self)
@@ -649,6 +702,9 @@ class SiteBrowserWindow(QWidget):
             return
         if ok:
             self.status.clear()
+            view = self._views.get(site)
+            if view is not None and shops.is_sign_in_url(view.url().toString()):
+                logger.info("Client sites: %s shows a sign-in page", self._key)
         else:
             self.status.setText(_("The page didn't load. Try Reload."))
 
@@ -711,9 +767,73 @@ class SiteBrowserWindow(QWidget):
         done = QWebEngineDownloadRequest.DownloadState.DownloadCompleted
         if download.state() == done:
             path = Path(download.downloadDirectory()) / download.downloadFileName()
-            self.status.setText(_("Saved to {path}", path=str(path)))
+            saved = _("Saved to {path}", path=str(path))
+            self.status.setText(saved)
+            if self.exports is not None:
+                self.exports.read(path, lambda found, m=saved: self._offer(found, m))
         else:
             self.status.setText(_("The download didn't finish."))
+
+    def set_exports(self, exports) -> None:
+        self.exports = exports
+
+    def _offer(self, found: list, saved: str) -> None:
+        """An orders export came down: put it on the strip."""
+        if self._released or not shiboken6.isValid(self) or not found:
+            return
+        have = {export.digest for export in self.downloaded}
+        for export in found:
+            if export.digest not in have:
+                have.add(export.digest)
+                self.downloaded.append(export)
+        if self.status.text() == saved:
+            self.status.clear()  # the strip says it now
+        self.refresh_downloads()
+
+    def refresh_downloads(self) -> None:
+        if self._released or self.exports is None:
+            return
+        files = [(e.digest, e.name, e.orders) for e in self.downloaded]
+        action = self.exports.action_label(len(files)) if files else ""
+        reason = self.exports.blocked() if files else ""
+        warning = self.exports.skipped_text(self.downloaded)
+        self.download_strip.show_files(files, action, reason or warning, bool(reason))
+
+    def _use_downloads(self) -> None:
+        if self.exports is None or self.exports.blocked():
+            self.refresh_downloads()
+            return
+        taken = [e.digest for e in self.downloaded]
+
+        def used() -> None:
+            self.downloaded = [e for e in self.downloaded if e.digest not in taken]
+            if not self._released:
+                self.refresh_downloads()
+                # An owned window stays over its owner: out of Setup's way.
+                self.hide()
+
+        skipped = sum({e.source: e.skipped for e in self.downloaded}.values())
+        self.exports.start([str(e.path) for e in self.downloaded], used, skipped)
+
+    def _compare_downloads(self) -> None:
+        if self.exports is None or not self.downloaded:
+            return
+        paths = list(dict.fromkeys(str(e.path) for e in self.downloaded))
+        self.hide()  # an owned window stays over its owner
+        self.exports.mw.compare_with_shop(self.client_id, paths)
+
+    def _leave_out(self, digest: str) -> None:
+        self.downloaded = [e for e in self.downloaded if e.digest != digest]
+        self.refresh_downloads()
+
+    def drop_downloads(self) -> None:
+        self.downloaded = []
+        self.refresh_downloads()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self.refresh_downloads()
 
     def edit_addresses(self) -> None:
         # Read again: another PC may have saved since this window opened.
@@ -812,5 +932,6 @@ class SiteBrowserWindow(QWidget):
         self._destroy_pages()
 
     def closeEvent(self, event) -> None:
+        self.drop_downloads()  # the files stay in Downloads
         save_window_geometry(self, self._settings, _GEOMETRY_KEY)
         super().closeEvent(event)

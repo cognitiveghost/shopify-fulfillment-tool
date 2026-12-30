@@ -97,3 +97,22 @@ td.grow { width: 40%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .col .bar { width: 62%; max-width: 44px; border-radius: 4px 4px 0 0; background: var(--text); }
 .col.part .bar { background: var(--surface); border: 1.5px solid var(--text); border-bottom: 0; }
 .col .l { height: 20px; padding-top: 4px; font-size: var(--type-caption-size); color: var(--text-secondary); white-space: nowrap; }
+
+/* Compare with shop */
+.pick[hidden], .switch-line[hidden], #action[hidden] { display: none; }
+.warnings { display: flex; flex-direction: column; color: var(--status-warning); font-weight: 700; }
+.warnings:empty { display: none; }
+#reports .tools { flex-wrap: wrap; }
+.switch-line { display: flex; align-items: center; gap: 6px; color: var(--text-secondary); white-space: nowrap; cursor: pointer; }
+th.ck, td.ck { width: 1%; padding-right: 0; }
+th.go1, td.go1 { width: 1%; }
+.glyph { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.mid { flex: 1; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 12px; padding: 24px; }
+.mid .dropzone { width: min(560px, 100%); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 28px 12px; border: 1px dashed var(--border); border-radius: var(--kit-radius); background: var(--surface-raised); text-align: center; }
+.dropzone-buttons { display: flex; gap: 6px; }
+.dropzone-note { font-size: var(--type-caption-size); color: var(--text-secondary); }
+.newest { width: min(560px, 100%); display: flex; align-items: center; gap: 10px; }
+.cap { font-size: var(--type-caption-size); }
+.mono { font-family: var(--font-family-mono); }
+.askbox { text-align: center; }
+.askbox .dropzone-buttons { justify-content: center; }

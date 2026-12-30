@@ -257,6 +257,7 @@ class Outcome:
     statuses: dict | None = None  # WooCommerce: slug -> (label, orders)
     complete: bool = True  # the links account for every order under "All"
     asked: datetime | None = None  # when the address with its date was made
+    order: dict | None = None  # one order's lines (shopify_tool/order_compare.py)
 
 
 def is_sign_in_url(url: str) -> bool:

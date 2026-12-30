@@ -20,6 +20,7 @@ from PySide6.QtCore import QLocale, QObject, Signal
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QFileDialog, QVBoxLayout, QWidget
 
+from gui.compare_view import CompareView
 from gui.components import show_error
 from gui.reports_bridge import mount_reports_page
 from gui.reports_state import (
@@ -177,6 +178,28 @@ def read_sessions(base, wanted: list, known: dict, reads, run: int, stop: thread
             reads.read_done.emit(run, lost)
 
 
+class _ReportsView(QWebEngineView):
+    """Takes a dropped export: a web view would open the file instead."""
+
+    filesDropped = Signal(object)  # [local path]
+
+    def dragEnterEvent(self, event) -> None:
+        super().dragEnterEvent(event)
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event) -> None:
+        super().dragMoveEvent(event)
+        if event.mimeData().hasUrls():
+            event.acceptProposedAction()
+
+    def dropEvent(self, event) -> None:
+        # Never the base class: that is the navigation.
+        paths = [url.toLocalFile() for url in event.mimeData().urls()]
+        event.acceptProposedAction()
+        self.filesDropped.emit([p for p in paths if p])
+
+
 class ReportsPage(QWidget):
     """Signals: what the operator asked to open, and that the server is gone."""
 
@@ -189,6 +212,7 @@ class ReportsPage(QWidget):
 
     def __init__(self, profile_manager, session_manager, parent=None):
         super().__init__(parent)
+        self.main_client = lambda: ""  # set by the main window
         self.profile_manager = profile_manager
         self.session_manager = session_manager
         self.query = Query()
@@ -200,9 +224,11 @@ class ReportsPage(QWidget):
         self._reads.read.connect(self._on_read)
         self._reads.read_done.connect(self._on_read_done)
 
+        self.compare = CompareView(profile_manager, session_manager, self)
+        self.compare.use_async = self.USE_ASYNC
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.view = QWebEngineView(self)
+        self.view = _ReportsView(self)
         self.bridge = mount_reports_page(self.view)
         layout.addWidget(self.view, 1)
         self.bridge.picked.connect(self.pick)
@@ -210,6 +236,12 @@ class ReportsPage(QWidget):
         self.bridge.sortRequested.connect(self._sort)
         self.bridge.rowRequested.connect(self._open_row)
         self.bridge.exportRequested.connect(self.export)
+        self.bridge.compareRequested.connect(self._compare_act)
+        self.view.filesDropped.connect(self._dropped)
+        self.compare.changed.connect(self._push)
+        self.compare.toastRaised.connect(self.bridge.raise_toast)
+        self.compare.serverLost.connect(self.serverLost)
+        self.compare.orderRequested.connect(self.orderRequested)
         self._push()
 
     def _reset(self, base: str | None) -> None:
@@ -242,6 +274,7 @@ class ReportsPage(QWidget):
             lost=self._lost or not self._connected,
             unreadable_clients=sum(s is None for s in self._sessions.values()),
             pending=frozenset(self._pending),
+            compare=self.compare.state(self.query.sort) if self.query.tab == "compare" else None,
         )
         self.bridge.set_state(state)
 
@@ -284,6 +317,8 @@ class ReportsPage(QWidget):
         """List every client's sessions again, then read what the view needs."""
         if not self._connected:
             return
+        if self.query.tab == "compare" and self.compare.client:
+            self.compare.refresh()
         base = str(self.profile_manager.base_path)
         if base != self._base:
             self.stop()  # a read of the old server has nothing left to say
@@ -330,11 +365,13 @@ class ReportsPage(QWidget):
         if self.query.client and self.query.client not in self._names:
             self.query = replace(self.query, client="")
         self._checked = set()
+        if self.query.tab == "compare" and not self.compare.client:
+            self._open_compare()
         self._read()
 
     def _read(self) -> None:
         """Read what the open view needs and has not been compared with the disk."""
-        if self._listing is not None or self._lost or not self._connected:
+        if self._listing is not None or self._lost or not self._connected or self.query.tab == "compare":
             self._push()
             return
         wanted = [s.path for s in needed(self.query, self._all(), date.today()) if s.path not in self._checked]
@@ -378,6 +415,14 @@ class ReportsPage(QWidget):
         q = self.query
         if what == "tab" and value in dict(TABS):
             q = replace(q, tab=value, only_never=False)
+        elif what == "segment" and q.tab == "compare":
+            self.compare.act("segment", value, self)
+            return
+        elif what == "client" and q.tab == "compare":
+            # Compare's own client: the other views keep theirs.
+            if value in self._names:
+                self.compare.open(value, self._names[value])
+            return
         elif what == "client":
             q = replace(q, client=value)
         elif what == "period" and value in ("month", "last", "30", "90"):
@@ -396,8 +441,35 @@ class ReportsPage(QWidget):
             q = replace(q, only_never=False)
         else:
             return
+        entered = q.tab == "compare" and self.query.tab != "compare"
         self.query = q
+        if entered:
+            self._open_compare()
         self._read()
+
+    def _open_compare(self) -> None:
+        """One client: the chosen one, else the last compared, else the main window's."""
+        for client in (self.query.client, self.compare.client or self.compare.last_client(), self.main_client()):
+            if client in self._names:
+                self.compare.open(client, self._names[client])
+                return
+
+    def show_compare(self, client: str, paths: list) -> None:
+        """Compare `client` with these files (the Client sites strip)."""
+        if client not in self._names:
+            config = self.profile_manager.load_client_config(client) or {}
+            self._names[client] = config.get("client_name") or client
+        self.query = replace(self.query, tab="compare", only_never=False)
+        self.compare.open(client, self._names[client])
+        self.compare.choose(paths)
+
+    def _compare_act(self, what: str, value: str) -> None:
+        if self.query.tab == "compare" and self._connected:
+            self.compare.act(what, value, self)
+
+    def _dropped(self, paths: list) -> None:
+        if self.query.tab == "compare":
+            self.compare.choose(paths)
 
     def pick_dates(self, start: str, end: str) -> None:
         try:
@@ -422,6 +494,9 @@ class ReportsPage(QWidget):
         if self._lost or not self._connected or not table or all(row["key"] != key for row in table["rows"]):
             return
         kind, _sep, rest = key.partition("|")
+        if kind == "cmp":
+            self.compare.open_row(rest)
+            return
         if kind == "c":
             self.query = replace(self.query, client=rest, tab="sessions", only_never=False)
             self._read()
@@ -447,7 +522,10 @@ class ReportsPage(QWidget):
             self.bridge.raise_toast(_("There is nothing to export."))
             return
         state = self.bridge.state
-        name = f"reports_{self.query.tab}_{state['from']}_{state['to']}.csv"
+        if self.query.tab == "compare":
+            name = f"compare_{self.compare.client}_{self.compare.which}_{date.today()}.csv"
+        else:
+            name = f"reports_{self.query.tab}_{state['from']}_{state['to']}.csv"
         path, _filter = QFileDialog.getSaveFileName(self, _("Export to CSV"), name, "CSV (*.csv)")
         if not path:
             return
@@ -464,6 +542,7 @@ class ReportsPage(QWidget):
         """The app is closing: tell the running reads to stop, and don't wait."""
         self._list_stop.set()
         self._read_stop.set()
+        self.compare.stop()
 
     def closeEvent(self, event):
         self.stop()
