@@ -42,8 +42,8 @@ logger = logging.getLogger(__name__)
 
 # Showing the page again reads again only after this long. F5 always does.
 REFRESH_AFTER_S = 30
-# A redraw after this many sessions, or this long with anything new to show.
-BATCH = 20
+# How often a running read hands over what it has. By time, not by count: a
+# redraw costs more the more there is, and a quick disk would ask for hundreds.
 FLUSH_S = 0.5
 # Sessions read at once. A slow share costs a round trip per file, so the
 # waiting overlaps; more would only crowd the share the other PCs work on.
@@ -155,7 +155,7 @@ def read_sessions(base, wanted: list, known: dict, reads, run: int, stop: thread
                     raise found
                 batch[path], was_read = found
                 count += was_read
-            if batch and (not left or len(batch) >= BATCH or time.monotonic() - flushed >= FLUSH_S):
+            if batch and (not left or time.monotonic() - flushed >= FLUSH_S):
                 # A share that dropped reads as empty sessions: don't keep those.
                 if not _reachable(base):
                     lost = True
