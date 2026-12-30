@@ -290,3 +290,74 @@ def test_a_counted_run_leaves_inventory_memory_alone(tmp_path):
     assert ok, path
     assert core.counts_shipped(df)
     profiles.save_inventory_memory.assert_not_called()
+
+
+def _memory_session(tmp_path, stock):
+    """run_full_analysis from inventory memory alone, with memory that keeps state."""
+    from unittest.mock import Mock
+
+    memory = {"enabled": True, "skus": dict(stock), "session": "earlier"}
+    profiles = Mock()
+    profiles.get_inventory_memory.side_effect = lambda *_: dict(memory)
+    profiles.load_shopify_config.side_effect = lambda *_: {"inventory_memory": dict(memory)}
+    profiles.load_client_config.return_value = {}
+    profiles.base_path = tmp_path
+    profiles.get_client_directory.return_value = tmp_path
+
+    def save(_client, skus, names_dict=None, session=None, only_if_session=None):
+        memory.update(skus=skus, session=session)
+
+    profiles.save_inventory_memory.side_effect = save
+    session = tmp_path / "2026-01-01_1"
+    for part in ("input", "analysis"):
+        (session / part).mkdir(parents=True)
+
+    sessions = Mock()
+    sessions.get_input_dir.return_value = session / "input"
+    sessions.get_analysis_dir.return_value = session / "analysis"
+    sessions.get_session_info.return_value = {}
+
+    def go(frame, counted):
+        orders_file = tmp_path / "orders.csv"
+        frame.to_csv(orders_file, index=False)
+        ok, message, _df, _stats = core.run_full_analysis(
+            None, str(orders_file), None, ",", ",",
+            {"column_mappings": {"orders": MAPPINGS, "stock": {}}, "_include_shipped": counted},
+            client_id="TEST", profile_manager=profiles, session_manager=sessions,
+            session_path=str(session),
+        )
+        assert ok, message
+        return memory["skus"]["TEE"]
+
+    return go
+
+
+def test_switching_back_and_forth_takes_shipped_units_from_memory_once(tmp_path):
+    go = _memory_session(tmp_path, {"TEE": 10})
+    frame = orders(("#1", "TEE", 3, "fulfilled"), ("#2", "TEE", 2, "pending"))
+    assert [go(frame, counted) for counted in (False, True, False, True, False)] == [8] * 5
+
+
+def test_a_line_that_ships_before_a_counted_run_leaves_memory_drawn_once(tmp_path):
+    go = _memory_session(tmp_path, {"TEE": 10})
+    assert go(orders(("#1", "TEE", 3, "pending"), ("#2", "TEE", 2, "pending")), False) == 5
+    frame = orders(("#1", "TEE", 3, "fulfilled"), ("#2", "TEE", 2, "pending"))
+    assert [go(frame, counted) for counted in (True, False)] == [5, 5]
+
+
+def test_a_counted_first_run_does_not_stop_the_next_run_updating_memory(tmp_path):
+    go = _memory_session(tmp_path, {"TEE": 10})
+    frame = orders(("#1", "TEE", 3, "fulfilled"), ("#2", "TEE", 2, "pending"))
+    assert [go(frame, counted) for counted in (True, False)] == [10, 8]
+
+
+def test_edits_leave_memory_alone_after_the_marked_lines_are_removed():
+    from unittest.mock import Mock
+
+    from gui.main_window_pyside import follow_inventory_memory
+
+    profiles = Mock()
+    result = run(orders(("#1", "TEE", 1, "fulfilled"), ("#2", "CAP", 1, "pending")), _include_shipped=True)
+    left = result.final_df[result.final_df["Order_Number"] == "#2"]
+    follow_inventory_memory(profiles, "TEST", "/s/2026-01-01_1", left, counted=True)
+    profiles.save_inventory_memory.assert_not_called()

@@ -902,6 +902,9 @@ def _draw_shipped_from_baseline(
     except FileNotFoundError:
         return None
     previous = previous[drawing_rows(previous)]
+    if ALREADY_SHIPPED in previous.columns:
+        # Counted, not drawn: it had already left when that run saw it.
+        previous = previous[~previous[ALREADY_SHIPPED].eq(True)]
     drawn = previous.groupby(
         [previous["Order_Number"].map(lambda n: order_text(str(n))), previous["SKU"].map(str)]
     )["Quantity"].sum()
@@ -1851,7 +1854,7 @@ def run_full_analysis(
             session_path,
         )
 
-        if config.get("_memory_baseline_reused") and not config.get("_include_shipped"):
+        if config.get("_memory_baseline_reused"):
             reduced = _draw_shipped_from_baseline(orders_df, config, session_path)
             if reduced is not None:
                 stock_df = reduced
@@ -1938,6 +1941,11 @@ def run_full_analysis(
         )
         if use_session_mode:
             _record_orders_hash(session_manager, working_path, orders_file_path)
+
+        if counts_shipped(final_df):
+            # This run never owns inventory memory, so a baseline it made would
+            # stop the next normal run from updating memory.
+            _discard_unsaved_baseline(config, session_path)
 
         # Return success
         logger.info("Analysis completed successfully!")

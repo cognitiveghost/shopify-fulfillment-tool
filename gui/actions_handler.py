@@ -1690,6 +1690,8 @@ class ActionsHandler(QObject):
         new_row["Is_Set_Component"] = False
         if "Part_Shipped" in new_row.index:
             new_row["Part_Shipped"] = False
+        if "Already_Shipped" in new_row.index:
+            new_row["Already_Shipped"] = False
 
         # Set Warehouse_Name from stock if available
         # Convert SKU to string for comparison (might be int/float)
