@@ -75,6 +75,8 @@ def _where(row: sc.Row) -> str:
     name = row.session.name if row.session else ""
     if row.where == sc.BLOCKED:
         return _("Blocked in {s}", s=name)
+    if row.where == sc.LOADED:
+        return _("Loaded in {s}, not analysed", s=name)
     if row.where == sc.EXCLUDED:
         return _("Excluded in {s}", s=name)
     if row.where == sc.READY:

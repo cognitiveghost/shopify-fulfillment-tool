@@ -95,7 +95,9 @@ def test_a_new_session_takes_the_ticked_orders_to_their_client(win, qtbot):
     _wait_open(qtbot, win)
     with open(win.orders_file_path, encoding="utf-8-sig", newline="") as f:
         assert [row["Name"] for row in csv.DictReader(f)] == ["#1"]
-    assert Path(win.session_path).is_dir()
+    # Before anything is analysed, Compare already knows the order is taken.
+    win.compare_with_shop("B", [str(win.export)])
+    assert [r["key"] for r in _state(win)["table"]["rows"]] == ["cmp|2"]
 
 
 def test_an_order_taken_meanwhile_stops_the_new_session(win):
@@ -149,3 +151,11 @@ def test_the_arrow_walks_the_list_beside_the_shop(win, qtbot, monkeypatch):
     assert panel.check_button.isHidden()
     win.order_desk.step(1)
     assert asked[-1].endswith("/orders/702")
+
+
+def test_a_damaged_session_is_said_and_nothing_is_ticked(win):
+    (Path(win.paths["B"]) / "session_info.json").write_text("{", encoding="utf-8")
+    (Path(win.paths["B"]).parent / "session_index.json").unlink(missing_ok=True)
+    _compare(win)
+    assert _state(win)["unreadable"]
+    assert _state(win)["compare"]["action"] == "New session with 0 orders"

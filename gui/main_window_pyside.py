@@ -56,6 +56,7 @@ from shopify_tool import (
     fulfillment_history,
     report_jobs,
     session_state,
+    shop_compare,
 )
 from shopify_tool.analysis import recalculate_statistics
 from shopify_tool.csv_utils import numbers_if_lossless
@@ -1695,13 +1696,18 @@ class MainWindow(QMainWindow):
             return _("The app is busy.")
         return ""
 
-    def new_session_from_compare(self, client_id: str, path: str) -> None:
+    def new_session_from_compare(self, client_id: str, path: str, keys: list) -> None:
         """A new session of `client_id` with the missed orders as its orders file."""
         if self.compare_blocked():
             return
 
         def load() -> None:
             self.main_tabs.setCurrentIndex(0)
+            # So Compare doesn't offer them again before this is analysed.
+            try:
+                shop_compare.write_taken(self.session_path, keys)
+            except (OSError, ValueError):
+                logger.exception("Noting the orders of %s", self.session_path)
             self.file_handler.load_export_files([path])
 
         def create() -> None:

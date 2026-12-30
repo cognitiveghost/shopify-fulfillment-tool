@@ -224,3 +224,31 @@ def test_without_status_two_lists_are_off_and_it_asks_first(tmp_path):
     off = {g["key"] for g in state["segments"] if g["off"]}
     assert off == {sc.CANCELLED, sc.SENT}
     assert state["compare"]["switch"] is None
+
+
+def test_packed_in_an_abandoned_session_is_not_missed(tmp_path):
+    gone = _session("2026-12-22_1", 22, results={1: True}, wanted={1: {"A": 1}}, packed=(1,),
+                    status="abandoned")
+    _shop, result = _run(tmp_path, [_line(1)], [gone])
+    assert not result.lists[sc.MISSED]
+    assert _numbers(result, sc.OPEN) == ["#1"]
+
+
+def test_loaded_but_not_analysed_is_unticked(tmp_path):
+    loaded = _session("2026-12-22_1", 22, wanted={1: {"A": 1}}, opened=False)
+    _shop, result = _run(tmp_path, [_line(1)], [loaded])
+    (row,) = result.lists[sc.MISSED]
+    assert row.where == sc.LOADED
+    assert not sc.ticked_by_default(row, result)
+
+
+def test_a_cancel_date_it_cannot_read_and_a_comma_quantity(tmp_path):
+    path = _export(tmp_path, _line(1, qty='"1,0"', cancelled="21.12.2026 10:00"))
+    order = sc.read_shop([path], COLUMNS).orders["1"]
+    assert order.cancelled
+    assert order.units == 1
+
+
+def test_the_orders_a_session_was_made_with_are_read_back(tmp_path):
+    sc.write_taken(tmp_path, ["1", "2"])
+    assert sc.read_session(tmp_path, {"column_mappings": {"orders": COLUMNS}}).taken == {"1", "2"}

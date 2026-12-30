@@ -73,7 +73,7 @@ def load(
     base = profile_manager.base_path
     out: dict = {
         "shop": None, "error": "", "gone": False, "sessions": [], "newest": [],
-        "lost": False, "config": {},
+        "lost": False, "config": {}, "unlisted": 0,
     }
     if not _reachable(base):
         return {**out, "lost": True}
@@ -115,11 +115,30 @@ def load(
             out["sessions"].append(session)
         if number % 10 == 0:
             progress(number, len(entries))
+    out["unlisted"] = _unlisted(session_manager, client_id, out["sessions"])
     # A share that dropped reads as empty sessions: don't believe those.
     if not _reachable(base):
         out["lost"] = True
         cache.clear()
     return out
+
+
+def _unlisted(session_manager, client_id: str, sessions: list) -> int:
+    """Session folders the listing left out: damaged or locked, so their orders
+    are unknown. A folder without session_info.json is not a session."""
+    root = Path(session_manager.sessions_root) / f"CLIENT_{client_id.upper()}"
+    known = {Path(s.path).name for s in sessions}
+    try:
+        return sum(
+            d.name not in known and (d / "session_info.json").is_file()
+            for d in root.iterdir()
+            if d.is_dir()
+        )
+    except FileNotFoundError:
+        return 0
+    except OSError:
+        logger.warning("Compare: the sessions folder couldn't be listed", exc_info=True)
+        return 1
 
 
 class _Reads(QObject):
@@ -133,7 +152,7 @@ class CompareView(QObject):
     changed = Signal()
     toastRaised = Signal(str)
     serverLost = Signal()
-    sessionWanted = Signal(str, str)  # client id, the CSV to start it with
+    sessionWanted = Signal(str, str, object)  # client id, the CSV to start it with, order keys
     orderRequested = Signal(object)  # order_finder.Hit
     shopRequested = Signal(str, object, int)  # client id, [items], index
     sitesRequested = Signal(str)  # client id
@@ -216,6 +235,7 @@ class CompareView(QObject):
         if not paths or not self.client:
             return
         self.paths = paths
+        self._verify = None
         self.ticks = {}
         self._data = {}
         self._result = None
@@ -283,7 +303,8 @@ class CompareView(QObject):
         self._result = None
         if shop is not None:
             self._result = shop_compare.compare(
-                shop, self._data["sessions"], date.today(), self.fulfilled_waits
+                shop, self._data["sessions"], date.today(), self.fulfilled_waits,
+                self._data.get("unlisted", 0),
             )
 
     def _asking(self) -> bool:
@@ -349,12 +370,14 @@ class CompareView(QObject):
             self.which = value
             self.changed.emit()
         elif what == "waits":
+            self._verify = None  # what was asked for is no longer what is shown
             self.fulfilled_waits = not self.fulfilled_waits
             self.ticks = {}
             _settings().setValue(self._key("fulfilled_waits"), "true" if self.fulfilled_waits else "false")
             self._compare()
             self.changed.emit()
         elif what == "tick":
+            self._verify = None
             self._toggle(value)
         elif what == "open_shop":
             self._open_in_shop(value)
@@ -399,6 +422,7 @@ class CompareView(QObject):
         if key not in keys:
             return
         items = []
+        shop = self._data["shop"]
         for k in keys:
             order = by_key[k].order
             items.append({
@@ -409,7 +433,11 @@ class CompareView(QObject):
                     for line in order.lines
                 ],
                 "units": compare_state.units(order.units),
-                "ref": {"shopify": order.shop_id, "woocommerce": order.shop_id, "source": order.source},
+                # "source" only remembers which shop was picked: per file, not per name.
+                "ref": {
+                    "shopify": order.shop_id, "woocommerce": order.shop_id,
+                    "source": f"{self.client}/{order.source}/{shop.modified}",
+                },
             })
         self.shopRequested.emit(self.client, items, keys.index(key))
 
@@ -423,7 +451,7 @@ class CompareView(QObject):
 
     def _create(self, keys: list) -> None:
         shop, result = self._data.get("shop"), self._result
-        if shop is None or result is None or self.blocked():
+        if shop is None or result is None or self.blocked() or self._asking():
             return
         still = {r.order.key for r in result.lists[shop_compare.MISSED] if shop_compare.can_tick(r)}
         taken = [k for k in keys if k not in still]
@@ -442,4 +470,4 @@ class CompareView(QObject):
             logger.exception("Compare: the orders couldn't be written")
             self.toastRaised.emit(_("The session wasn't created. Details are in Logs."))
             return
-        self.sessionWanted.emit(self.client, str(path))
+        self.sessionWanted.emit(self.client, str(path), keys)

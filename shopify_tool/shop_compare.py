@@ -10,15 +10,17 @@ that we sent it: some shops mark orders before they are packed, which is what
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import os
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pandas as pd
 
+from shared.atomic_write import atomic_write_json
 from shopify_tool import session_reports, shipments
 from shopify_tool.csv_utils import normalize_sku, order_text, resolve_delimiter
 from shopify_tool.session_lifecycle import (
@@ -39,7 +41,11 @@ UNFULFILLED, PARTLY, FULFILLED = "unfulfilled", "partial", "fulfilled"
 _STATUSES = (UNFULFILLED, PARTLY, FULFILLED)
 
 # Where a missed order stopped.
-NOWHERE, BLOCKED, EXCLUDED, READY = "nowhere", "blocked", "excluded", "ready"
+NOWHERE, BLOCKED, EXCLUDED, READY, LOADED = "nowhere", "blocked", "excluded", "ready", "loaded"
+
+# The order numbers a session was made with from Compare. Its orders file is
+# only stored when it is analysed, and until then nothing else names them.
+TAKEN_FILE = "compare_orders.json"
 
 
 # --- the export ------------------------------------------------------------------
@@ -86,7 +92,7 @@ class Shop:
 
 def _number(value) -> float:
     try:
-        number = float(str(value).strip())
+        number = float(str(value).strip().replace(",", "."))
     except (TypeError, ValueError):
         return 0.0
     return number if math.isfinite(number) else 0.0
@@ -182,7 +188,7 @@ def _file_orders(frame: pd.DataFrame, columns: dict, source: str) -> tuple[dict,
             number=numbers[key],
             status=status,
             payment=payment,
-            cancelled=(_moment(cancelled) or datetime.min.astimezone()) if cancelled else None,
+            cancelled=(_moment(cancelled) or datetime.min.replace(tzinfo=UTC)) if cancelled else None,
             refunded=payment == "refunded",
             placed=_moment(first(mine, "created at")),
             shop_id=shop_id if shop_id.isascii() and shop_id.isdigit() else "",
@@ -257,6 +263,20 @@ class SessionData:
     input: dict | None = None  # key -> {sku: units} of its orders file; None: unreadable
     parcels: dict = field(default_factory=dict)  # key -> [{"courier", "tracking"}]
     failed: bool = False
+    taken: frozenset = frozenset()  # TAKEN_FILE's order keys
+
+
+def write_taken(session_path, keys: list) -> None:
+    """Raises OSError or ValueError."""
+    atomic_write_json(Path(session_path) / TAKEN_FILE, {"orders": list(keys)})
+
+
+def _read_taken(root: Path) -> frozenset:
+    try:
+        with open(root / TAKEN_FILE, encoding="utf-8-sig") as f:
+            return frozenset(str(k) for k in json.load(f)["orders"])
+    except FileNotFoundError:
+        return frozenset()
 
 
 def _input_totals(session_path, config: dict) -> dict | None:
@@ -279,6 +299,11 @@ def stamp(session_path) -> tuple:
     except OSError:
         info = None
     extra = () if info is None else ((str(path), info.st_mtime_ns, info.st_size),)
+    try:
+        info = os.stat(Path(session_path) / TAKEN_FILE)
+        extra += ((TAKEN_FILE, info.st_mtime_ns, info.st_size),)
+    except OSError:
+        pass
     return session_reports.stamp(session_path) + extra
 
 
@@ -308,7 +333,13 @@ def read_session(session_path, config: dict) -> SessionData:
     except Exception:
         logger.warning("Compare: the tracking of %s couldn't be read", root, exc_info=True)
         failed = True
-    return SessionData(results, wanted, parcels, failed)
+    taken: frozenset = frozenset()
+    try:
+        taken = _read_taken(root)
+    except Exception:
+        logger.warning("Compare: %s of %s couldn't be read", TAKEN_FILE, root, exc_info=True)
+        failed = True
+    return SessionData(results, wanted, parcels, failed, taken)
 
 
 @dataclass(frozen=True)
@@ -403,17 +434,17 @@ def _changes(order: ShopOrder, ours: dict) -> tuple:
     return tuple(out)
 
 
-def compare(shop: Shop, sessions: list, today: date, fulfilled_waits: bool = False) -> Comparison:
+def compare(
+    shop: Shop, sessions: list, today: date, fulfilled_waits: bool = False, unlisted: int = 0
+) -> Comparison:
     """Each order of `shop` in one list, or in one of the counts.
 
     Without a status in the file every order is taken as still open. With
     `fulfilled_waits` a fulfilled order is treated as one we still have to send.
+    `unlisted` counts session folders that couldn't be read at all.
     """
-    live = sorted(
-        (s for s in sessions if s.status != "abandoned"),
-        key=lambda s: (s.created, s.name),
-        reverse=True,
-    )
+    every = sorted(sessions, key=lambda s: (s.created, s.name), reverse=True)
+    live = [s for s in every if s.status != "abandoned"]
     newest = live[0] if live else None
     lists: dict = {name: [] for name in LISTS}
     counts = dict.fromkeys(
@@ -422,10 +453,15 @@ def compare(shop: Shop, sessions: list, today: date, fulfilled_waits: bool = Fal
     for key, order in shop.orders.items():
         ready = [s for s in live if (s.data.results or {}).get(key, (False,))[0]]
         blocked = [s for s in live if s.data.results and key in s.data.results and s not in ready]
-        listed = [s for s in live if key in (s.data.input or {})]
+        listed = [s for s in live if key in (s.data.input or {}) or key in s.data.taken]
         excluded = [s for s in listed if s.data.results is not None and key not in s.data.results]
-        packed_in = [s for s in live if key in s.packed or (s.all_packed and s in ready)]
-        parcel = next(((s, s.data.parcels[key][0]) for s in live if s.data.parcels.get(key)), None)
+        loaded = [s for s in listed if s.data.results is None]
+        # What was packed or sent stays so when its session is abandoned.
+        packed_in = [
+            s for s in every
+            if key in s.packed or (s.all_packed and (s.data.results or {}).get(key, (False,))[0])
+        ]
+        parcel = next(((s, s.data.parcels[key][0]) for s in every if s.data.parcels.get(key)), None)
         counts["matched"] += bool(ready or blocked or listed or packed_in or parcel)
 
         days = [s.packed[key] for s in packed_in if s.packed.get(key)]
@@ -486,21 +522,24 @@ def compare(shop: Shop, sessions: list, today: date, fulfilled_waits: bool = Fal
         elif not known and newest is not None and order.placed and order.placed > newest.created:
             counts["came_after"] += 1
         else:
-            where = READY if ready else BLOCKED if blocked else EXCLUDED if excluded else NOWHERE
-            found = next(iter(ready or blocked or excluded), None)
+            where = (
+                READY if ready else BLOCKED if blocked else EXCLUDED if excluded
+                else LOADED if loaded else NOWHERE
+            )
+            found = next(iter(ready or blocked or excluded or loaded), None)
             lists[MISSED].append(replace(row, where=where, session=found))
 
     return Comparison(
         lists=lists,
         total=len(shop.orders),
-        unreadable=sum(s.data.failed for s in live),
+        unreadable=sum(s.data.failed for s in live) + unlisted,
         **counts,
     )
 
 
 def ticked_by_default(row: Row, result: Comparison) -> bool:
     """Excluded was somebody's choice, and with a session unread "In no session" may be wrong."""
-    if row.where == READY or row.where == EXCLUDED:
+    if row.where in (READY, EXCLUDED, LOADED):
         return False
     return not result.unreadable
 

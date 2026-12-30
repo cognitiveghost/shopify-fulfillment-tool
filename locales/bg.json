@@ -609,6 +609,7 @@
   "Load the orders file to run.": "Зареди файла с поръчки, за да стартираш.",
   "Load the stock file to run.": "Зареди файла с наличности, за да стартираш.",
   "Loaded": "Заредено",
+  "Loaded in {s}, not analysed": "Заредена в {s}, без анализ",
   "Loading {name}…": "Зареждане на {name}…",
   "Log an alert": "Запиши сигнал",
   "Logs": "Дневник",
