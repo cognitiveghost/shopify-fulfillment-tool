@@ -39,7 +39,7 @@ def test_what_needs_a_person_comes_first_then_packing_oldest_first():
         "paused", "packed", "analysed-old", "analysed-new", "loaded", "packing",
     ]
     assert [r["action"] for r in state["rows"]] == ["open", "tracking", "export", "export", "run", ""]
-    assert state["summary"].startswith("6 open sessions, 5 need you")
+    assert state["summary"] == "5 of 6 sessions need you"
 
 
 def test_two_clients_with_the_same_session_name_get_their_own_rows():
@@ -86,7 +86,7 @@ def test_old_sessions_become_one_line_per_client():
     state = make({"A": old + [session("new")]})
 
     assert [r["session"] for r in state["rows"]] == ["new"]
-    assert state["older"] == ["A: 3 older sessions are in Browse"]
+    assert state["older"] == [{"id": "A", "name": "A", "count": 3}]
 
 
 def test_finished_holds_two_days_and_leaves_abandoned_out():
@@ -102,14 +102,16 @@ def test_finished_holds_two_days_and_leaves_abandoned_out():
 
 
 def test_nothing_open_is_never_said_after_a_failed_read():
-    assert make({"A": []})["view"] == "nothing"
+    assert make({"A": []})["view"] == "list"
+    assert make({"A": []})["summary"] == "No open sessions"
     assert make({})["view"] == "no_clients"
     unreadable = make({"ACME": None})
     assert unreadable["view"] == "list"
-    assert unreadable["unreadable"] == ["CLIENT_ACME could not be read"]
+    assert unreadable["clients"][0]["error"] == "CLIENT_ACME could not be read"
+    assert unreadable["summary"] == ""
     assert make({}, lost=True, updated=None)["view"] == "lost"
-    assert make({"A": []}, lost=True)["view"] == "lost"
-    assert make({"A": []}, updated=None, reading=(0, 1))["view"] == "loading"
+    assert make({"A": []}, lost=True)["offline"]
+    assert make({}, updated=None, reading=(0, 1))["view"] == "loading"
 
 
 def test_a_lost_server_keeps_the_rows_and_says_when_they_were_read():
@@ -166,7 +168,7 @@ def test_paused_stale_and_incomplete_rows_stay_together_by_stage():
 def test_the_header_and_the_read_time_are_said_apart():
     state = make({"A": [session()]})
 
-    assert (state["summary"], state["read_note"]) == ("1 open session, 1 need you", "updated 14:00")
+    assert (state["summary"], state["read_note"]) == ("1 session needs you", "updated 14:00")
 
 
 def test_only_a_finished_session_reads_100_percent():
@@ -175,3 +177,24 @@ def test_only_a_finished_session_reads_100_percent():
     entry["packing_progress"] = {"list0": {"status": "in_progress", "completed_orders": [str(i) for i in range(399)]}}
 
     assert make({"A": [entry]})["rows"][0]["pct"] == 99
+
+
+def test_every_client_has_a_block_and_those_with_a_next_step_come_first():
+    state = make(
+        {"A": [], "B": [session("packing", lists=2, done=1)], "C": [session()], "D": []},
+        names={"A": "Zed", "B": "beta", "C": "Gamma", "D": "Alfa"},
+        colours={"A": "#ff0000", "B": 'red"; x', "C": None},
+    )
+
+    assert [b["name"] for b in state["clients"]] == ["Gamma", "Alfa", "beta", "Zed"]
+    assert [b["colour"] for b in state["clients"]] == ["", "", "", "#ff0000"]
+    assert [r["client_id"] for r in state["rows"]] == ["C", "B"]
+
+
+@pytest.mark.parametrize(("entries", "summary"), [
+    ([session("a"), session("b")], "2 sessions need you"),
+    ([session("a", lists=2, done=1)], "1 open session"),
+    ([session("a"), session("b", lists=2, done=1)], "1 of 2 sessions needs you"),
+])
+def test_the_header_says_how_many_need_you(entries, summary):
+    assert make({"A": entries})["summary"] == summary

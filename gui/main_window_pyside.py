@@ -1801,29 +1801,27 @@ class MainWindow(QMainWindow):
             self.main_tabs.setCurrentIndex(2)
 
     def new_session_for(self, client_id: str) -> None:
-        """A new session of the client picked beside New session."""
-        create = self.actions_handler.create_new_session
+        """A new session of the client named beside New session."""
+        self._with_client(client_id, self.actions_handler.create_new_session)
+
+    def open_client_sessions(self, client_id: str) -> None:
+        """Browse, on this client's sessions."""
+        self._with_client(client_id, lambda: self.main_tabs.setCurrentIndex(2))
+
+    def _with_client(self, client_id: str, then) -> None:
+        """Do `then` with `client_id` loaded, switching to it first if need be."""
         if client_id == self.current_client_id and client_id == self._loaded_client_id:
-            create()
+            then()
             return
         if self.in_test:
             toast(self, _("That is off in a test. Close the test first."), role="info")
             return
         if not self.confirm_leaving_unsaved():
             return
-        self._pending_open = (client_id, None, create)
+        self._pending_open = (client_id, None, then)
         self.command_bar.revert_to(client_id)
         self._switch_client(client_id)
         self.ui_manager._populate_overflow(self.command_bar)
-
-    def new_session_from_today(self) -> None:
-        if self.current_client_id and self.current_client_id != self._loaded_client_id:
-            return  # its client is still loading
-        if not self.current_client_id:
-            # A session belongs to a client: ask which.
-            self.command_bar.client_selector.showPopup()
-            return
-        self.actions_handler.create_new_session()
 
     def _read_session_for_open(self, session_path: str, config: dict) -> tuple:
         """Runs on a worker: land the pending writes, then read the session.

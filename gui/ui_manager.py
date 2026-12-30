@@ -688,7 +688,8 @@ class UIManager:
             lambda n: self.mw.nav_rail.set_badge(self.TODAY_PAGE, str(n) if n else "")
         )
         page.openRequested.connect(self.mw.open_from_today)
-        page.newSessionRequested.connect(self.mw.new_session_from_today)
+        page.newSessionRequested.connect(self.mw.new_session_for)
+        page.browseRequested.connect(self.mw.open_client_sessions)
         page.shopSignInRequested.connect(self.open_shop_sign_in)
         page.statusChanged.connect(lambda: self.mw.session_browser.mark_dirty())
         page.serverLost.connect(

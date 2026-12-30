@@ -520,6 +520,7 @@
   "In orders": "В поръчки",
   "In stock": "Налични",
   "In the shop": "В магазина",
+  "In the shops": "В магазините",
   "Include": "Включи",
   "Incomplete": "Незавършена",
   "Info": "Инфо",
@@ -690,6 +691,7 @@
   "No line has an order number and a quantity above zero": "Няма ред с номер на поръчка и количество над нула",
   "No link": "Няма връзка",
   "No notes on this order.": "Няма бележки към тази поръчка.",
+  "No open session": "Няма отворена сесия",
   "No open sessions": "Няма отворени сесии",
   "No order found": "Няма намерена поръчка",
   "No order in this analysis matches.": "Никоя поръчка в този анализ не съвпада.",
@@ -724,6 +726,7 @@
   "No sets yet": "Все още няма комплекти",
   "No settings match “{query}”.": "Няма настройки, които съвпадат с „{query}“.",
   "No shop is set up for this client. Add it in ⋯ → Shops….": "За този клиент няма настроен магазин. Добавете го в ⋯ → Магазини….",
+  "No shop set up": "Няма настроен магазин",
   "No shops yet. Add one on the left.": "Още няма магазини. Добавете от лявата страна.",
   "No stock exports yet. Add one, then generate it from Results after an analysis.": "Все още няма експорти на наличности. Добавете един, после го генерирайте от Резултати след анализ.",
   "No tag categories yet": "Все още няма категории тагове",
@@ -776,6 +779,7 @@
   "Nothing was printed": "Нищо не беше отпечатано",
   "Numbers set by hand: {count}": "Числа, въведени на ръка: {count}",
   "Off": "Изкл.",
+  "Older open sessions:": "По-стари отворени сесии:",
   "Oldest first": "Първо най-старите",
   "On": "Вкл.",
   "On hold": "Задържана",
@@ -808,6 +812,7 @@
   "Open recent": "Отвори последните",
   "Open session": "Отвори сесията",
   "Open session folder": "Отвори папката на сесията",
+  "Open sessions": "Отворени сесии",
   "Open the PDF when it's ready": "Отвори PDF-а, когато е готов",
   "Open the courier's tracking page": "Отвори страницата за проследяване на куриера",
   "Open the print dialog": "Отвори диалога за печат",
@@ -1158,7 +1163,6 @@
   "Start a session for today's orders, or reopen one from this client.": "Започни сесия за днешните поръчки или отвори отново една от този клиент.",
   "Start another session?": "Да започне ли нова сесия?",
   "Start is greater than end. Write the smaller number first, for example 10-100.": "Началото е по-голямо от края. Първо напишете по-малкото число, например 10-100.",
-  "Start one with New session.": "Започнете с „Нова сесия“.",
   "Starts with": "Започва с",
   "Statistics": "Статистика",
   "Status": "Статус",
@@ -1289,6 +1293,7 @@
   "The shop said 0, but a second check didn't agree.": "Магазинът отговори 0, но втората проверка не го потвърди.",
   "The shop says this order is already fulfilled.": "Магазинът показва, че поръчката вече е изпълнена.",
   "The shop says this order is cancelled.": "Магазинът показва, че поръчката е анулирана.",
+  "The shop setup couldn't be read.": "Настройката на магазина не може да се прочете.",
   "The shop shows units already sent or held.": "Магазинът показва вече изпратени или задържани бройки.",
   "The shops weren't saved": "Магазините не са запазени",
   "The site asked “{question}” and got No. Use Open in normal browser to answer it.": "Сайтът попита „{question}“ и получи отговор „Не“. За да отговорите, използвайте „Отвори в обикновения браузър“.",
@@ -1567,7 +1572,6 @@
   "{client} · opened {when}": "{client} · отворена {when}",
   "{client}, recent sessions": "{client}, последни сесии",
   "{client}, site addresses": "{client}, адреси на сайтовете",
-  "{client}: {sessions} in Browse": "{client}: {sessions} в „Преглед“",
   "{count} CSV row": [
     "{count} CSV ред",
     "{count} CSV реда"
@@ -1756,9 +1760,9 @@
     "{n} нов запис отдолу",
     "{n} нови записа отдолу"
   ],
-  "{n} older session is": [
-    "{n} по-стара сесия е",
-    "{n} по-стари сесии са"
+  "{n} of {total} sessions needs you": [
+    "{n} от {total} сесии чака вас",
+    "{n} от {total} сесии чакат вас"
   ],
   "{n} open session": [
     "{n} отворена сесия",
@@ -1850,6 +1854,10 @@
     "{n} сесия няма никакъв тракинг и не е в този списък.",
     "{n} сесии нямат никакъв тракинг и не са в този списък."
   ],
+  "{n} session needs you": [
+    "{n} сесия чака вас",
+    "{n} сесии чакат вас"
+  ],
   "{n} session was never opened in Packer, so it is not listed here.": [
     "{n} сесия не е отваряна в Packer и не е в този списък.",
     "{n} сесии не са отваряни в Packer и не са в този списък."
@@ -1916,7 +1924,6 @@
   "{rules} · {on} on": "{rules} · включени: {on}",
   "{saved}. QR labels too.": "{saved}. QR етикетите също.",
   "{sentence} {example}.": "{sentence} {example}.",
-  "{sessions}, {n} need you": "{sessions}, {n} чакат вас",
   "{session} changed on another PC, so it was not closed.": "{session} е променена от друг компютър и не беше затворена.",
   "{shown} of {total}": "{shown} от {total}",
   "{shown} shown · {hidden} hidden": "{shown} показани · {hidden} скрити",

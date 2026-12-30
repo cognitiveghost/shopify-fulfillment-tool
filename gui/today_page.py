@@ -38,7 +38,7 @@ class _Reads(QObject):
     """What a reading thread reports. `run` is the run it belongs to."""
 
     listed = Signal(int, str, object)  # run, server path, [client ids]
-    client = Signal(int, str, str, object)  # run, client id, name, sessions or None
+    client = Signal(int, str, str, str, object)  # run, client id, name, colour, sessions or None
     done = Signal(int, bool)  # run, the server was lost
 
 
@@ -101,10 +101,11 @@ def read_all(profile_manager, session_manager, reads, run: int, stop: threading.
         reads.listed.emit(run, str(base), client_ids)
 
         def read(client_id: str) -> tuple:
-            name = client_id
+            name, colour = client_id, ""
             try:
                 config = profile_manager.load_client_config(client_id) or {}
                 name = config.get("client_name") or client_id
+                colour = str((config.get("ui_settings") or {}).get("custom_color") or "")
                 sessions = _list_sessions(session_manager, client_id)
                 _read_tracking(sessions, stop=stop.is_set)
                 _stamp_tracking(sessions)
@@ -112,13 +113,13 @@ def read_all(profile_manager, session_manager, reads, run: int, stop: threading.
                 logger.warning("Today: CLIENT_%s couldn't be read", client_id, exc_info=True)
                 sessions = None
             # A share that dropped reads as an empty client: check before believing it.
-            return client_id, name, sessions, _reachable(base)
+            return client_id, name, colour, sessions, _reachable(base)
 
-        for client_id, name, sessions, reachable in in_order(read, client_ids, CLIENTS_AT_ONCE, stop.is_set):
+        for client_id, name, colour, sessions, reachable in in_order(read, client_ids, CLIENTS_AT_ONCE, stop.is_set):
             if not reachable:
                 lost = True
                 return
-            reads.client.emit(run, client_id, name, sessions)
+            reads.client.emit(run, client_id, name, colour, sessions)
             count += 1
     except Exception:
         logger.exception("Today: reading the sessions failed")
@@ -138,7 +139,8 @@ class TodayPage(QWidget):
     """Signals: what the operator asked for, and how many sessions need them."""
 
     openRequested = Signal(str, str, str)  # client id, session path, action
-    newSessionRequested = Signal()
+    newSessionRequested = Signal(str)  # client id
+    browseRequested = Signal(str)  # client id
     needChanged = Signal(int)
     shopSignInRequested = Signal(str, str)  # client id, the shop's address
     serverLost = Signal()
@@ -153,6 +155,7 @@ class TodayPage(QWidget):
         self.session_manager = session_manager
         self._clients: dict = {}  # client id -> sessions, or None when unreadable
         self._names: dict = {}
+        self._colours: dict = {}
         self._base = None  # the server the rows came from
         self._updated: datetime | None = None
         self._lost = False
@@ -180,7 +183,10 @@ class TodayPage(QWidget):
         self.bridge = mount_today_page(self.view)
         layout.addWidget(self.view, 1)
         self.bridge.refreshRequested.connect(self.refresh)
-        self.bridge.newSessionRequested.connect(self.newSessionRequested)
+        self.bridge.newSessionRequested.connect(
+            lambda client_id: self._of_client(client_id, self.newSessionRequested))
+        self.bridge.browseRequested.connect(
+            lambda client_id: self._of_client(client_id, self.browseRequested))
         self.bridge.actionRequested.connect(self._act)
         self.bridge.shopsReadRequested.connect(self._read_shops)
         self.bridge.shopSignInRequested.connect(self._sign_in_shop)
@@ -195,6 +201,7 @@ class TodayPage(QWidget):
         state = today_state(
             clients=self._clients,
             names=self._names,
+            colours=self._colours,
             now=datetime.now().astimezone(),
             reading=self._reading,
             updated=self._updated,
@@ -235,7 +242,8 @@ class TodayPage(QWidget):
         if base != self._base:
             self._stop.set()  # a read of the old server has nothing left to say
             # Another server: none of these rows belong to it.
-            self._base, self._clients, self._names, self._updated = base, {}, {}, None
+            self._base, self._clients, self._updated = base, {}, None
+            self._names, self._colours = {}, {}
         self._run += 1
         self._started_at = time.monotonic()
         self._reading = (0, len(self._clients))
@@ -257,11 +265,12 @@ class TodayPage(QWidget):
         self._reading = (0, len(client_ids))
         self._push()
 
-    def _on_client(self, run: int, client_id: str, name: str, sessions) -> None:
+    def _on_client(self, run: int, client_id: str, name: str, colour: str, sessions) -> None:
         if run != self._run:
             return
         self._clients[client_id] = sessions
         self._names[client_id] = name
+        self._colours[client_id] = colour
         if self._reading:
             self._reading = (self._reading[0] + 1, self._reading[1])
         self._push()
@@ -278,6 +287,11 @@ class TodayPage(QWidget):
         self._push()
         if lost:
             self.serverLost.emit()
+
+    def _of_client(self, client_id: str, signal) -> None:
+        """Pass on a press for a client the page is showing."""
+        if client_id in self._clients and not self._lost and self._connected:
+            signal.emit(client_id)
 
     def _entry(self, key: str):
         """(client id, entry) for a row's key, or None when it can't be acted on."""

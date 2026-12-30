@@ -26,52 +26,89 @@
 
 .caption { font-size: var(--type-caption-size); }
 
-/* Sessions, with the shops card at the side. */
-.cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
-.cols.with-shops { grid-template-columns: minmax(0, 1fr) 300px; }
-.main-col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-@media (min-width: 1700px) {
-  .cols.with-shops { grid-template-columns: minmax(0, 1fr) 380px; }
-}
-@media (max-width: 1039px) {
-  .cols.with-shops { grid-template-columns: minmax(0, 1fr); }
-}
-
 .panel { padding: 48px 24px; }
 .panel .state { gap: 8px; }
 
-/* One card, one set of columns for every group. */
+/* One card, one set of columns for every client. */
 .list {
   display: grid;
-  grid-template-columns: minmax(100px, 0.8fr) 108px minmax(120px, 1.9fr) auto;
+  grid-template-columns:
+    [client] minmax(120px, 1fr)
+    [badge] auto [session] auto [stands] minmax(140px, 2.4fr) [steps] auto;
   column-gap: 14px;
   overflow: hidden;
 }
+.list.with-shops {
+  grid-template-columns:
+    [client] minmax(100px, 0.7fr)
+    [shops] minmax(0, auto) repeat(3, minmax(0, auto))
+    [badge] auto [session] auto [stands] minmax(130px, 1.6fr) [steps] auto;
+}
 #rows, #finished-rows { display: contents; }
-.list > .fin, .gh, .row, .done-row { grid-column: 1 / -1; }
-.gh {
-  display: flex;
+.list > .fin, .th, .cl, .done-row {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  padding: 0 16px;
+}
+.th {
   align-items: center;
-  gap: 8px;
-  height: 34px;
-  padding: 0 14px;
+  min-height: 40px;
   background: var(--surface-raised);
   border-bottom: 1px solid var(--border-subtle);
+  font-weight: 700;
+  color: var(--text-secondary);
 }
-.gh:not(:first-child) { border-top: 1px solid var(--border-subtle); }
-.gh .count { font-size: var(--type-caption-size); color: var(--text-secondary); }
-.row, .done-row {
+.th-client { grid-column: client; }
+.th-shops { grid-column: shops / badge; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.shops-header { font-weight: 400; font-size: var(--type-caption-size); }
+.th-sessions { grid-column: badge / -1; }
+.cl { grid-template-rows: auto 1fr; border-bottom: 1px solid var(--border-subtle); }
+.client { font-weight: 700; overflow-wrap: anywhere; }
+.cl > .client { grid-column: client; grid-row: 1; display: flex; align-items: flex-start; gap: 10px; padding: 12px 0; }
+.dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 3px;
+  border-radius: 50%;
+  background: var(--border);
+  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+  box-sizing: border-box;
+  background-clip: border-box;
+}
+.shopsc, .cl > .client { align-self: start; }
+.ses {
+  grid-column: badge / -1;
+  grid-row: 1 / span 2;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-content: start;
+}
+.row {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: subgrid;
   align-items: center;
-  min-height: 46px;
-  padding: 4px 14px;
+  min-height: 48px;
+  padding: 3px 0;
 }
+.row + .row { border-top: 1px solid var(--border-subtle); }
 .row > *, .done-row > * { min-width: 0; }
-.row + .row, .done-row { border-top: 1px solid var(--border-subtle); }
-.steps { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
-.client { font-weight: 700; overflow-wrap: anywhere; }
-.client .sub { font-weight: 400; }
+.none { grid-column: badge / steps; color: var(--text-secondary); }
+.unreadable { grid-column: 1 / -1; color: var(--status-danger); font-weight: 700; }
+.steps { grid-column: steps; display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
+.btn.quiet { color: var(--text-secondary); font-weight: 400; }
+@media (max-width: 999px) {
+  .list.with-shops {
+    grid-template-columns:
+      [client] minmax(160px, 200px)
+      [badge] auto [session] auto [stands] minmax(130px, 1fr) [steps] auto;
+  }
+  .th-shops { grid-column: client; grid-row: 2; padding-bottom: 6px; }
+  .th-sessions { grid-row: 1; }
+  .th-client { grid-row: 1; }
+}
 .session { font-family: var(--font-family-mono); }
 .sub {
   display: block;
@@ -82,6 +119,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.comment { max-width: 320px; }
 .missing { color: var(--status-danger); white-space: normal; overflow-wrap: anywhere; }
 .track {
   display: inline-block;
@@ -115,23 +153,27 @@
   background: currentColor;
 }
 
-.notes { display: flex; flex-direction: column; gap: 4px; color: var(--status-danger); font-weight: 700; }
-.notes:empty { display: none; }
-
 /* The card's last line: what is finished, and what is too old to list. */
-.fin {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 38px;
-  padding: 4px 14px;
-  color: var(--text-secondary);
-}
-#rows:not(:empty) ~ .fin { border-top: 1px solid var(--border-subtle); }
+.fin { align-items: center; min-height: 40px; color: var(--text-secondary); }
+.list > .fin { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 4px 16px; }
 .finished-toggle { flex: none; padding: 0 4px 0 0; color: var(--text-secondary); }
 .finished-toggle::before { content: "▸"; }
 .finished-toggle[aria-expanded="true"]::before { content: "▾"; }
 .finished-toggle .count { font-weight: 400; }
-.older { display: flex; flex-direction: column; align-items: flex-end; font-size: var(--type-caption-size); }
-.done-row { color: var(--text-secondary); }
-.done-row > .outcome { display: flex; align-items: center; gap: 10px; }
+.older { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 6px; font-size: var(--type-caption-size); }
+.btn.link {
+  display: inline;
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: inherit;
+  font-weight: 400;
+  color: inherit;
+  text-decoration: underline;
+}
+.done-row { align-items: center; min-height: 40px; border-top: 1px solid var(--border-subtle); color: var(--text-secondary); }
+.done-row > .client { grid-column: client; }
+.done-row > .done-badge { grid-column: badge; }
+.done-row > .session { grid-column: session; }
+.done-row > :last-child { grid-column: stands; }

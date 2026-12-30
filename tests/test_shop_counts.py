@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication
 from test_results_bridge import _eval, _until_js
 
 from gui import shop_reader, site_browser
-from gui.shop_counts import ShopCounts, _title
+from gui.shop_counts import ShopCounts
 from gui.shops_dialog import ShopsWindow
 from gui.today_page import TodayPage
 from shopify_tool import client_sites, shops
@@ -93,7 +93,10 @@ def _read(qtbot, counts):
 def _cells(view):
     """Each shop's counts, without their names."""
     return {
-        row["title"].split(" · ")[-1]: [{k: v for k, v in c.items() if k != "name"} for c in row["counts"]]
+        row["name"]: [
+            {k: v for k, v in c.items() if k not in ("name", "stale", "at", "when")}
+            for c in row["counts"]
+        ]
         for row in view["rows"]
     }
 
@@ -101,10 +104,11 @@ def _cells(view):
 def test_read_now_reads_and_saves_for_every_pc(qtbot, pm):
     view = _read(qtbot, _counts(pm))
     assert [[c["name"] for c in row["counts"]] for row in view["rows"]] == [["To ship", "Part"], ["To ship"]]
-    assert [row["title"] for row in view["rows"]] == ["M Cosmetics · Main store", "M Cosmetics · herbs.invalid"]
+    assert [(row["client"], row["name"]) for row in view["rows"]] == [("M", "Main store"), ("M", "herbs.invalid")]
     cells = _cells(view)
     assert [c["value"] for c in cells["Main store"]] == [14, 2]
-    assert cells["herbs.invalid"] == [{"value": 9, "when": ""}]
+    assert cells["herbs.invalid"] == [{"value": 9}]
+    assert [row["when"] for row in view["rows"]] == ["", ""]
     assert view["header"].startswith("read today")
     assert sorted(v["value"] for v in shops.load_counts(_client_dir(pm), datetime.now().astimezone()).values()) == [2, 9, 14]
 
@@ -190,12 +194,12 @@ def test_the_card_is_on_today_and_opens_the_sign_in(qtbot, pm, fake_web):
     asked = []
     page.shopSignInRequested.connect(lambda *a: asked.append(a))
     page.refresh()
-    _until_js(qtbot, page.view, "document.querySelector('#shops-table').textContent.includes('Not read yet')")
+    _until_js(qtbot, page.view, "document.querySelector('#rows').textContent.includes('Not read yet')")
     assert not fake_web["loads"]  # opening Today asks no shop
     _until_js(qtbot, page.view, "document.querySelector('#shops-read').click() === undefined")
-    _until_js(qtbot, page.view, "!!document.querySelector('#shops-table button[data-shop]')")
-    _until_js(qtbot, page.view, "document.querySelector('#shops-table').textContent.includes('14')")
-    _until_js(qtbot, page.view, "document.querySelector('#shops-table button').click() === undefined")
+    _until_js(qtbot, page.view, "!!document.querySelector('button[data-shop]')")
+    _until_js(qtbot, page.view, "document.querySelector('#rows').textContent.includes('14')")
+    _until_js(qtbot, page.view, "document.querySelector('button[data-shop]').click() === undefined")
     qtbot.waitUntil(lambda: bool(asked), timeout=5000)
     assert asked[0] == ("M", "https://herbs.invalid/wp-admin/admin.php?page=wc-orders")
     page.stop()
@@ -627,13 +631,19 @@ def test_renaming_a_shop_keeps_a_count_this_version_cannot_read():
     assert saved["shops"][0]["counts"][-1] == newer and len(saved["shops"]) == 1
 
 
-@pytest.mark.parametrize(("client", "shop", "title"), [
-    ("Alma Derm", "Alma Derm", "Alma Derm"),
-    ("Lida Green", "lida green BG", "lida green BG"),
-    ("M", "Main store", "M · Main store"),
-])
-def test_a_shop_title_says_the_client_unless_its_name_does(client, shop, title):
-    assert _title(client, shop) == title
+@pytest.mark.parametrize(("hours", "said"), [((3, 3), [False, False]), ((3, 0), [True, False])])
+def test_an_old_number_says_its_time_on_the_shop_unless_all_are_old(qtbot, pm, hours, said):
+    now = datetime.now().astimezone()
+    for setup, age in zip(shops.saved_shops(pm.load_client_config("M")), hours, strict=True):
+        at = now - timedelta(hours=age)
+        entries = {
+            shops.fingerprint(setup, c["filters"]): {"value": 1, "at": at.isoformat(), "pc": "PC-2"}
+            for c in setup["counts"]
+        }
+        shops.save_counts(_client_dir(pm), entries, at)
+    counts = _counts(pm)
+    counts.reload()
+    assert [bool(row["when"]) for row in counts.view(now)["rows"]] == said
 
 
 ORDER_ANSWER = {"order": {

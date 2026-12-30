@@ -1,40 +1,36 @@
-/* The "Shops" side card. Layout only: every colour is a theme token. */
+/* The shops column on Today. Layout only: every colour is a theme token. */
 
-/* Stays in view beside a long session list, and scrolls on its own. */
-.shops {
-  position: sticky;
-  top: 0;
-  display: flex;
-  flex-direction: column;
-  max-height: calc(100vh - 84px);
-  overflow: hidden;
+.shopsc {
+  grid-column: shops / badge;
+  display: grid;
+  grid-template-columns: subgrid;
+  row-gap: 6px;
+  align-content: start;
+  padding: 12px 0 8px;
   font-variant-numeric: tabular-nums;
 }
-.shops-bar { display: flex; flex: none; align-items: center; gap: 8px; padding: 10px 14px 2px; }
-.shops-bar h2 { margin: 0; font-size: var(--type-body-size); font-weight: 700; }
-.shops-header {
-  flex: none;
-  margin: 0;
-  padding: 0 14px 10px;
-  border-bottom: 1px solid var(--border-subtle);
-  font-size: var(--type-caption-size);
-  color: var(--text-secondary);
+.shop-line {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  min-height: 24px;
 }
-.shops-list { min-height: 0; overflow: auto; }
-.shop { padding: 9px 14px; }
-.shop + .shop { border-top: 1px solid var(--border-subtle); }
-.shop-name { font-weight: 700; overflow-wrap: anywhere; }
-.shop-count { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-top: 3px; }
-.shop-count > :first-child { min-width: 0; overflow-wrap: anywhere; }
-.shop-count > :last-child { flex: none; text-align: right; }
-.shops-n { font-size: var(--type-heading-size); font-weight: 700; }
-.muted { color: var(--text-secondary); }
-.shop-when { display: block; font-size: var(--type-caption-size); color: var(--text-secondary); }
-.shop-failed { display: flex; align-items: center; gap: 10px; padding-top: 4px; }
-.shop-failed > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.shop-why { color: var(--status-danger); }
-.shop-last { display: block; font-size: var(--type-caption-size); color: var(--text-secondary); }
+.shop-name { grid-column: 1; grid-row: 1; overflow-wrap: anywhere; }
+.cnt { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 5px; min-width: 0; }
+.cnt > :last-child { font-size: var(--type-caption-size); color: var(--text-secondary); }
+.cnt.wide { grid-column: 2 / -1; }
+.shops-n { font-weight: 700; }
+.cnt.first .shops-n { font-size: var(--type-heading-size); }
+.cnt.zero .shops-n { font-weight: 400; color: var(--text-secondary); }
+.muted, .shop-none { color: var(--text-secondary); }
+.shop-none { grid-column: 1 / -1; font-size: var(--type-caption-size); }
+.shop-when { grid-column: 2 / -1; font-size: var(--type-caption-size); color: var(--text-secondary); }
+.shop-failed { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.shop-why { min-width: 0; color: var(--status-danger); overflow-wrap: anywhere; }
 
-@media (max-width: 1039px) {
-  .shops { position: static; max-height: none; }
+@media (max-width: 999px) {
+  .shopsc { grid-column: client; grid-row: 2; display: flex; flex-direction: column; padding: 0 0 8px; }
+  .shop-line { display: flex; flex-wrap: wrap; column-gap: 10px; }
+  .shop-name:empty { display: none; }
 }
