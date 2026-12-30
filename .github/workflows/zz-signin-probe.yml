@@ -35,5 +35,10 @@ jobs:
           --collect-submodules reportlab.graphics.barcode
           appprobe.py
         shell: bash
+      - name: Bundle GTK DLLs
+        shell: pwsh
+        run: |
+          Copy-Item -Recurse -Path "C:\msys64\mingw64\bin" -Destination "..\old\dist\FulfilmentTool\gtk-dlls"
+          Copy-Item -Recurse -Path "C:\msys64\mingw64\etc" -Destination "..\old\dist\FulfilmentTool\gtk-dlls\etc"
       - name: Sign in, update, look
         run: python probe/update.py ../old/dist/FulfilmentTool ../work-update
