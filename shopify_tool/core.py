@@ -1713,10 +1713,10 @@ def _save_results_and_reports(
 # The four stages a run names while it works (phase 3 spec section 7). The
 # last one writes; a run that has reached it always finishes.
 ANALYSIS_STEPS = (
-    "Reading orders and stock",
-    "Checking fulfilment history",
-    "Allocating stock",
-    "Saving results",
+    N_("Reading orders and stock"),
+    N_("Checking fulfilment history"),
+    N_("Allocating stock"),
+    N_("Saving results"),
 )
 CANCELLED = "cancelled"
 

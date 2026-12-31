@@ -818,3 +818,21 @@ def test_bg_page_draws_its_words_in_bulgarian(qtbot):
         "Още няма записи"
     )
 
+
+
+@pytest.mark.parametrize("count", ["1 от 127 записа", "10000 от 10000 записа"])
+def test_bg_save_stays_on_the_card_with_a_long_count(qtbot, count):
+    """1366 wide: the count of a filtered list must not push Save off the card."""
+    import gui_main
+    from shared import i18n
+
+    i18n.set_language("bg", i18n.catalogue_files(gui_main.APP_ROOT, "bg"))
+    view, bridge = _mount(qtbot)
+    _send(qtbot, view, bridge, sample())
+    assert _eval(
+        qtbot,
+        view,
+        f"(() => {{ document.getElementById('count').textContent = '{count}';"
+        " const s = document.getElementById('save').getBoundingClientRect();"
+        " return s.right <= document.getElementById('card').getBoundingClientRect().right; })()",
+    )

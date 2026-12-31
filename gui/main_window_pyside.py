@@ -46,7 +46,7 @@ from gui.ui_manager import UIManager
 from gui.web_page import when_painted
 from gui.worker import Worker
 from shared.atomic_write import atomic_write_json
-from shared.i18n import _
+from shared.i18n import N_, _
 from shared.update_flow import UpdateFlow
 from shared.updater import AppIdentity
 from shopify_tool import (
@@ -61,7 +61,11 @@ from shopify_tool import (
 from shopify_tool.analysis import recalculate_statistics
 from shopify_tool.csv_utils import numbers_if_lossless
 from shopify_tool.groups_manager import GroupsManager
-from shopify_tool.profile_manager import ProfileManager, ProfileManagerError
+from shopify_tool.profile_manager import (
+    ProfileManager,
+    ProfileManagerError,
+    client_error,
+)
 from shopify_tool.session_manager import SessionManager, session_input_path
 from shopify_tool.shipments import order_key
 from shopify_tool.stock_ledger import with_stock_left
@@ -923,8 +927,8 @@ class MainWindow(QMainWindow):
 
         def run():
             if not self.write_queue.flush(timeout=10):
-                raise ProfileManagerError(
-                    "This PC is still saving to the server. Try again in a moment."
+                raise client_error(
+                    N_("This PC is still saving to the server. Try again in a moment.")
                 )
             act(client_id)
             return client_id, kind
@@ -961,7 +965,7 @@ class MainWindow(QMainWindow):
         """headline is the English log line; shown is the same sentence, translated."""
         if isinstance(value, ProfileManagerError):
             logger.warning(f"{headline}: {value}")
-            show_error(self, shown, str(value))
+            show_error(self, shown, getattr(value, "shown", "") or str(value))
         else:
             logger.error(headline, exc_info=value)
             show_error(self, shown, _("Details are in Logs."))

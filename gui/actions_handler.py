@@ -288,7 +288,7 @@ class ActionsHandler(QObject):
         self.mw._analysis_cancelling = False
         self._cancel.clear()
         self.mw.command_bar.set_step(
-            0, len(core.ANALYSIS_STEPS), core.ANALYSIS_STEPS[0]
+            0, len(core.ANALYSIS_STEPS), _(core.ANALYSIS_STEPS[0])
         )
         self.mw.command_bar.set_state(BarState.RUNNING)
         self.mw.ui_manager.set_ui_busy(True)
@@ -335,7 +335,7 @@ class ActionsHandler(QObject):
             return  # a step delivered after the run ended
         self.mw._analysis_step = index
         self.mw.command_bar.set_step(
-            index, len(core.ANALYSIS_STEPS), core.ANALYSIS_STEPS[index]
+            index, len(core.ANALYSIS_STEPS), _(core.ANALYSIS_STEPS[index])
         )
         self.mw.ui_manager.refresh_setup()
 
@@ -2234,7 +2234,7 @@ class ActionsHandler(QObject):
 
         filename, _filter = QFileDialog.getSaveFileName(
             self.mw,
-            "Save Combined Stock Export",
+            _("Save Combined Stock Export"),
             f"combined_stock_{len(session_path_objs)}_sessions.xls",
             "Excel 97-2003 (*.xls)",
         )
@@ -2286,10 +2286,10 @@ class ActionsHandler(QObject):
         orders_count, _items_count = self.mw.selection_helper.get_selection_summary()
 
         if format_type == "xlsx":
-            file_filter = "Excel Files (*.xlsx)"
+            file_filter = _("Excel files (*.xlsx)")
             default_name = f"selection_{orders_count}_orders.xlsx"
         else:
-            file_filter = "CSV Files (*.csv)"
+            file_filter = _("CSV files (*.csv)")
             default_name = f"selection_{orders_count}_orders.csv"
 
         if self.mw.session_path:
@@ -2300,7 +2300,7 @@ class ActionsHandler(QObject):
             default_path = default_name
 
         file_path, _filter = QFileDialog.getSaveFileName(
-            self.mw, "Export Selected Orders", default_path, file_filter
+            self.mw, _("Export Selected Orders"), default_path, file_filter
         )
         if not file_path:
             return
@@ -2318,9 +2318,17 @@ class ActionsHandler(QObject):
                                 cell.data_type = "s"
             else:
                 selected_df.to_csv(file_path, index=False, encoding="utf-8")
-        except Exception as e:
+        except PermissionError:
             self.log.exception("Bulk export failed")
-            show_error(self.mw, _("The selection wasn't exported"), str(e))
+            show_error(
+                self.mw,
+                _("The selection wasn't exported"),
+                _("Close the file if it's open in another program, then export again."),
+            )
+            return
+        except Exception:
+            self.log.exception("Bulk export failed")
+            show_error(self.mw, _("The selection wasn't exported"), _("Details are in Logs."))
             return
 
         self.mw.log_activity(

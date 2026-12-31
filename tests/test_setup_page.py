@@ -489,7 +489,7 @@ def test_bg_page_draws_its_words_in_bulgarian(qtbot):
     view.show()
     _until_js(qtbot, view, "document.documentElement.dataset.bridge === 'ready'")
     _show(qtbot, view, bridge, make_state(client="", session=None))
-    assert _text(qtbot, view, ".state-title") == "Избери клиент, за да започнеш"
+    assert _text(qtbot, view, ".state-title") == "Изберете клиент, за да започнете"
 
 
 def test_warnings_show_on_the_card_with_continue_anyway(qtbot, page):

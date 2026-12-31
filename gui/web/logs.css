@@ -25,17 +25,22 @@
 .toolbar {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   padding: 8px;
   border-bottom: 1px solid var(--border-subtle);
 }
 .toolbar .segmented { align-self: center; flex: none; }
+.toolbar .segment { padding-left: 8px; padding-right: 8px; }
 .seg-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; }
 .seg-dot.warning { background: var(--status-warning); }
 .seg-dot.error { background: var(--status-danger-dot); }
 .segment-count.alert { color: var(--status-danger); }
-.search { flex: 1 1 200px; min-width: 150px; max-width: 320px; }
+.search { flex: 1 1 100px; min-width: 100px; max-width: 320px; }
+/* The count and Save move to a second line together when a long count leaves no
+   room on the first: Save is never pushed off the card. */
+.toolbar-end { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .count {
   font-size: var(--type-caption-size);
   color: var(--text-secondary);
@@ -46,10 +51,10 @@
 
 .grid {
   display: grid;
-  grid-template-columns: 24px 112px 84px 84px 170px minmax(0, 1fr);
+  grid-template-columns: 24px 112px 128px 84px 170px minmax(0, 1fr);
   align-items: center;
 }
-.one-stream .grid { grid-template-columns: 24px 112px 84px 170px minmax(0, 1fr); }
+.one-stream .grid { grid-template-columns: 24px 112px 128px 170px minmax(0, 1fr); }
 .one-stream .cell-from { display: none; }
 .grid > * { min-width: 0; padding: 0 8px; }
 .grid > .cell-chev {
@@ -104,11 +109,11 @@
 /* --- traceback: indented to the Source column ---------------------------- */
 
 .tb {
-  padding: 0 12px 10px 312px;
+  padding: 0 12px 10px 356px;
   background: var(--surface-raised);
   border-bottom: 1px solid var(--border-subtle);
 }
-.one-stream .tb { padding-left: 228px; }
+.one-stream .tb { padding-left: 272px; }
 .tb-box {
   border: 1px solid var(--border);
   border-radius: var(--kit-radius);

@@ -915,7 +915,7 @@ def test_bg_page_draws_its_words_in_bulgarian(qtbot):
         make_state(session=None, reference=ReferenceFacts(), barcode=BarcodeFacts()),
     )
     assert _text(qtbot, view, "[data-banner] .banner-title") == (
-        "Отвори сесия, за да използваш тези инструменти"
+        "Отворете сесия, за да използвате тези инструменти"
     )
 
 
